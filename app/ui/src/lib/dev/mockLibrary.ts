@@ -8,6 +8,7 @@ import type {
   Edit,
   GenreCount,
   HistoryEntry,
+  PreviewRow,
   TrackPage,
   TrackQuery,
   TrackRow,
@@ -158,9 +159,18 @@ export const mockLibrary = {
   },
 
   update(ids: number[], edits: Edit[]): ChangeResult {
+    return mockLibrary.applyEach(ids.map((id) => [id, edits] as [number, Edit[]]), 'history-edit');
+  },
+
+  /** Edições próprias para cada faixa, numa única ação (extrair do nome do arquivo). */
+  applyEach(items: [number, Edit[]][], key: string): ChangeResult {
     const changes: Change[] = [];
-    for (const t of tracks.filter((t) => ids.includes(t.id))) {
+    const fields: string[] = [];
+    for (const [id, edits] of items) {
+      const t = tracks.find((x) => x.id === id);
+      if (!t) continue;
       for (const e of edits) {
+        if (!fields.includes(e.field)) fields.push(e.field);
         const neu = e.value?.trim() ? e.value.trim() : e.field === 'rating' ? '0' : null;
         const old = get(t, e.field);
         if (old === neu) continue;
@@ -174,8 +184,8 @@ export const mockLibrary = {
     const touched = [...new Set(changes.map((c) => c.id))];
     const a: Action = {
       id: (actions.at(-1)?.id ?? 0) + 1,
-      description_key: 'history-edit',
-      args_json: JSON.stringify({ count: touched.length, fields: edits.map((e) => e.field) }),
+      description_key: key,
+      args_json: JSON.stringify({ count: touched.length, fields }),
       tracks: touched,
       changes,
       undone: false,
@@ -199,6 +209,50 @@ export const mockLibrary = {
     for (const c of a.changes) set(tracks[c.id - 1] as TrackRow, c.field, c.neu);
     a.undone = false;
     return state(a, a.tracks);
+  },
+
+  /** Extrai campos do nome do arquivo com o padrão pedido (ou `Artista - Título (Versão)`). */
+  filenamePreview(ids: number[], pattern: string | null): PreviewRow[] {
+    const src = pattern?.trim() || '{artist} - {title} ({version})|{artist} - {title}';
+    const regexes = src.split('|').map((p) => {
+      const names: string[] = [];
+      const body = p
+        .split(/(\{\w+\})/)
+        .map((part) => {
+          const m = /^\{(\w+)\}$/.exec(part);
+          if (!m) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          names.push(m[1] as string);
+          return '(.+?)';
+        })
+        .join('');
+      return { src: p, names, re: new RegExp(`^${body}$`) };
+    });
+    return tracks
+      .filter((t) => ids.includes(t.id))
+      .map((t) => {
+        const file = t.rel_path.split('/').pop() ?? t.rel_path;
+        const stem = file.replace(/\.[^.]+$/, '');
+        for (const r of regexes) {
+          const m = r.re.exec(stem);
+          if (!m) continue;
+          const fields = r.names
+            .map((n, i) => ({ field: n, value: (m[i + 1] ?? '').trim() }))
+            .filter((f) => f.field !== 'track' && f.value);
+          return { id: t.id, file_name: file, pattern: r.src, fields };
+        }
+        return { id: t.id, file_name: file, pattern: null, fields: [] };
+      });
+  },
+
+  filenameApply(ids: number[], pattern: string | null, fields: string[], overwrite: boolean): ChangeResult {
+    const items = mockLibrary.filenamePreview(ids, pattern).map((p): [number, Edit[]] => {
+      const t = tracks.find((x) => x.id === p.id) as TrackRow;
+      const edits = p.fields
+        .filter((f) => fields.includes(f.field) && (overwrite || get(t, f.field as Edit['field']) == null))
+        .map((f) => ({ field: f.field as Edit['field'], value: f.value }));
+      return [p.id, edits];
+    });
+    return mockLibrary.applyEach(items.filter(([, e]) => e.length), 'history-filename');
   },
 
   pending(): number {

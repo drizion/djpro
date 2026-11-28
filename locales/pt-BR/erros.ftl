@@ -15,3 +15,4 @@ erro-not-found = Não encontramos o arquivo desta faixa.
 erro-unsupported-format = Este formato de áudio não é suportado.
 erro-decode = Não foi possível ler o áudio deste arquivo.
 erro-tag-write = Não foi possível gravar as tags neste arquivo.
+erro-invalid-pattern = O padrão do nome do arquivo é inválido.

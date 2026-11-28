@@ -189,8 +189,8 @@ pub struct ActionSummary {
     pub tracks: Vec<TrackId>,
 }
 
-/// Aplica as edições em todas as faixas, registrando uma ação. Campos que já têm o valor pedido
-/// são ignorados; se nada mudar, nenhuma ação é criada (`Ok(None)`).
+/// Aplica as mesmas edições em todas as faixas, registrando uma ação. Campos que já têm o valor
+/// pedido são ignorados; se nada mudar, nenhuma ação é criada (`Ok(None)`).
 pub fn apply(
     conn: &mut Connection,
     ids: &[TrackId],
@@ -199,16 +199,38 @@ pub fn apply(
     screen: Option<&str>,
     now: i64,
 ) -> Result<Option<ActionSummary>> {
-    let normalized: Vec<(Field, Option<String>)> = edits
-        .iter()
-        .map(|e| Ok((e.field, normalize(e.field, e.value.as_deref())?)))
-        .collect::<Result<_>>()?;
+    let items: Vec<(TrackId, Vec<Edit>)> = ids.iter().map(|&id| (id, edits.to_vec())).collect();
+    apply_each(conn, &items, "history-edit", origin, screen, now)
+}
+
+/// Como [`apply`], mas com edições próprias para cada faixa (ex.: extrair do nome do arquivo,
+/// em que cada faixa recebe valores diferentes). Tudo vira **uma** ação, desfeita de uma vez.
+pub fn apply_each(
+    conn: &mut Connection,
+    items: &[(TrackId, Vec<Edit>)],
+    description_key: &str,
+    origin: &Origin,
+    screen: Option<&str>,
+    now: i64,
+) -> Result<Option<ActionSummary>> {
+    let mut normalized_items = Vec::with_capacity(items.len());
+    let mut fields: Vec<Field> = Vec::new();
+    for (id, edits) in items {
+        let mut normalized = Vec::with_capacity(edits.len());
+        for e in edits {
+            normalized.push((e.field, normalize(e.field, e.value.as_deref())?));
+            if !fields.contains(&e.field) {
+                fields.push(e.field);
+            }
+        }
+        normalized_items.push((*id, normalized));
+    }
 
     let tx = conn.transaction()?;
     let mut changes = Vec::new();
-    for &id in ids {
-        for (field, new) in &normalized {
-            let old = read(&tx, id, *field)?;
+    for (id, normalized) in &normalized_items {
+        for (field, new) in normalized {
+            let old = read(&tx, *id, *field)?;
             // Gênero compara sem caixa: "house" e "House" são o mesmo gênero.
             let same = if *field == Field::Genre {
                 old.as_deref().map(str::to_lowercase) == new.as_deref().map(str::to_lowercase)
@@ -218,7 +240,7 @@ pub fn apply(
             if same {
                 continue;
             }
-            write(&tx, id, *field, new.as_deref(), now)?;
+            write(&tx, *id, *field, new.as_deref(), now)?;
             changes.push(Change {
                 entity: Entity::Track,
                 entity_id: id.0,
@@ -231,7 +253,6 @@ pub fn apply(
     if changes.is_empty() {
         return Ok(None);
     }
-    let fields: Vec<&str> = normalized.iter().map(|(f, _)| f.key()).collect();
     let mut touched: Vec<TrackId> = changes.iter().map(|c| TrackId(c.entity_id)).collect();
     touched.dedup();
     let args = format!(
@@ -239,7 +260,7 @@ pub fn apply(
         touched.len(),
         fields
             .iter()
-            .map(|f| format!("\"{f}\""))
+            .map(|f| format!("\"{}\"", f.key()))
             .collect::<Vec<_>>()
             .join(",")
     );
@@ -248,7 +269,7 @@ pub fn apply(
         &crate::history::NewAction {
             kind: ActionKind::Metadata,
             origin,
-            description_key: "history-edit",
+            description_key,
             description_args_json: Some(&args),
             screen,
             at_unix: now,
@@ -258,7 +279,7 @@ pub fn apply(
     tx.commit()?;
     Ok(Some(ActionSummary {
         id,
-        description_key: "history-edit".into(),
+        description_key: description_key.to_owned(),
         args_json: Some(args),
         tracks: touched,
     }))
@@ -405,6 +426,53 @@ mod tests {
         }
     }
 
+    #[test]
+    fn apply_each_gives_each_track_its_own_values_as_one_action() {
+        let (mut conn, ids) = seed();
+        let items = vec![
+            (
+                ids[0],
+                vec![Edit {
+                    field: Field::Artist,
+                    value: Some("Fisher".into()),
+                }],
+            ),
+            (
+                ids[1],
+                vec![Edit {
+                    field: Field::Artist,
+                    value: Some("Mochakk".into()),
+                }],
+            ),
+        ];
+        let a = apply_each(
+            &mut conn,
+            &items,
+            "history-filename",
+            &Origin::User,
+            None,
+            5,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(a.description_key, "history-filename");
+        assert_eq!(a.tracks.len(), 2);
+        let artists = |c: &Connection| -> Vec<Option<String>> {
+            tracks_by_ids(c, &ids)
+                .unwrap()
+                .into_iter()
+                .map(|r| r.artist)
+                .collect()
+        };
+        assert_eq!(
+            artists(&conn),
+            vec![Some("Fisher".into()), Some("Mochakk".into())]
+        );
+
+        // Um único desfazer reverte as duas faixas.
+        undo(&mut conn, 6).unwrap().unwrap();
+        assert_eq!(artists(&conn), vec![None, None]);
+    }
     #[test]
     fn batch_edit_undo_redo() {
         let (mut conn, ids) = seed();

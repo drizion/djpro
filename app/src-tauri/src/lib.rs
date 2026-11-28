@@ -7,6 +7,7 @@
 
 mod commands;
 mod error;
+mod filename;
 mod library;
 mod scan;
 mod state;
@@ -46,6 +47,8 @@ pub fn run() {
             library::history_state,
             library::track_history,
             waveform::track_waveform,
+            filename::filename_preview,
+            filename::filename_apply,
             tags::tags_pending,
             tags::tags_write,
         ])

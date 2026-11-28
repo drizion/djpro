@@ -95,3 +95,23 @@ history-tag-write = Tags gravadas em { $count ->
 }
 field-file-tags = Tags do arquivo
 history-written = gravadas
+
+## Extrair do nome do arquivo (spec §10.4)
+filename-open = Extrair do nome
+filename-title = Extrair do nome do arquivo
+filename-pattern = Padrão
+filename-auto = Detectar automaticamente (ex.: {"{artist} - {title} ({version})"})
+filename-track = Nº da faixa
+filename-overwrite = Sobrescrever campos já preenchidos
+filename-col-file = Arquivo
+filename-col-before = Antes
+filename-col-after = Depois
+filename-nomatch = Nome não casa com o padrão
+filename-summary = { $changes } com mudanças · { $matched } de { $total } casam
+filename-cancel = Cancelar
+filename-apply = Aplicar
+filename-nothing = Nada para alterar
+history-filename = Extraído do nome do arquivo: { $fields } em { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}

@@ -19,6 +19,7 @@ djpro-audio.workspace = true
 djpro-core.workspace = true
 djpro-db.workspace = true
 djpro-integrations.workspace = true
+djpro-modules.workspace = true
 djpro-scan.workspace = true
 djpro-tags.workspace = true
 jiff.workspace = true

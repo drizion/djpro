@@ -154,6 +154,15 @@ export type ChangeResult = {
   can_redo: boolean;
 };
 
+/** Prévia da extração do nome do arquivo (spec §10.4). */
+export type PreviewRow = {
+  id: number;
+  file_name: string;
+  /** Padrão que casou; `null` se nenhum casou. */
+  pattern: string | null;
+  fields: { field: string; value: string }[];
+};
+
 /** Resultado de gravar as tags nos arquivos (spec §10.6). */
 export type WriteReport = {
   written: number;
@@ -200,6 +209,10 @@ export const ipc = {
   historyRedo: () => invoke<ChangeResult>('history_redo'),
   historyState: () => invoke<{ can_undo: boolean; can_redo: boolean }>('history_state'),
   trackHistory: (id: number) => invoke<HistoryEntry[]>('track_history', { id }),
+  filenamePreview: (ids: number[], pattern: string | null) =>
+    invoke<PreviewRow[]>('filename_preview', { ids, pattern }),
+  filenameApply: (ids: number[], pattern: string | null, fields: string[], overwrite: boolean) =>
+    invoke<ChangeResult>('filename_apply', { ids, pattern, fields, overwrite }),
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),

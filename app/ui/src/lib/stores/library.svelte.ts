@@ -289,3 +289,22 @@ export async function writeTags(ids?: number[]): Promise<void> {
     lib.writing = false;
   }
 }
+
+// ---- Extrair do nome do arquivo (spec §10.4) ----
+
+/** Aplica a extração como uma única ação; o aviso oferece desfazer. */
+export async function extractFromFilename(
+  ids: number[],
+  pattern: string | null,
+  fields: string[],
+  overwrite: boolean,
+): Promise<void> {
+  try {
+    const res = await ipc.filenameApply(ids, pattern, fields, overwrite);
+    if (!res.action) return toast(t('filename-nothing'));
+    afterChange(res);
+    toast(describe(res), 'info', { label: t('action-undo'), run: undo });
+  } catch (e) {
+    fail(e);
+  }
+}

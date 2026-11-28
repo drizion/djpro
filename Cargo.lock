@@ -818,6 +818,7 @@ dependencies = [
  "djpro-core",
  "djpro-db",
  "djpro-integrations",
+ "djpro-modules",
  "djpro-scan",
  "djpro-tags",
  "jiff 1.0.3",

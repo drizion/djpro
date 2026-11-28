@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import AppShell from '../components/AppShell.svelte';
+  import FilenameDialog from '../components/library/FilenameDialog.svelte';
   import HistoryDialog from '../components/library/HistoryDialog.svelte';
   import Inspector from '../components/library/Inspector.svelte';
   import Sidebar from '../components/library/Sidebar.svelte';
@@ -29,6 +30,7 @@
 
   let table = $state<ReturnType<typeof TrackTable>>();
   let historyRow = $state<TrackRow | null>(null);
+  let filenameOpen = $state(false);
   const selectedCount = $derived(Object.keys(lib.selected).length);
   const single = $derived(selectedCount === 1 ? selectedRows()[0] : undefined);
 
@@ -44,7 +46,7 @@
   /** Atalhos da biblioteca (spec §10.2). Dentro de campos de texto, o navegador cuida. */
   function onkeydown(e: KeyboardEvent): void {
     const mod = e.ctrlKey || e.metaKey;
-    if (inField(e) || historyRow) return;
+    if (inField(e) || historyRow || filenameOpen) return;
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       void (e.shiftKey ? redo() : undo());
@@ -86,6 +88,9 @@
           />
         </label>
         <div class="write">
+          <Button kind="ghost" icon="file" disabled={selectedCount === 0} onclick={() => (filenameOpen = true)}>
+            {t('filename-open')}
+          </Button>
           <label class="auto" title={t('tags-auto-hint', { seconds: AUTO_WRITE_SECONDS })}>
             <input type="checkbox" checked={lib.autoWrite} onchange={(e) => setAutoWrite(e.currentTarget.checked)} />
             {t('tags-auto')}
@@ -111,6 +116,10 @@
     {/if}
   {/snippet}
 </AppShell>
+
+{#if filenameOpen}
+  <FilenameDialog ids={Object.keys(lib.selected).map(Number)} onclose={() => (filenameOpen = false)} />
+{/if}
 
 {#if historyRow}
   <HistoryDialog row={historyRow} onclose={() => (historyRow = null)} />
@@ -157,6 +166,9 @@
     color: var(--text);
     font: 12px var(--font-mono);
     user-select: text;
+  }
+  .write :global(button) {
+    white-space: nowrap;
   }
   .write {
     display: flex;

@@ -1,8 +1,9 @@
 //! Módulo de exemplo: extrai artista, título e versão do nome do arquivo (spec §10.4).
 //!
-//! Padrão suportado nesta primeira versão: `Artista - Título (Versão).ext`.
+//! Usa os padrões comuns de [`pattern`] (`Artista - Título (Versão)` e variações).
 //! Serve de referência de como um módulo é escrito e testado.
 
+use super::pattern::{self, Token};
 use crate::{Cost, Error, Field, Input, Manifest, Module, Suggestion, TrackView, Trigger, Value};
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -10,8 +11,14 @@ pub struct FilenameParser;
 
 const MANIFEST: Manifest = Manifest {
     id: "filename_parser",
-    version: "0.1.0",
-    produces: &[Field::Artist, Field::Title, Field::Version],
+    version: "0.2.0",
+    produces: &[
+        Field::Artist,
+        Field::Title,
+        Field::Version,
+        Field::Bpm,
+        Field::Key,
+    ],
     requires: &[Input::Tags],
     cost: Cost::Light,
     triggers: &[Trigger::OnImport, Trigger::OnDemand],
@@ -24,41 +31,37 @@ impl Module for FilenameParser {
     }
 
     fn analyze(&self, track: &TrackView<'_>) -> Result<Vec<Suggestion>, Error> {
-        let stem = track
-            .file_name
-            .rsplit_once('.')
-            .map_or(track.file_name, |(s, _)| s);
-        let Some((artist, rest)) = stem.split_once(" - ") else {
+        let Some((_, caps)) = pattern::detect(pattern::stem(track.file_name)) else {
             return Ok(Vec::new());
         };
-        let (title, version) = match rest.rsplit_once(" (") {
-            Some((t, v)) if v.ends_with(')') => (t, Some(&v[..v.len() - 1])),
-            _ => (rest, None),
-        };
-        let mut out = Vec::with_capacity(3);
-        let mut push = |field, text: &str, confidence| {
-            let text = text.trim();
-            if !text.is_empty() {
-                out.push(Suggestion {
-                    field,
-                    value: Value::Text(text.to_owned()),
-                    confidence,
-                    alternatives: Vec::new(),
-                });
-            }
-        };
         // Confiança menor quando a tag já existe: a sugestão só aparece, não sobrescreve.
-        let c = if track.title.is_some() || track.artist.is_some() {
+        let confidence = if track.title.is_some() || track.artist.is_some() {
             0.6
         } else {
             0.85
         };
-        push(Field::Artist, artist, c);
-        push(Field::Title, title, c);
-        if let Some(v) = version {
-            push(Field::Version, v, c);
-        }
-        Ok(out)
+        Ok(caps
+            .into_iter()
+            .filter_map(|(token, text)| {
+                let (field, value) = match token {
+                    Token::Artist => (Field::Artist, Value::Text(text)),
+                    Token::Title => (Field::Title, Value::Text(text)),
+                    Token::Version => (Field::Version, Value::Text(text)),
+                    Token::Key => (Field::Key, Value::Text(text)),
+                    Token::Bpm => (
+                        Field::Bpm,
+                        Value::Number(text.replace(',', ".").parse().ok()?),
+                    ),
+                    Token::Track => return None,
+                };
+                Some(Suggestion {
+                    field,
+                    value,
+                    confidence,
+                    alternatives: Vec::new(),
+                })
+            })
+            .collect())
     }
 }
 

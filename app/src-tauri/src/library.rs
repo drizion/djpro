@@ -43,7 +43,7 @@ pub(crate) struct ChangeResult {
     can_redo: bool,
 }
 
-fn result(
+pub(crate) fn change_result(
     c: &rusqlite::Connection,
     action: Option<ActionSummary>,
 ) -> Result<ChangeResult, djpro_db::Error> {
@@ -81,7 +81,7 @@ pub(crate) fn tracks_update(
     };
     state.with_db(|c| {
         let a = edit::apply(c, &ids, &edits, &origin, screen.as_deref(), now())?;
-        result(c, a)
+        change_result(c, a)
     })
 }
 
@@ -89,7 +89,7 @@ pub(crate) fn tracks_update(
 pub(crate) fn history_undo(state: State<'_, AppState>) -> IpcResult<ChangeResult> {
     state.with_db(|c| {
         let a = edit::undo(c, now())?;
-        result(c, a)
+        change_result(c, a)
     })
 }
 
@@ -97,7 +97,7 @@ pub(crate) fn history_undo(state: State<'_, AppState>) -> IpcResult<ChangeResult
 pub(crate) fn history_redo(state: State<'_, AppState>) -> IpcResult<ChangeResult> {
     state.with_db(|c| {
         let a = edit::redo(c, now())?;
-        result(c, a)
+        change_result(c, a)
     })
 }
 

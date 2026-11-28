@@ -137,6 +137,15 @@ export function installMockBackend(): void {
           return mockLibrary.redo();
         case 'history_state':
           return mockLibrary.state();
+        case 'filename_preview':
+          return mockLibrary.filenamePreview(a.ids as number[], a.pattern as string | null);
+        case 'filename_apply':
+          return mockLibrary.filenameApply(
+            a.ids as number[],
+            a.pattern as string | null,
+            a.fields as string[],
+            a.overwrite as boolean,
+          );
         case 'tags_pending':
           return mockLibrary.pending();
         case 'tags_write':

@@ -25,7 +25,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 | `djpro-core` | Tipos de domínio, ids tipados, área de trabalho (`.djpro`), contratos de jobs e histórico | Base pronta |
 | `djpro-db` | SQLite: esquema, migrações, repositórios | Esquema v1; consultas da biblioteca (`query`), edição em lote com desfazer/refazer (`edit`), histórico |
 | `djpro-i18n` | Fluent; carrega os mesmos `.ftl` da UI | Pronto |
-| `djpro-modules` | Trait `Module`, registro, módulos embutidos | Contrato + parser de nome de arquivo |
+| `djpro-modules` | Trait `Module`, registro, módulos embutidos | Contrato + motor de padrões de nome de arquivo (§10.4) |
 | `djpro-integrations` | Trait `DjSoftware`; Rekordbox + "em breve" | Contrato |
 | `djpro-scan` | Varredura de pastas, hash rápido, leitura de tags em paralelo, rescan incremental, ausentes | Pronto (§7.1–7.3) |
 | `djpro-audio` | Decodificar (symphonia), waveform em 3 bandas; reproduzir e converter virão depois | Decodificação + waveform (§10.7) |
