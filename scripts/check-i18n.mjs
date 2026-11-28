@@ -21,19 +21,24 @@ function walk(dir, exts, out = []) {
   return out;
 }
 
+const duplicates = [];
+
 function keysOf(locale) {
   const keys = new Set();
   for (const f of walk(join(localesDir, locale), ['.ftl'])) {
     for (const line of readFileSync(f, 'utf8').split('\n')) {
       const m = /^([a-zA-Z][\w-]*)\s*=/.exec(line);
-      if (m) keys.add(m[1]);
+      if (!m) continue;
+      // Chave repetida faz o Fluent falhar ao carregar o idioma (o teste do Rust também pega).
+      if (keys.has(m[1])) duplicates.push(`[${locale}] chave repetida "${m[1]}" (${relative(root, f)})`);
+      keys.add(m[1]);
     }
   }
   return keys;
 }
 
-const problems = [];
 const ref = keysOf(DEFAULT);
+const problems = [...duplicates];
 
 for (const locale of readdirSync(localesDir)) {
   if (locale === DEFAULT) continue;

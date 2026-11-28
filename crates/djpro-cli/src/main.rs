@@ -43,6 +43,28 @@ enum Command {
     Modules,
     /// Escaneia as pastas da área de trabalho (incremental) e mostra o resultado.
     Scan { file: PathBuf },
+    /// Lista as fontes (pastas) da área de trabalho com seus números.
+    Sources { file: PathBuf },
+    /// Procura as faixas ausentes nas pastas indicadas e, com --apply, religa as que têm certeza.
+    Relink {
+        file: PathBuf,
+        /// Pasta(s) onde procurar os arquivos movidos.
+        #[arg(long = "roots", num_args = 1.., required = true)]
+        roots: Vec<PathBuf>,
+        /// Aplica as correspondências exatas (por conteúdo e sem concorrente). Sem isso, só mostra.
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Troca a raiz de uma fonte (ex.: mudou a letra da unidade) e revalida as faixas.
+    RemapSource {
+        file: PathBuf,
+        /// Número da fonte (veja `djpro sources`) ou a raiz atual.
+        source: String,
+        new_root: PathBuf,
+        /// Grava a troca. Sem isso, só mostra o que aconteceria.
+        #[arg(long)]
+        apply: bool,
+    },
 }
 
 fn main() -> Result<()> {
@@ -84,6 +106,14 @@ fn main() -> Result<()> {
             }
         }
         Command::Scan { file } => scan(&file)?,
+        Command::Sources { file } => sources(&file)?,
+        Command::Relink { file, roots, apply } => relink(&file, &roots, apply)?,
+        Command::RemapSource {
+            file,
+            source,
+            new_root,
+            apply,
+        } => remap_source(&file, &source, &new_root, apply)?,
     }
     Ok(())
 }
@@ -128,6 +158,115 @@ fn scan(file: &std::path::Path) -> Result<()> {
         "Sem artista {} · sem gênero {} · sem BPM {} · possíveis duplicatas {}",
         s.missing_artist, s.missing_genre, s.missing_bpm, s.possible_duplicates
     ));
+    Ok(())
+}
+
+fn sources(file: &std::path::Path) -> Result<()> {
+    let ws = Workspace::open(file)?;
+    let conn = djpro_db::open(&ws.cache_dir())?;
+    for (id, root) in djpro_db::relocate::source_roots(&conn)? {
+        out(&format!("{id:>3}  {root}"));
+    }
+    Ok(())
+}
+
+fn relink(file: &std::path::Path, roots: &[PathBuf], apply: bool) -> Result<()> {
+    use djpro_scan::relocate::{Found, MatchLevel, locate};
+    let ws = Workspace::open(file)?;
+    let mut conn = djpro_db::open(&ws.cache_dir())?;
+    let missing = djpro_db::relocate::missing_tracks(&conn, None)?.len();
+    // Caminhos absolutos: as fontes são guardadas assim e a comparação é por prefixo.
+    let roots: Vec<PathBuf> = roots
+        .iter()
+        .map(|r| std::path::absolute(r).unwrap_or_else(|_| r.clone()))
+        .collect();
+    let found = locate(&conn, None, &roots, &CancelToken::default())?;
+    out(&format!(
+        "{missing} faixas ausentes · {} candidatos",
+        found.len()
+    ));
+    let level = |l: MatchLevel| match l {
+        MatchLevel::RelPath => "caminho",
+        MatchLevel::NameSize => "nome+tamanho",
+        MatchLevel::QuickHash => "hash rápido",
+        MatchLevel::FileHash => "hash completo",
+    };
+    for f in &found {
+        out(&format!(
+            "  faixa {:<6} {:<14} {:>3.0}%{}  {}",
+            f.track.0,
+            level(f.level),
+            f.confidence * 100.0,
+            if f.ambiguous { " (ambíguo)" } else { "" },
+            f.path.display()
+        ));
+    }
+    if apply {
+        let exact: Vec<(djpro_core::ids::TrackId, PathBuf)> = found
+            .iter()
+            .filter(|f: &&Found| f.is_exact())
+            .map(|f| (f.track, f.path.clone()))
+            .collect();
+        let (action, skipped) = djpro_db::relocate::relink(
+            &mut conn,
+            &exact,
+            &djpro_core::history::Origin::User,
+            jiff::Timestamp::now().as_second(),
+        )?;
+        out(&format!(
+            "Religadas: {} · não aplicadas: {}",
+            action.map_or(0, |a| a.tracks.len()),
+            skipped.len() + found.len() - exact.len()
+        ));
+    } else if found.iter().any(Found::is_exact) {
+        out("Use --apply para religar as correspondências exatas.");
+    }
+    Ok(())
+}
+
+fn remap_source(
+    file: &std::path::Path,
+    source: &str,
+    new_root: &std::path::Path,
+    apply: bool,
+) -> Result<()> {
+    let ws = Workspace::open(file)?;
+    let mut conn = djpro_db::open(&ws.cache_dir())?;
+    let roots = djpro_db::relocate::source_roots(&conn)?;
+    let id = source
+        .parse::<i64>()
+        .ok()
+        .or_else(|| {
+            let want = source.replace('\\', "/").to_lowercase();
+            roots
+                .iter()
+                .find(|(_, r)| r.replace('\\', "/").to_lowercase() == want)
+                .map(|(i, _)| *i)
+        })
+        .with_context(|| format!("fonte não encontrada: {source}"))?;
+    let new_root = std::path::absolute(new_root)?;
+    let (reval, report) = djpro_scan::relocate::revalidate(&conn, id, &new_root)?;
+    out(&format!(
+        "Fonte {id} → {}: {} iguais · {} ausentes · {} com conteúdo diferente",
+        new_root.display(),
+        report.found,
+        report.missing,
+        report.mismatched
+    ));
+    if apply {
+        let root = new_root.to_string_lossy().replace('\\', "/");
+        djpro_db::relocate::remap_root(
+            &mut conn,
+            id,
+            &root,
+            &reval,
+            &djpro_core::history::Origin::User,
+            jiff::Timestamp::now().as_second(),
+        )?;
+        out("Raiz trocada e registrada no histórico (dá para desfazer).");
+    } else {
+        out("Use --apply para gravar a troca.");
+    }
     Ok(())
 }
 

@@ -12,6 +12,7 @@
 
 mod hash;
 pub use hash::full_hash;
+pub mod relocate;
 
 use std::{
     collections::HashSet,

@@ -1,0 +1,366 @@
+//! Busca em disco para relocalizar faixas ausentes (spec §7.8).
+//!
+//! Camadas, da mais barata para a mais cara, sobre os arquivos de áudio das pastas indicadas:
+//! 1. mesmo caminho relativo sob outra raiz;
+//! 2. mesmo nome de arquivo e tamanho;
+//! 3. `quick_hash` (só dos arquivos com o tamanho certo);
+//! 4. `file_hash` (hash de todos os bytes, se a faixa já o tem).
+//!
+//! Todo candidato precisa ter o **tamanho** da faixa. Quando a faixa tem `quick_hash`, o arquivo
+//! precisa bater nele: nome igual não basta. `audio_hash` e fingerprint (arquivo editado ou
+//! convertido) entram quando a análise de assinatura estiver disponível para esse fluxo.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
+
+use djpro_core::{ids::TrackId, jobs::CancelToken};
+use djpro_db::relocate::{MissingTrack, Revalidated, missing_tracks};
+use rusqlite::Connection;
+use walkdir::WalkDir;
+
+use crate::{Result, full_hash, hash::quick_hash};
+use djpro_core::model::AudioFormat;
+
+/// Como o arquivo foi reconhecido; quanto maior, mais certeza.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MatchLevel {
+    RelPath,
+    NameSize,
+    QuickHash,
+    FileHash,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    pub track: TrackId,
+    pub path: PathBuf,
+    pub level: MatchLevel,
+    /// 0.0 a 1.0.
+    pub confidence: f32,
+    /// Há outro arquivo igualmente bom: a UI/CLI deve pedir confirmação.
+    pub ambiguous: bool,
+}
+
+impl Found {
+    /// Pode ser aplicado sem perguntar: reconhecido por hash e sem concorrente.
+    #[must_use]
+    pub fn is_exact(&self) -> bool {
+        !self.ambiguous && self.level >= MatchLevel::QuickHash
+    }
+}
+
+struct File {
+    path: PathBuf,
+    size: i64,
+    name: String,
+    /// Caminho relativo à raiz em que foi achado, em minúsculas e com `/`.
+    rel: String,
+}
+
+fn collect(roots: &[PathBuf], cancel: &CancelToken) -> Vec<File> {
+    let mut out = Vec::new();
+    for root in roots {
+        for e in WalkDir::new(root)
+            .follow_links(false)
+            .into_iter()
+            .filter_map(std::result::Result::ok)
+        {
+            if cancel.is_canceled() {
+                return out;
+            }
+            if !e.file_type().is_file()
+                || e.path()
+                    .extension()
+                    .and_then(|x| x.to_str())
+                    .and_then(AudioFormat::from_extension)
+                    .is_none()
+            {
+                continue;
+            }
+            let Ok(meta) = e.metadata() else { continue };
+            let rel = e
+                .path()
+                .strip_prefix(root)
+                .map(|p| p.to_string_lossy().replace('\\', "/").to_lowercase())
+                .unwrap_or_default();
+            out.push(File {
+                path: e.path().to_path_buf(),
+                size: i64::try_from(meta.len()).unwrap_or(i64::MAX),
+                name: e.file_name().to_string_lossy().to_lowercase(),
+                rel,
+            });
+        }
+    }
+    out
+}
+
+/// Procura candidatos para as faixas ausentes (`tracks = None`: todas) nas pastas `roots`.
+///
+/// # Errors
+/// Erro de banco ao listar as faixas.
+pub fn locate(
+    conn: &Connection,
+    tracks: Option<&[TrackId]>,
+    roots: &[PathBuf],
+    cancel: &CancelToken,
+) -> Result<Vec<Found>> {
+    let wanted = missing_tracks(conn, tracks)?;
+    let files = collect(roots, cancel);
+    let mut by_size: HashMap<i64, Vec<usize>> = HashMap::new();
+    for (i, f) in files.iter().enumerate() {
+        by_size.entry(f.size).or_default().push(i);
+    }
+    let mut quick_cache: HashMap<usize, Option<String>> = HashMap::new();
+    let mut found = Vec::new();
+
+    for t in &wanted {
+        if cancel.is_canceled() {
+            break;
+        }
+        if let Some(f) = best_for(t, &files, &by_size, &mut quick_cache) {
+            found.push(f);
+        }
+    }
+    Ok(found)
+}
+
+fn best_for(
+    t: &MissingTrack,
+    files: &[File],
+    by_size: &HashMap<i64, Vec<usize>>,
+    quick_cache: &mut HashMap<usize, Option<String>>,
+) -> Option<Found> {
+    let same_size = by_size.get(&t.file_size?)?;
+    let rel = t.rel_path.replace('\\', "/").to_lowercase();
+    let name = rel.rsplit('/').next().unwrap_or(&rel).to_owned();
+
+    let mut hits: Vec<(MatchLevel, usize)> = Vec::new();
+    for &i in same_size {
+        let f = &files[i];
+        let level = if let Some(want) = &t.quick_hash {
+            // Com hash conhecido, o conteúdo decide.
+            let got = quick_cache
+                .entry(i)
+                .or_insert_with(|| quick_hash(&f.path).ok())
+                .as_deref();
+            if got != Some(want.as_str()) {
+                continue;
+            }
+            if let Some(full) = &t.file_hash
+                && full_hash(&f.path).ok().as_deref() == Some(full.as_str())
+            {
+                MatchLevel::FileHash
+            } else {
+                MatchLevel::QuickHash
+            }
+        } else if f.rel == rel {
+            MatchLevel::RelPath
+        } else if f.name == name {
+            MatchLevel::NameSize
+        } else {
+            continue;
+        };
+        hits.push((level, i));
+    }
+    let top = hits.iter().map(|(l, _)| *l).max()?;
+    let best: Vec<usize> = hits
+        .iter()
+        .filter(|(l, _)| *l == top)
+        .map(|(_, i)| *i)
+        .collect();
+    // Entre empates, prefere o que mantém o mesmo caminho relativo.
+    let pick = best
+        .iter()
+        .copied()
+        .find(|&i| files[i].rel == rel)
+        .unwrap_or(best[0]);
+    let confidence = match top {
+        MatchLevel::FileHash => 1.0,
+        MatchLevel::QuickHash => 0.97,
+        MatchLevel::RelPath => 0.7,
+        MatchLevel::NameSize => 0.5,
+    };
+    Some(Found {
+        track: t.id,
+        path: files[pick].path.clone(),
+        level: top,
+        confidence,
+        // Vários arquivos distintos com o mesmo nível: quem decide é o usuário, a menos que um
+        // deles seja o único com o mesmo caminho relativo.
+        ambiguous: best.len() > 1 && files[pick].rel != rel,
+    })
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RemapReport {
+    /// Arquivos que existem na raiz nova e são os mesmos.
+    pub found: usize,
+    /// Não existem na raiz nova.
+    pub missing: usize,
+    /// Existem, mas o conteúdo mudou (marcados "para revisar").
+    pub mismatched: usize,
+}
+
+/// Verifica, sem alterar nada, o que acontece com cada faixa da fonte se a raiz virar
+/// `new_root`: devolve a nova situação de cada uma para `djpro_db::relocate::remap_root`.
+///
+/// # Errors
+/// Erro de banco.
+pub fn revalidate(
+    conn: &Connection,
+    source_id: i64,
+    new_root: &Path,
+) -> Result<(Vec<Revalidated>, RemapReport)> {
+    let mut stmt = conn.prepare(
+        "SELECT id, rel_path, file_size, quick_hash FROM track
+         WHERE source_id = ?1 AND status != 'corrupt' ORDER BY id",
+    )?;
+    let rows: Vec<(i64, String, Option<i64>, Option<String>)> = stmt
+        .query_map([source_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
+        .collect::<std::result::Result<_, _>>()?;
+    let (mut out, mut rep) = (Vec::with_capacity(rows.len()), RemapReport::default());
+    for (id, rel, size, hash) in rows {
+        let abs = rel
+            .split('/')
+            .fold(new_root.to_path_buf(), |a, c| a.join(c));
+        let status = match std::fs::metadata(&abs) {
+            Err(_) => {
+                rep.missing += 1;
+                "missing"
+            }
+            Ok(m) => {
+                let same_size = size.is_none_or(|s| i64::try_from(m.len()).ok() == Some(s));
+                let same_hash = match &hash {
+                    Some(h) => quick_hash(&abs).ok().as_deref() == Some(h.as_str()),
+                    None => true,
+                };
+                if same_size && same_hash {
+                    rep.found += 1;
+                    "ok"
+                } else {
+                    rep.mismatched += 1;
+                    "to_review"
+                }
+            }
+        };
+        out.push(Revalidated {
+            track: TrackId(id),
+            status,
+        });
+    }
+    Ok((out, rep))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use djpro_db::library::{ScannedTrack, ensure_source, mark_missing, upsert_scanned};
+
+    fn write(p: &Path, bytes: &[u8]) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, bytes).unwrap();
+    }
+
+    /// Biblioteca com 3 faixas ausentes cujos arquivos foram movidos para `new/`.
+    fn setup(dir: &Path) -> (Connection, Vec<TrackId>) {
+        let old = dir.join("old");
+        let mut conn = djpro_db::open_in_memory().unwrap();
+        let src = ensure_source(&conn, &old.to_string_lossy(), 0).unwrap();
+        let content = [
+            (b"AAAAAAAAAA".as_slice(), "a.wav"),
+            (b"BBBBBBBBBBBB", "pack/b.wav"),
+            (b"CCCCCCCC", "c.wav"),
+        ];
+        let mut scanned = Vec::new();
+        for (bytes, rel) in content {
+            write(&old.join(rel), bytes);
+            scanned.push(ScannedTrack {
+                rel_path: rel.into(),
+                quick_hash: quick_hash(&old.join(rel)).unwrap(),
+                file_size: i64::try_from(bytes.len()).unwrap(),
+                format: "wav".into(),
+                ..Default::default()
+            });
+        }
+        let tx = conn.transaction().unwrap();
+        upsert_scanned(&tx, src, &scanned, 0).unwrap();
+        mark_missing(&tx, &[TrackId(1), TrackId(2), TrackId(3)], 1).unwrap();
+        tx.commit().unwrap();
+        (conn, vec![TrackId(1), TrackId(2), TrackId(3)])
+    }
+
+    #[test]
+    fn finds_moved_and_renamed_files_by_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _) = setup(dir.path());
+        let new = dir.path().join("new");
+        // a.wav foi movido para outra pasta com outro nome; b.wav manteve a estrutura; c sumiu.
+        write(&new.join("sets/renomeado.wav"), b"AAAAAAAAAA");
+        write(&new.join("pack/b.wav"), b"BBBBBBBBBBBB");
+        // Mesmo nome e tamanho de "c.wav", mas conteúdo diferente: não pode ser aceito.
+        write(&new.join("c.wav"), b"XXXXXXXX");
+
+        let found = locate(
+            &conn,
+            None,
+            std::slice::from_ref(&new),
+            &CancelToken::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            found.len(),
+            2,
+            "o falso positivo com mesmo nome e tamanho não conta"
+        );
+        let a = found.iter().find(|f| f.track == TrackId(1)).unwrap();
+        assert_eq!(a.path, new.join("sets/renomeado.wav"));
+        assert_eq!(a.level, MatchLevel::QuickHash);
+        assert!(a.is_exact());
+        let b = found.iter().find(|f| f.track == TrackId(2)).unwrap();
+        assert_eq!(b.path, new.join("pack/b.wav"));
+    }
+
+    #[test]
+    fn name_and_size_fallback_when_there_is_no_hash_and_ambiguity_is_flagged() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _) = setup(dir.path());
+        conn.execute("UPDATE track SET quick_hash = NULL", [])
+            .unwrap();
+        let new = dir.path().join("new");
+        // Duas cópias do mesmo nome e tamanho em pastas diferentes: ambíguo.
+        write(&new.join("x/a.wav"), b"AAAAAAAAAA");
+        write(&new.join("y/a.wav"), b"AAAAAAAAAA");
+
+        let found = locate(&conn, Some(&[TrackId(1)]), &[new], &CancelToken::default()).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].level, MatchLevel::NameSize);
+        assert!(found[0].ambiguous && !found[0].is_exact());
+    }
+
+    #[test]
+    fn revalidate_classifies_each_track_under_the_new_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let (conn, _) = setup(dir.path());
+        let new = dir.path().join("hd");
+        write(&new.join("a.wav"), b"AAAAAAAAAA"); // igual
+        write(&new.join("pack/b.wav"), b"ZZZZZZZZZZZZ"); // mesmo tamanho, outro conteúdo
+        // c.wav não existe
+
+        let (reval, rep) = revalidate(&conn, 1, &new).unwrap();
+        assert_eq!(
+            rep,
+            RemapReport {
+                found: 1,
+                missing: 1,
+                mismatched: 1
+            }
+        );
+        let status: Vec<_> = reval.iter().map(|r| r.status).collect();
+        assert_eq!(status, ["ok", "to_review", "missing"]);
+    }
+}

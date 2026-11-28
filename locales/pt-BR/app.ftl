@@ -28,7 +28,6 @@ action-cancel = Cancelar
 action-back = Voltar
 
 soon = Em breve
-nav-settings = Ajustes
 tema-estudio-escuro = Estúdio Escuro
 tema-estudio-claro = Estúdio Claro
 tema-alto-contraste = Alto Contraste

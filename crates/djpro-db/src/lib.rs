@@ -18,6 +18,7 @@ pub mod genres;
 pub mod history;
 pub mod library;
 pub mod query;
+pub mod relocate;
 pub mod signature;
 pub mod suggestions;
 pub mod writeback;
