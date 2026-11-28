@@ -75,3 +75,23 @@ wave-detail = Detalhe da waveform
 wave-zoom-in = Aproximar
 wave-zoom-out = Afastar
 wave-zoom = { $seconds } s
+
+## Gravação nas tags (spec §10.6)
+tags-write = Gravar tags ({ $count })
+tags-writing = Gravando…
+tags-auto = Automático
+tags-auto-hint = Grava sozinho { $seconds } segundos depois da última edição
+tags-written = { $count ->
+    [one] Tags de 1 arquivo gravadas
+   *[other] Tags de { $count } arquivos gravadas
+}
+tags-write-failed = { $count ->
+    [one] Não foi possível gravar 1 arquivo
+   *[other] Não foi possível gravar { $count } arquivos
+}
+history-tag-write = Tags gravadas em { $count ->
+    [one] 1 arquivo
+   *[other] { $count } arquivos
+}
+field-file-tags = Tags do arquivo
+history-written = gravadas

@@ -137,6 +137,10 @@ export function installMockBackend(): void {
           return mockLibrary.redo();
         case 'history_state':
           return mockLibrary.state();
+        case 'tags_pending':
+          return mockLibrary.pending();
+        case 'tags_write':
+          return mockLibrary.writeTags((a.ids as number[] | null) ?? undefined);
         case 'track_waveform':
           return mockLibrary.waveform(Number(a.id));
         case 'track_history':

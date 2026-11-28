@@ -20,6 +20,7 @@ djpro-core.workspace = true
 djpro-db.workspace = true
 djpro-integrations.workspace = true
 djpro-scan.workspace = true
+djpro-tags.workspace = true
 jiff.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
@@ -29,6 +30,10 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

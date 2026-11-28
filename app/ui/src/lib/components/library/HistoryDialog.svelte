@@ -22,6 +22,7 @@
 
   function show(field: string, v: string | null): string {
     if (v == null || v === '') return '—';
+    if (field === 'file-tags') return t('history-written');
     if (field === 'rating') return '★'.repeat(Number(v)) || '—';
     return v;
   }

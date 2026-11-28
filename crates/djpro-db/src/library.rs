@@ -74,6 +74,9 @@ pub struct ScannedTrack {
     pub year: Option<i32>,
     pub bpm: Option<f64>,
     pub key: Option<String>,
+    pub version: Option<String>,
+    /// Estrelas (0 = sem nota).
+    pub rating: u8,
     /// Falhou ao ler o arquivo (corrompido ou formato inesperado).
     pub corrupt: bool,
 }
@@ -93,9 +96,9 @@ pub fn upsert_scanned(
     let mut insert = tx.prepare_cached(
         "INSERT INTO track (source_id, rel_path, quick_hash, file_size, mtime, format, bitrate,
             sample_rate, bit_depth, channels, duration_ms, title, artist, album, genre_id, comment,
-            year, bpm, musical_key, status, created_at, updated_at)
+            year, bpm, musical_key, status, created_at, updated_at, version, rating)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
-            ?19, ?20, ?21, ?21)
+            ?19, ?20, ?21, ?21, ?22, ?23)
          ON CONFLICT (source_id, rel_path) DO UPDATE SET
             quick_hash = excluded.quick_hash, file_size = excluded.file_size,
             mtime = excluded.mtime, format = excluded.format, bitrate = excluded.bitrate,
@@ -137,6 +140,8 @@ pub fn upsert_scanned(
             t.key,
             if t.corrupt { "corrupt" } else { "ok" },
             now,
+            t.version,
+            t.rating,
         ])?;
     }
     Ok(tracks.len())

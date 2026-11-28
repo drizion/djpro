@@ -201,6 +201,23 @@ export const mockLibrary = {
     return state(a, a.tracks);
   },
 
+  pending(): number {
+    return tracks.filter((t) => t.dirty && t.status !== 'missing').length;
+  },
+
+  /** Simula a gravação: limpa a marca de pendente (as pendências não entram no desfazer). */
+  writeTags(ids?: number[]): import('../ipc').WriteReport {
+    const done = tracks.filter((t) => t.dirty && (!ids || ids.includes(t.id)));
+    for (const t of done) t.dirty = false;
+    return {
+      written: done.length,
+      unchanged: 0,
+      failed: [],
+      rows: done.map((t) => ({ ...t })),
+      pending: mockLibrary.pending(),
+    };
+  },
+
   /** Waveform sintética: batida a 125 BPM com seções de energia (formato `DJW1`). */
   waveform(id: number): ArrayBuffer {
     const t = tracks.find((x) => x.id === id);

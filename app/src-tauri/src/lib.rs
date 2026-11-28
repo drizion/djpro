@@ -10,6 +10,7 @@ mod error;
 mod library;
 mod scan;
 mod state;
+mod tags;
 mod waveform;
 
 use tauri::Manager;
@@ -45,6 +46,8 @@ pub fn run() {
             library::history_state,
             library::track_history,
             waveform::track_waveform,
+            tags::tags_pending,
+            tags::tags_write,
         ])
         .run(tauri::generate_context!());
 

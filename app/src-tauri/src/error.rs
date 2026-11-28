@@ -72,6 +72,16 @@ impl From<djpro_scan::Error> for IpcError {
     }
 }
 
+impl From<djpro_tags::Error> for IpcError {
+    fn from(e: djpro_tags::Error) -> Self {
+        tracing::warn!(error = %e, "erro de tags");
+        Self {
+            code: e.code(),
+            detail: e.to_string(),
+        }
+    }
+}
+
 impl From<djpro_audio::Error> for IpcError {
     fn from(e: djpro_audio::Error) -> Self {
         tracing::warn!(error = %e, "erro de áudio");

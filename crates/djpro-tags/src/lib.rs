@@ -1,16 +1,22 @@
 //! Tags: leitura e escrita por formato (lofty), mapeamento centralizado de campos
-//! (nota → POPM, BPM → TBPM, tom → TKEY, gênero → TCON...) e backup das tags originais
-//! antes da primeira gravação (spec §10.6).
-//!
-//! Status: leitura implementada; escrita na próxima etapa.
+//! (nota → POPM, BPM → TBPM, tom → TKEY, gênero → TCON...) e instantâneo das tags originais
+//! para backup antes da primeira gravação (spec §10.6).
 
-use std::path::Path;
+use std::{
+    borrow::Cow,
+    path::{Path, PathBuf},
+};
 
 use lofty::{
-    file::{AudioFile, TaggedFileExt},
+    config::WriteOptions,
+    file::{AudioFile, FileType, TaggedFile, TaggedFileExt},
     prelude::{Accessor, ItemKey},
-    tag::Tag,
+    tag::{
+        Tag, TagType,
+        items::popularimeter::{Popularimeter, StarRating},
+    },
 };
+use serde::{Deserialize, Serialize};
 
 /// Erros de tags.
 #[derive(Debug, thiserror::Error)]
@@ -20,6 +26,30 @@ pub enum Error {
         path: String,
         source: lofty::error::FileParseError,
     },
+    #[error("não foi possível gravar {path}: {source}")]
+    Write {
+        path: String,
+        source: lofty::error::FileEncodingError,
+    },
+    #[error("erro de E/S em {path}: {source}")]
+    Io {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("este formato não aceita tags")]
+    NoTag,
+}
+
+impl Error {
+    /// Código estável para a UI (`erro-<código>`).
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Read { .. } => "decode",
+            Self::Write { .. } | Self::NoTag => "tag-write",
+            Self::Io { .. } => "io",
+        }
+    }
 }
 
 /// Propriedades técnicas do áudio.
@@ -34,16 +64,20 @@ pub struct AudioProps {
 }
 
 /// Metadados lidos das tags. Tudo opcional: arquivo sem tag é normal.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TagData {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
+    /// Subtítulo da faixa (ex.: "Extended Mix").
+    pub version: Option<String>,
     pub genre: Option<String>,
     pub comment: Option<String>,
     pub year: Option<i32>,
     pub bpm: Option<f64>,
     pub key: Option<String>,
+    /// Nota em estrelas (1–5). `None` = sem nota.
+    pub rating: Option<u8>,
     pub has_artwork: bool,
 }
 
@@ -54,7 +88,19 @@ pub struct FileInfo {
     pub tags: TagData,
 }
 
+/// Tipo de tag preferido por formato. WAV e AIFF usam `ID3v2` (é o que Rekordbox, Serato e
+/// CDJs leem); o `RIFF INFO` não guarda BPM, tom nem nota.
+fn preferred_type(file: &TaggedFile) -> TagType {
+    match file.file_type() {
+        FileType::Wav | FileType::Aiff => TagType::Id3v2,
+        _ => file.primary_tag_type(),
+    }
+}
+
 /// Lê propriedades e tags. Só lê o cabeçalho e as tags, nunca o áudio inteiro.
+///
+/// # Errors
+/// Arquivo ilegível ou em formato desconhecido.
 pub fn read(path: &Path) -> Result<FileInfo, Error> {
     let tagged = lofty::read_from_path(path).map_err(|source| Error::Read {
         path: path.display().to_string(),
@@ -69,7 +115,8 @@ pub fn read(path: &Path) -> Result<FileInfo, Error> {
         channels: p.channels(),
     };
     let tags = tagged
-        .primary_tag()
+        .tag(preferred_type(&tagged))
+        .or_else(|| tagged.primary_tag())
         .or_else(|| tagged.first_tag())
         .map(tag_data)
         .unwrap_or_default();
@@ -77,13 +124,18 @@ pub fn read(path: &Path) -> Result<FileInfo, Error> {
 }
 
 fn tag_data(tag: &Tag) -> TagData {
-    let text = |s: Option<std::borrow::Cow<'_, str>>| {
-        s.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+    let text = |s: Option<Cow<'_, str>>| s.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    let item = |k: ItemKey| {
+        tag.get_string(k)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
     };
     TagData {
         title: text(tag.title()),
         artist: text(tag.artist()),
         album: text(tag.album()),
+        version: item(ItemKey::TrackSubtitle),
         genre: text(tag.genre()),
         comment: text(tag.comment()),
         year: tag
@@ -94,11 +146,8 @@ fn tag_data(tag: &Tag) -> TagData {
             .get_string(ItemKey::Bpm)
             .or_else(|| tag.get_string(ItemKey::IntegerBpm))
             .and_then(parse_bpm),
-        key: tag
-            .get_string(ItemKey::InitialKey)
-            .map(str::trim)
-            .filter(|k| !k.is_empty())
-            .map(str::to_owned),
+        key: item(ItemKey::InitialKey),
+        rating: tag.ratings().next().map(|r| r.rating() as u8),
         has_artwork: !tag.pictures().is_empty(),
     }
 }
@@ -118,7 +167,154 @@ fn parse_bpm(s: &str) -> Option<f64> {
     (40.0..=300.0).contains(&v).then_some(v)
 }
 
+/// Como o BPM vai para a tag: sem zeros à direita ("125", "125.5").
+fn format_bpm(v: f64) -> String {
+    let s = format!("{v:.2}");
+    s.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// O que deve ficar nas tags do arquivo. Campo `None` **remove** o valor da tag; o chamador
+/// monta o estado completo a partir do banco (que reflete o arquivo + as edições).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TagWrite {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub version: Option<String>,
+    pub genre: Option<String>,
+    pub comment: Option<String>,
+    pub year: Option<i32>,
+    pub bpm: Option<f64>,
+    pub key: Option<String>,
+    /// Estrelas, 0 = sem nota.
+    pub rating: u8,
+}
+
+impl From<&TagData> for TagWrite {
+    /// Usado para restaurar as tags originais a partir do instantâneo.
+    fn from(d: &TagData) -> Self {
+        Self {
+            title: d.title.clone(),
+            artist: d.artist.clone(),
+            album: d.album.clone(),
+            version: d.version.clone(),
+            genre: d.genre.clone(),
+            comment: d.comment.clone(),
+            year: d.year,
+            bpm: d.bpm,
+            key: d.key.clone(),
+            rating: d.rating.unwrap_or(0),
+        }
+    }
+}
+
+fn set_text(tag: &mut Tag, key: ItemKey, value: Option<&str>) {
+    match value.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(v) => {
+            tag.insert_text(key, v.to_owned());
+        }
+        None => tag.remove_key(key),
+    }
+}
+
+fn apply(tag: &mut Tag, w: &TagWrite) {
+    set_text(tag, ItemKey::TrackTitle, w.title.as_deref());
+    set_text(tag, ItemKey::TrackArtist, w.artist.as_deref());
+    set_text(tag, ItemKey::AlbumTitle, w.album.as_deref());
+    set_text(tag, ItemKey::TrackSubtitle, w.version.as_deref());
+    set_text(tag, ItemKey::Genre, w.genre.as_deref());
+    set_text(tag, ItemKey::Comment, w.comment.as_deref());
+    set_text(tag, ItemKey::InitialKey, w.key.as_deref());
+    // Cada formato guarda o ano em uma chave diferente; as que não existem são ignoradas.
+    let year = w.year.map(|y| y.to_string());
+    set_text(tag, ItemKey::Year, year.as_deref());
+    set_text(tag, ItemKey::RecordingDate, year.as_deref());
+    // ID3v2 só aceita BPM inteiro (`TBPM`); Vorbis e MP4 guardam o decimal. Gravamos os dois
+    // e as chaves que o formato não suporta são ignoradas.
+    set_text(tag, ItemKey::Bpm, w.bpm.map(format_bpm).as_deref());
+    set_text(
+        tag,
+        ItemKey::IntegerBpm,
+        w.bpm.map(|b| format!("{}", b.round())).as_deref(),
+    );
+
+    // Só mexe na nota se ela mudou: preserva as notas e contadores de outros programas.
+    let current = tag.ratings().next().map_or(0, |r| r.rating() as u8);
+    if current != w.rating {
+        tag.remove_key(ItemKey::Popularimeter);
+        if let Some(stars) = star(w.rating) {
+            // Convenção do Windows Media Player (1/64/128/196/255), a mais lida por DJs.
+            tag.insert_text(
+                ItemKey::Popularimeter,
+                Popularimeter::windows_media_player(stars, 0).to_string(),
+            );
+        }
+    }
+}
+
+fn star(n: u8) -> Option<StarRating> {
+    Some(match n {
+        1 => StarRating::One,
+        2 => StarRating::Two,
+        3 => StarRating::Three,
+        4 => StarRating::Four,
+        5 => StarRating::Five,
+        _ => return None,
+    })
+}
+
+/// Grava `w` nas tags do arquivo. Devolve `false` (sem tocar no arquivo) se ele já estava
+/// igual. A gravação é segura: o arquivo é copiado, as tags são escritas na cópia e a cópia
+/// substitui o original, então uma falha no meio nunca deixa o arquivo pela metade.
+///
+/// # Errors
+/// Arquivo ilegível, somente leitura ou em formato sem suporte a tags.
+pub fn write(path: &Path, w: &TagWrite) -> Result<bool, Error> {
+    let name = path.display().to_string();
+    let mut tagged = lofty::read_from_path(path).map_err(|source| Error::Read {
+        path: name.clone(),
+        source,
+    })?;
+    let kind = preferred_type(&tagged);
+    if tagged.tag(kind).is_none() {
+        tagged.insert_tag(Tag::new(kind));
+    }
+    let tag = tagged.tag_mut(kind).ok_or(Error::NoTag)?;
+    let before = tag_data(tag);
+    apply(tag, w);
+    if tag_data(tag) == before {
+        return Ok(false);
+    }
+
+    let tmp = temp_path(path);
+    let io = |source| Error::Io {
+        path: name.clone(),
+        source,
+    };
+    std::fs::copy(path, &tmp).map_err(io)?;
+    let saved = tagged.save_to_path(&tmp, WriteOptions::default());
+    if let Err(source) = saved {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(Error::Write { path: name, source });
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(io(e));
+    }
+    Ok(true)
+}
+
+fn temp_path(path: &Path) -> PathBuf {
+    let file = path.file_name().map(|n| n.to_string_lossy().into_owned());
+    path.with_file_name(format!(".{}.djpro-tmp", file.unwrap_or_default()))
+}
+
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::cast_possible_truncation,
+    clippy::float_cmp
+)]
 mod tests {
     use super::*;
 
@@ -134,5 +330,129 @@ mod tests {
         assert_eq!(parse_bpm("125,5"), Some(125.5));
         assert_eq!(parse_bpm(" 128 "), Some(128.0));
         assert_eq!(parse_bpm("0"), None);
+    }
+
+    #[test]
+    fn bpm_formatting() {
+        assert_eq!(format_bpm(125.0), "125");
+        assert_eq!(format_bpm(125.5), "125.5");
+        assert_eq!(format_bpm(124.98), "124.98");
+    }
+
+    /// WAV PCM 16 bits mono mínimo (0,1 s de silêncio).
+    fn wav(dir: &Path, name: &str) -> PathBuf {
+        let data = vec![0u8; 8820];
+        let mut w = Vec::new();
+        w.extend_from_slice(b"RIFF");
+        w.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        w.extend_from_slice(b"WAVEfmt ");
+        w.extend_from_slice(&16u32.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes());
+        w.extend_from_slice(&44_100u32.to_le_bytes());
+        w.extend_from_slice(&88_200u32.to_le_bytes());
+        w.extend_from_slice(&2u16.to_le_bytes());
+        w.extend_from_slice(&16u16.to_le_bytes());
+        w.extend_from_slice(b"data");
+        w.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        w.extend_from_slice(&data);
+        let p = dir.join(name);
+        std::fs::write(&p, w).unwrap();
+        p
+    }
+
+    fn full() -> TagWrite {
+        TagWrite {
+            title: Some("Losing It".into()),
+            artist: Some("Fisher".into()),
+            album: Some("Single".into()),
+            version: Some("Extended Mix".into()),
+            genre: Some("Tech House".into()),
+            comment: Some("peak time".into()),
+            year: Some(2018),
+            bpm: Some(126.0),
+            key: Some("8A".into()),
+            rating: 4,
+        }
+    }
+
+    #[test]
+    fn write_then_read_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = wav(dir.path(), "a.wav");
+        assert!(write(&p, &full()).unwrap());
+
+        let t = read(&p).unwrap().tags;
+        assert_eq!(t.title.as_deref(), Some("Losing It"));
+        assert_eq!(t.artist.as_deref(), Some("Fisher"));
+        assert_eq!(t.album.as_deref(), Some("Single"));
+        assert_eq!(t.version.as_deref(), Some("Extended Mix"));
+        assert_eq!(t.genre.as_deref(), Some("Tech House"));
+        assert_eq!(t.comment.as_deref(), Some("peak time"));
+        assert_eq!(t.year, Some(2018));
+        assert_eq!(t.bpm, Some(126.0));
+        assert_eq!(t.key.as_deref(), Some("8A"));
+        assert_eq!(t.rating, Some(4));
+        // O áudio continua legível e nenhum temporário sobra.
+        assert_eq!(read(&p).unwrap().props.sample_rate, Some(44_100));
+        assert!(!temp_path(&p).exists());
+    }
+
+    #[test]
+    fn writing_same_values_does_not_touch_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = wav(dir.path(), "a.wav");
+        assert!(write(&p, &full()).unwrap());
+        let before = std::fs::read(&p).unwrap();
+        assert!(!write(&p, &full()).unwrap());
+        assert_eq!(std::fs::read(&p).unwrap(), before);
+    }
+
+    #[test]
+    fn none_removes_values_and_rating_zero_clears() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = wav(dir.path(), "a.wav");
+        write(&p, &full()).unwrap();
+        let cleared = TagWrite {
+            title: Some("Losing It".into()),
+            ..TagWrite::default()
+        };
+        assert!(write(&p, &cleared).unwrap());
+        let t = read(&p).unwrap().tags;
+        assert_eq!(t.title.as_deref(), Some("Losing It"));
+        assert_eq!(
+            (t.artist, t.bpm, t.rating, t.genre),
+            (None, None, None, None)
+        );
+    }
+
+    #[test]
+    fn snapshot_restores_original_tags() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = wav(dir.path(), "a.wav");
+        write(&p, &full()).unwrap();
+        let original = read(&p).unwrap().tags;
+        let json = serde_json::to_string(&original).unwrap();
+
+        write(
+            &p,
+            &TagWrite {
+                title: Some("Outro".into()),
+                ..TagWrite::default()
+            },
+        )
+        .unwrap();
+        let back: TagData = serde_json::from_str(&json).unwrap();
+        write(&p, &TagWrite::from(&back)).unwrap();
+        assert_eq!(read(&p).unwrap().tags, original);
+    }
+
+    #[test]
+    fn unreadable_file_is_an_error_and_leaves_no_temp() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("x.wav");
+        std::fs::write(&p, b"lixo").unwrap();
+        assert!(write(&p, &full()).is_err());
+        assert!(!temp_path(&p).exists());
     }
 }

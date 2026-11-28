@@ -29,7 +29,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 | `djpro-integrations` | Trait `DjSoftware`; Rekordbox + "em breve" | Contrato |
 | `djpro-scan` | Varredura de pastas, hash rápido, leitura de tags em paralelo, rescan incremental, ausentes | Pronto (§7.1–7.3) |
 | `djpro-audio` | Decodificar (symphonia), waveform em 3 bandas; reproduzir e converter virão depois | Decodificação + waveform (§10.7) |
-| `djpro-tags` | Ler/gravar tags, backup das originais | Leitura pronta; escrita pendente |
+| `djpro-tags` | Ler/gravar tags (ID3v2 em WAV/AIFF), instantâneo das originais | Leitura e escrita (§10.6) |
 | `djpro-analysis` | DSP: BPM, tom, energia, assinatura | Esqueleto |
 | `djpro-cli` | Binário `djpro`, acesso headless a tudo | `init`, `info`, `modules`, `scan` |
 | `djpro-app` | Tauri: comandos IPC, estado, eventos | Área de trabalho, fontes, escaneamento em segundo plano |
@@ -52,7 +52,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 ### Histórico e desfazer
 - Toda mutação de estado registra uma ação (`djpro_db::history::record_in`) com a lista de alterações, **na mesma transação** da mudança. Sem isso, não entra.
 - Edição de metadados passa por `djpro_db::edit::apply`, que já registra a ação. Desfazer/refazer (`edit::undo`/`redo`) reaplicam os valores antigos/novos; uma ação nova descarta o "refazer".
-- Edições ficam no banco com `dirty = 1` até a gravação nas tags (spec §10.6).
+- Edições ficam no banco com `dirty = 1` até a gravação nas tags (spec §10.6). Gravar passa por `djpro_db::writeback` (pendências, backup em `original_tags`, baixa + ação `tag_write` na mesma transação) e `djpro_tags::write` (copia, grava na cópia, troca atômica). A ação `tag_write` fica fora da pilha de desfazer; desfazer uma edição já gravada volta a marcar a faixa como pendente.
 
 ### Contrato IPC
 - Tipos que cruzam a fronteira com a UI derivam `serde` no crate de origem e têm espelho em `app/ui/src/lib/ipc`. Testes `ipc_contract` (em `djpro-db`) desserializam o JSON exatamente como a UI envia — atualize-os junto com os tipos TS.

@@ -154,6 +154,15 @@ export type ChangeResult = {
   can_redo: boolean;
 };
 
+/** Resultado de gravar as tags nos arquivos (spec §10.6). */
+export type WriteReport = {
+  written: number;
+  unchanged: number;
+  failed: { id: number; code: string }[];
+  rows: TrackRow[];
+  pending: number;
+};
+
 export type HistoryEntry = {
   action: number;
   at_unix: number;
@@ -191,6 +200,9 @@ export const ipc = {
   historyRedo: () => invoke<ChangeResult>('history_redo'),
   historyState: () => invoke<{ can_undo: boolean; can_redo: boolean }>('history_state'),
   trackHistory: (id: number) => invoke<HistoryEntry[]>('track_history', { id }),
+  tagsPending: () => invoke<number>('tags_pending'),
+  /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
+  tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),
   /** Waveform de 3 bandas da faixa (decodifica no Rust e guarda em cache). */
   trackWaveform: async (id: number): Promise<Waveform> =>
     parseWaveform(await invoke<ArrayBuffer>('track_waveform', { id })),

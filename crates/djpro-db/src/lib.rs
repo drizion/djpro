@@ -13,6 +13,7 @@ pub mod edit;
 pub mod history;
 pub mod library;
 pub mod query;
+pub mod writeback;
 
 use std::path::Path;
 

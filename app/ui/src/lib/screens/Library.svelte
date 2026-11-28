@@ -7,11 +7,13 @@
   import Sidebar from '../components/library/Sidebar.svelte';
   import TrackTable from '../components/library/TrackTable.svelte';
   import WaveformPanel from '../components/library/WaveformPanel.svelte';
+  import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import { fmt, t } from '../i18n';
   import type { TrackRow } from '../ipc';
   import {
     applyEdits,
+    AUTO_WRITE_SECONDS,
     initLibrary,
     lib,
     redo,
@@ -20,7 +22,9 @@
     selectAllLoaded,
     selectedRows,
     setSearch,
+    setAutoWrite,
     undo,
+    writeTags,
   } from '../stores/library.svelte';
 
   let table = $state<ReturnType<typeof TrackTable>>();
@@ -81,6 +85,15 @@
             oninput={(e) => setSearch(e.currentTarget.value)}
           />
         </label>
+        <div class="write">
+          <label class="auto" title={t('tags-auto-hint', { seconds: AUTO_WRITE_SECONDS })}>
+            <input type="checkbox" checked={lib.autoWrite} onchange={(e) => setAutoWrite(e.currentTarget.checked)} />
+            {t('tags-auto')}
+          </label>
+          <Button kind="outline" icon="check" disabled={lib.pending === 0 || lib.writing} onclick={() => writeTags()}>
+            {t(lib.writing ? 'tags-writing' : 'tags-write', { count: lib.pending })}
+          </Button>
+        </div>
         <span class="count">
           {#if selectedCount}{t('lib-selected', { count: selectedCount })} · {/if}
           {t('lib-count', { shown: fmt.number(lib.total), total: fmt.number(lib.stats?.total ?? lib.total) })}
@@ -145,8 +158,24 @@
     font: 12px var(--font-mono);
     user-select: text;
   }
-  .count {
+  .write {
+    display: flex;
+    align-items: center;
+    gap: 12px;
     margin-left: auto;
+  }
+  .auto {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .auto input {
+    accent-color: var(--accent);
+  }
+  .count {
     color: var(--text-muted);
     font-size: 12px;
   }

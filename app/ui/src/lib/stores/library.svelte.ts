@@ -9,6 +9,7 @@ import {
   type Edit,
   type GenreCount,
   type LibraryStats,
+  type WriteReport,
   type SortColumn,
   type TrackQuery,
   type TrackRow,
@@ -32,6 +33,11 @@ export const lib = $state<{
   stats: LibraryStats | null;
   canUndo: boolean;
   canRedo: boolean;
+  /** Faixas com alterações ainda não gravadas nos arquivos. */
+  pending: number;
+  /** Gravar sozinho depois de alguns segundos sem editar (spec §10.6). */
+  autoWrite: boolean;
+  writing: boolean;
   loading: boolean;
 }>({
   query: { view: 'all', genre: null, search: '', sort: 'artist', descending: false, offset: 0, limit: PAGE },
@@ -43,6 +49,9 @@ export const lib = $state<{
   stats: null,
   canUndo: false,
   canRedo: false,
+  pending: 0,
+  autoWrite: localStorage.getItem('djpro.autoWrite') === '1',
+  writing: false,
   loading: false,
 });
 
@@ -92,15 +101,17 @@ export async function reload(): Promise<void> {
 
 export async function refreshSidebar(): Promise<void> {
   try {
-    const [genres, stats, hist] = await Promise.all([
+    const [genres, stats, hist, pending] = await Promise.all([
       ipc.genresList(),
       ipc.libraryStats(),
       ipc.historyState(),
+      ipc.tagsPending(),
     ]);
     lib.genres = genres;
     lib.stats = stats;
     lib.canUndo = hist.can_undo;
     lib.canRedo = hist.can_redo;
+    lib.pending = pending;
   } catch (e) {
     fail(e);
   }
@@ -199,11 +210,20 @@ function describe(res: ChangeResult): string {
   return t(res.action.description_key, { count: args.count ?? 0, fields });
 }
 
+let autoTimer: ReturnType<typeof setTimeout> | undefined;
+/** Segundos sem edição antes da gravação automática. */
+export const AUTO_WRITE_SECONDS = 5;
+
+function scheduleAutoWrite(): void {
+  clearTimeout(autoTimer);
+  if (lib.autoWrite && lib.pending > 0) autoTimer = setTimeout(() => void writeTags(), AUTO_WRITE_SECONDS * 1000);
+}
+
 function afterChange(res: ChangeResult): void {
   patchRows(res.rows);
   lib.canUndo = res.can_undo;
   lib.canRedo = res.can_redo;
-  void refreshSidebar();
+  void refreshSidebar().then(scheduleAutoWrite);
 }
 
 export async function applyEdits(edits: Edit[], ids = Object.keys(lib.selected).map(Number)): Promise<void> {
@@ -238,3 +258,34 @@ export async function redo(): Promise<void> {
 }
 
 export { describe as describeChange };
+
+// ---- Gravação nas tags dos arquivos (spec §10.6) ----
+
+export function setAutoWrite(on: boolean): void {
+  lib.autoWrite = on;
+  localStorage.setItem('djpro.autoWrite', on ? '1' : '0');
+  if (on && lib.pending > 0) scheduleAutoWrite();
+  else clearTimeout(autoTimer);
+}
+
+/** Grava as tags das faixas selecionadas (`ids`) ou de todas as pendentes. */
+export async function writeTags(ids?: number[]): Promise<void> {
+  if (lib.writing) return;
+  clearTimeout(autoTimer);
+  lib.writing = true;
+  try {
+    const report: WriteReport = await ipc.tagsWrite(ids);
+    patchRows(report.rows);
+    lib.pending = report.pending;
+    void refreshSidebar();
+    if (report.failed.length) {
+      toast(t('tags-write-failed', { count: report.failed.length }), 'error');
+    } else if (report.written + report.unchanged > 0) {
+      toast(t('tags-written', { count: report.written + report.unchanged }));
+    }
+  } catch (e) {
+    fail(e);
+  } finally {
+    lib.writing = false;
+  }
+}

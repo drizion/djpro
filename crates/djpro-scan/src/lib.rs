@@ -298,6 +298,8 @@ fn read_candidate(c: &Candidate) -> ScannedTrack {
             t.year = info.tags.year;
             t.bpm = info.tags.bpm;
             t.key = info.tags.key;
+            t.version = info.tags.version;
+            t.rating = info.tags.rating.unwrap_or(0);
         }
         Err(e) => {
             tracing::warn!(error = %e, "arquivo ilegível");

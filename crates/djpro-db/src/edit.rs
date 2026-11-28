@@ -299,7 +299,7 @@ pub fn redo(conn: &mut Connection, now: i64) -> Result<Option<ActionSummary>> {
         .query_row(
             "SELECT id, description_key, description_args_json FROM history_action
              WHERE undone_at IS NOT NULL AND kind = 'metadata'
-               AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL), 0)
+               AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind = 'metadata'), 0)
              ORDER BY undone_at DESC, id ASC LIMIT 1",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -359,7 +359,7 @@ pub fn can_undo_redo(conn: &Connection) -> Result<(bool, bool)> {
     )?;
     let redo: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NOT NULL AND kind = 'metadata'
-            AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL), 0))",
+            AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind = 'metadata'), 0))",
         [],
         |r| r.get(0),
     )?;
