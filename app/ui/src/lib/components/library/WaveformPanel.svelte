@@ -5,7 +5,7 @@
   import Icon from '../ui/Icon.svelte';
   import { t } from '../../i18n';
   import type { TrackRow } from '../../ipc';
-  import { loadWaveform, seek, setZoom, wave } from '../../stores/waveform.svelte';
+  import { loadWaveform, playback, seek, setZoom, togglePlay, wave } from '../../stores/waveform.svelte';
   import { formatTime, mixBands, parseColor, peak, type Rgb } from '../../waveform';
 
   let { row }: { row: TrackRow | undefined } = $props();
@@ -117,6 +117,11 @@
   function onkeydown(e: KeyboardEvent): void {
     const el = e.target as HTMLElement | null;
     if (!wave.data || e.ctrlKey || e.metaKey || el?.tagName === 'INPUT') return;
+    if (e.code === 'Space' && el?.tagName !== 'BUTTON') {
+      e.preventDefault();
+      void togglePlay();
+      return;
+    }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       seek(wave.position + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 10_000 : 1_000));
@@ -133,6 +138,9 @@
     <p class="msg">{t('wave-empty')}</p>
   {:else}
     <header>
+      <button class="play" aria-label={t(playback.playing ? 'player-pause' : 'player-play')} disabled={!wave.data} onclick={togglePlay}>
+        <Icon name={playback.playing ? 'pause' : 'play'} size={14} />
+      </button>
       <strong>{row.artist ? `${row.artist} — ` : ''}{title}</strong>
       {#if row.bpm != null}<span class="num">{row.bpm.toFixed(2)} BPM</span>{/if}
       {#if row.key}<span class="num">{row.key}</span>{/if}
@@ -193,6 +201,20 @@
   header .time {
     margin-left: auto;
     color: var(--text);
+  }
+  .play {
+    display: flex;
+    align-self: center;
+    padding: 6px;
+    background: var(--accent);
+    border: 0;
+    border-radius: 50%;
+    color: var(--bg);
+    cursor: pointer;
+  }
+  .play:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
   .zoom {
     display: flex;

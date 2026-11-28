@@ -55,3 +55,21 @@ fn load_or_generate(path: &Path, cache: &PathBuf) -> IpcResult<Vec<u8>> {
     }
     Ok(bytes)
 }
+
+/// Caminho do arquivo da faixa para tocar a prévia. Libera só esse arquivo no protocolo
+/// `asset:` (o escopo começa vazio), então a interface nunca lê o disco além do que toca.
+#[tauri::command]
+pub(crate) fn track_audio_path(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: TrackId,
+) -> IpcResult<String> {
+    use tauri::Manager;
+    let file = state
+        .with_db(|c| query::track_file(c, id))?
+        .ok_or_else(|| IpcError::not_found("faixa sem arquivo"))?;
+    app.asset_protocol_scope()
+        .allow_file(&file.path)
+        .map_err(|e| IpcError::internal(&e.to_string()))?;
+    Ok(file.path.to_string_lossy().into_owned())
+}

@@ -48,6 +48,7 @@ pub fn run() {
             library::history_state,
             library::track_history,
             waveform::track_waveform,
+            waveform::track_audio_path,
             filename::filename_preview,
             filename::filename_apply,
             genres::genre_create,

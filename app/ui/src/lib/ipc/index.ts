@@ -3,7 +3,7 @@
  * Os tipos espelham os DTOs de `app/src-tauri/src/{commands,scan}.rs`.
  * TODO(fase-1): gerar automaticamente a partir do Rust (ts-rs, feature `ts` do djpro-core).
  */
-import { invoke } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { parseWaveform, type Waveform } from '../waveform';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
@@ -226,6 +226,11 @@ export const ipc = {
   genreMerge: (from: number, into: number) => invoke<GenreResult>('genre_merge', { from, into }),
   genreDelete: (id: number, destination: number | null) =>
     invoke<GenreResult>('genre_delete', { id, destination }),
+  /** URL tocável do arquivo da faixa (protocolo `asset:`), ou `null` sem backend real. */
+  trackAudioUrl: async (id: number): Promise<string | null> => {
+    const path = await invoke<string>('track_audio_path', { id });
+    return path ? convertFileSrc(path) : null;
+  },
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),

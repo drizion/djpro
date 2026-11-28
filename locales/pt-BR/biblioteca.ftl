@@ -142,3 +142,8 @@ history-genre-favorite = Favorito alterado: { $name }
 history-genre-merge = Gêneros mesclados: { $from } em { $into }
 history-genre-delete = Gênero excluído: { $name }
 history-genre-delete-to = Gênero excluído: { $name } (faixas movidas para { $into })
+
+## Prévia (spec §10.7)
+player-play = Tocar
+player-pause = Pausar
+player-unsupported = Não foi possível tocar este arquivo aqui (o formato pode não ser suportado pelo player).
