@@ -78,10 +78,10 @@
     const px = (wave.position / d.durationMs) * width;
     for (const c of wave.cues) {
       const x = Math.round((c.position_ms / d.durationMs) * width);
-      ctx.fillStyle = c.color ?? '#FFFFFF';
+      ctx.fillStyle = c.color ?? getComputedStyle(overview).getPropertyValue('--text');
       ctx.fillRect(x - 1, 0, 2, OVERVIEW_H);
       ctx.fillRect(x - 1, 0, 9, 11);
-      ctx.fillStyle = '#0E0F12';
+      ctx.fillStyle = getComputedStyle(overview).getPropertyValue('--bg');
       ctx.font = '700 9px sans-serif';
       ctx.fillText(c.slot ?? 'M', x + 1, 9);
     }
@@ -106,10 +106,10 @@
     for (const c of wave.cues) {
       const x = Math.round(center + ((c.position_ms - wave.position) / 1000 / wave.zoom) * width);
       if (x < -20 || x > width + 20) continue;
-      ctx.fillStyle = c.color ?? '#FFFFFF';
+      ctx.fillStyle = c.color ?? getComputedStyle(detail).getPropertyValue('--text');
       ctx.fillRect(x - 1, 0, 2, DETAIL_H);
       ctx.fillRect(x - 1, 0, 14, 14);
-      ctx.fillStyle = '#0E0F12';
+      ctx.fillStyle = getComputedStyle(detail).getPropertyValue('--bg');
       ctx.font = '700 10px sans-serif';
       ctx.fillText(c.slot ?? 'M', x + 2, 11);
     }

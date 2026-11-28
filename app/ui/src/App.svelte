@@ -1,6 +1,7 @@
 <script lang="ts">
   import Toasts from './lib/components/Toasts.svelte';
   import Home from './lib/screens/Home.svelte';
+  import Settings from './lib/screens/Settings.svelte';
   import Garimpo from './lib/screens/Garimpo.svelte';
   import Integrations from './lib/screens/Integrations.svelte';
   import Export from './lib/screens/Export.svelte';
@@ -20,6 +21,8 @@
   <WizardScan />
 {:else if router.screen === 'wizard-result'}
   <WizardResult />
+{:else if router.screen === 'settings'}
+  <Settings />
 {:else if router.screen === 'garimpo' && workspace.current}
   <Garimpo />
 {:else if router.screen === 'integrations' && workspace.current}

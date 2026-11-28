@@ -44,6 +44,9 @@
     </nav>
 
     <div class="right">
+      <button class="icon" class:on={active === 'settings'} title={t('nav-settings')} aria-label={t('nav-settings')} onclick={() => go('settings')}>
+        <Icon name="settings" />
+      </button>
       <button class="icon" disabled={!lib.canUndo} title="{t('action-undo')} (Ctrl+Z)" onclick={undo}>
         <Icon name="undo" />
       </button>
@@ -134,6 +137,9 @@
     border-radius: var(--radius-md);
     color: var(--text-muted);
     cursor: pointer;
+  }
+  .icon.on {
+    color: var(--accent);
   }
   .icon:hover:not(:disabled) {
     background: var(--surface-3);

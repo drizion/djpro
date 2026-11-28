@@ -8,10 +8,9 @@ import './lib/styles/global.css';
 
 import { mount } from 'svelte';
 import App from './App.svelte';
-import { applyTheme } from './lib/themes';
-import { estudioEscuro } from './lib/themes/builtin';
+import { initTheme } from './lib/stores/theme.svelte';
 
-applyTheme(estudioEscuro);
+initTheme();
 
 // `?mock` em desenvolvimento: backend simulado para trabalhar na UI pelo navegador.
 if (import.meta.env.DEV && new URLSearchParams(location.search).has('mock')) {

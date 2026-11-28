@@ -60,3 +60,55 @@ export function contrastRatio(a: string, b: string): number {
   const [l1, l2] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
   return (l1 + 0.05) / (l2 + 0.05);
 }
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+export const TOKENS: (keyof ThemeColors)[] = [
+  'bg',
+  'surface-1',
+  'surface-2',
+  'surface-3',
+  'border',
+  'text',
+  'text-muted',
+  'text-dim',
+  'accent',
+  'accent-contrast',
+  'success',
+  'warning',
+  'danger',
+  'rating',
+  'waveform-low',
+  'waveform-mid',
+  'waveform-high',
+  'playhead',
+  'format-aiff',
+];
+
+/** O JSON tem a forma de um tema (todos os tokens em #RRGGBB)? */
+export function isTheme(x: unknown): x is Theme {
+  const t = x as Theme;
+  return (
+    !!t &&
+    typeof t.id === 'string' &&
+    typeof t.name === 'string' &&
+    (t.base === 'dark' || t.base === 'light') &&
+    !!t.colors &&
+    TOKENS.every((k) => typeof t.colors[k] === 'string' && HEX.test(t.colors[k]))
+  );
+}
+
+/** Avisos de legibilidade da paleta (contraste WCAG). */
+export function contrastIssues(t: Theme): { pair: string; ratio: number; min: number }[] {
+  const c = t.colors;
+  const checks: [string, string, string, number][] = [
+    ['text-bg', c.text, c.bg, 4.5],
+    ['text-surface', c.text, c['surface-1'], 4.5],
+    ['muted-bg', c['text-muted'], c.bg, 3],
+    ['accent-contrast', c['accent-contrast'], c.accent, 3],
+  ];
+  return checks
+    .map(([pair, x, y, min]) => ({ pair, ratio: contrastRatio(x, y), min }))
+    .filter((r) => r.ratio < r.min);
+}
+
+export const isHex = (v: string): boolean => HEX.test(v);
