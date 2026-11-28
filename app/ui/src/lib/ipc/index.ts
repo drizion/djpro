@@ -180,6 +180,9 @@ export type PendingSuggestion = {
 export type BpmOptions = { only_missing: boolean; min_bpm: number; max_bpm: number; ids: number[] | null };
 export type BpmDone = { analyzed: number; failed: number; canceled: boolean };
 
+/** Resultado de gerar o rekordbox.xml (spec §14.2). */
+export type RekordboxReport = { tracks: number; playlists: number; path: string };
+
 /** Exportação (spec §9). Os nomes espelham `djpro-export`. */
 export type KeyNotation = 'camelot' | 'musical';
 export type FolderBlock =
@@ -357,6 +360,8 @@ export const ipc = {
   exportStart: (config: ExportConfig, destination: string, ids?: number[]) =>
     invoke<void>('export_start', { config, destination, ids: ids ?? null }),
   exportCancel: () => invoke<void>('export_cancel'),
+  rekordboxExport: (config: ExportConfig, copiesRoot: string | null, output: string) =>
+    invoke<RekordboxReport>('rekordbox_export', { config, copiesRoot, output }),
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),

@@ -346,3 +346,21 @@ exp-token-year = Ano
 exp-token-version = Versão
 exp-token-sep = Separador
 exp-token-text = Texto livre
+history-rekordbox = rekordbox.xml gerado
+
+## Integrações (spec §14)
+int-available = Disponível
+int-rb-explain = O DJPro gera um arquivo rekordbox.xml com suas faixas e playlists, e o Rekordbox importa. Nada é alterado dentro do Rekordbox por nós.
+int-rb-generate = Gerar rekordbox.xml
+int-rb-point-library = Apontar para a biblioteca
+int-rb-point-library-hint = O Rekordbox usa os arquivos onde eles já estão.
+int-rb-point-copies = Apontar para as cópias exportadas
+int-rb-point-copies-none = Escolha antes uma pasta de destino na tela Exportação
+int-rb-playlists-hint = As playlists seguem a estrutura de pastas da tela Exportação (ex.: DJPro › House › 120-129).
+int-rb-button = Gerar arquivo
+int-rb-done = { $tracks } faixas e { $playlists } playlists no arquivo
+int-rb-how = Como importar no Rekordbox
+int-rb-step-1 = No Rekordbox, abra Preferências › Avançado › Banco de dados.
+int-rb-step-2 = Em "rekordbox xml", escolha o arquivo que o DJPro gerou.
+int-rb-step-3 = No painel lateral, abra "rekordbox xml" e a pasta DJPro.
+int-rb-step-4 = Arraste as playlists (ou a pasta inteira) para a coleção.

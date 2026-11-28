@@ -3,6 +3,8 @@
 //! Cada software implementa [`DjSoftware`]. Inicialmente só o Rekordbox (via XML) está
 //! disponível; os demais aparecem na UI como "Em breve".
 
+pub mod rekordbox;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

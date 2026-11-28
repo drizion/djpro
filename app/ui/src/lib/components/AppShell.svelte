@@ -17,7 +17,7 @@
     { id: 'conversion', key: 'nav-conversion', icon: 'convert', ready: true },
     { id: 'export', key: 'nav-export', icon: 'export', ready: true },
     { id: 'duplicates', key: 'nav-duplicates', icon: 'dup', ready: true },
-    { id: 'integrations', key: 'nav-integrations', icon: 'plug', ready: false },
+    { id: 'integrations', key: 'nav-integrations', icon: 'plug', ready: true },
   ];
 </script>
 
@@ -35,7 +35,7 @@
           class:on={tab.id === active}
           disabled={!tab.ready}
           title={tab.ready ? '' : t('soon')}
-          onclick={() => tab.id !== active && go(['duplicates', 'conversion', 'export'].includes(tab.id) ? (tab.id as 'duplicates') : 'library')}
+          onclick={() => tab.id !== active && go(['duplicates', 'conversion', 'export', 'integrations'].includes(tab.id) ? (tab.id as 'duplicates') : 'library')}
         >
           <Icon name={tab.icon} />
           {t(tab.key)}

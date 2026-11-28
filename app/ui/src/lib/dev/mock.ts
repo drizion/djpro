@@ -252,6 +252,16 @@ export function installMockBackend(): void {
           return null;
         case 'export_cancel':
           return null;
+        case 'rekordbox_export':
+          return { tracks: 600, playlists: 24, path: String(a.output) };
+        case 'integrations_list':
+          return [
+            { id: 'rekordbox', name: 'Rekordbox', available: true },
+            { id: 'serato', name: 'Serato DJ', available: false },
+            { id: 'virtualdj', name: 'VirtualDJ', available: false },
+            { id: 'engine', name: 'Engine DJ', available: false },
+            { id: 'traktor', name: 'Traktor', available: false },
+          ];
         case 'tags_pending':
           return mockLibrary.pending();
         case 'tags_write':

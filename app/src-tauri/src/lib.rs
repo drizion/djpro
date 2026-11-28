@@ -14,6 +14,7 @@ mod export;
 mod filename;
 mod genres;
 mod library;
+mod rekordbox;
 mod scan;
 mod signature;
 mod state;
@@ -80,6 +81,7 @@ pub fn run() {
             export::export_preview,
             export::export_start,
             export::export_cancel,
+            rekordbox::rekordbox_export,
             tags::tags_pending,
             tags::tags_write,
         ])

@@ -33,13 +33,26 @@ pub struct ExportRow {
     pub rating: u8,
     pub year: Option<i32>,
     pub version: Option<String>,
+    pub album: Option<String>,
+    pub comment: Option<String>,
+    pub format: String,
+    pub bitrate: Option<u32>,
+    pub sample_rate: Option<u32>,
+    pub duration_ms: Option<i64>,
+    /// Quando entrou na biblioteca (segundos Unix).
+    pub created_at: i64,
+    /// Primeiro tempo do beatgrid detectado pelo módulo de BPM, em ms.
+    pub first_beat_ms: Option<f64>,
 }
 
 /// Faixas com arquivo presente, em ordem estável. `ids = None` pega todas.
 pub fn tracks(conn: &Connection, ids: Option<&[TrackId]>) -> Result<Vec<ExportRow>> {
     let mut stmt = conn.prepare(
         "SELECT t.id, s.root_path, t.rel_path, coalesce(t.file_size, 0), t.title, t.artist,
-            g.name, t.bpm, t.musical_key, t.rating, t.year, t.version
+            g.name, t.bpm, t.musical_key, t.rating, t.year, t.version, t.album, t.comment,
+            t.format, t.bitrate, t.sample_rate, t.duration_ms, t.created_at,
+            (SELECT json_extract(CAST(a.blob AS TEXT), '$.first_beat_ms') FROM analysis_artifact a
+             WHERE a.track_id = t.id AND a.module_id = 'bpm' AND a.kind = 'beatgrid')
          FROM track t
          JOIN source s ON s.id = t.source_id
          LEFT JOIN genre g ON g.id = t.genre_id
@@ -62,6 +75,14 @@ pub fn tracks(conn: &Connection, ids: Option<&[TrackId]>) -> Result<Vec<ExportRo
             rating: r.get(9)?,
             year: r.get(10)?,
             version: r.get(11)?,
+            album: r.get(12)?,
+            comment: r.get(13)?,
+            format: r.get(14)?,
+            bitrate: r.get(15)?,
+            sample_rate: r.get(16)?,
+            duration_ms: r.get(17)?,
+            created_at: r.get(18)?,
+            first_beat_ms: r.get(19)?,
         })
     })?;
     let mut out = Vec::new();
@@ -74,11 +95,13 @@ pub fn tracks(conn: &Connection, ids: Option<&[TrackId]>) -> Result<Vec<ExportRo
     Ok(out)
 }
 
-/// Registra a exportação: as cópias criadas (`origem → destino`) numa ação `file_op`.
-/// `None` se nada foi copiado.
+/// Registra a exportação: os arquivos criados (faixa de origem, quando há, e caminho de
+/// destino) numa ação `file_op`. `description_key` diz o que foi feito ("history-export",
+/// "history-rekordbox"). `None` se nada foi criado.
 pub fn record_exported(
     conn: &mut Connection,
-    copies: &[(TrackId, PathBuf)],
+    copies: &[(Option<TrackId>, PathBuf)],
+    description_key: &str,
     destination: &str,
     origin: &Origin,
     now: i64,
@@ -89,12 +112,14 @@ pub fn record_exported(
     let tx = conn.transaction()?;
     let changes: Vec<Change> = copies
         .iter()
-        .map(|(id, dst)| Change {
-            entity: Entity::Track,
-            entity_id: id.0,
-            field: "export".into(),
-            old_value: None,
-            new_value: Some(dst.to_string_lossy().into_owned()),
+        .filter_map(|(id, dst)| {
+            id.map(|id| Change {
+                entity: Entity::Track,
+                entity_id: id.0,
+                field: "export".into(),
+                old_value: None,
+                new_value: Some(dst.to_string_lossy().into_owned()),
+            })
         })
         .collect();
     let args = serde_json::json!({ "count": copies.len(), "destination": destination }).to_string();
@@ -103,7 +128,7 @@ pub fn record_exported(
         &NewAction {
             kind: ActionKind::FileOp,
             origin,
-            description_key: "history-export",
+            description_key,
             description_args_json: Some(&args),
             screen: Some("export"),
             at_unix: now,
@@ -159,15 +184,41 @@ mod tests {
     }
 
     #[test]
+    fn carries_beatgrid_and_technical_fields() {
+        let conn = seed();
+        crate::suggestions::save_artifact(
+            &conn,
+            TrackId(1),
+            "bpm",
+            "v1",
+            "beatgrid",
+            br#"{"first_beat_ms":25.5}"#,
+        )
+        .unwrap();
+        let all = tracks(&conn, None).unwrap();
+        assert_eq!(all[0].first_beat_ms, Some(25.5));
+        assert_eq!(all[1].first_beat_ms, None);
+        assert_eq!(all[0].format, "wav");
+        assert!(all[0].created_at >= 0);
+    }
+
+    #[test]
     fn export_is_one_undoable_file_action_without_touching_tracks() {
         let mut conn = seed();
         let copies = vec![
-            (TrackId(1), PathBuf::from("/usb/House/a.mp3")),
-            (TrackId(2), PathBuf::from("/usb/Techno/b.mp3")),
+            (Some(TrackId(1)), PathBuf::from("/usb/House/a.mp3")),
+            (Some(TrackId(2)), PathBuf::from("/usb/Techno/b.mp3")),
         ];
-        let action = record_exported(&mut conn, &copies, "/usb", &Origin::User, 5)
-            .unwrap()
-            .unwrap();
+        let action = record_exported(
+            &mut conn,
+            &copies,
+            "history-export",
+            "/usb",
+            &Origin::User,
+            5,
+        )
+        .unwrap()
+        .unwrap();
 
         let files = action_files(&conn, action).unwrap();
         assert_eq!(files.len(), 2);
@@ -181,7 +232,7 @@ mod tests {
         assert_eq!(next_file_action(&conn, true).unwrap(), Some(action));
 
         assert_eq!(
-            record_exported(&mut conn, &[], "/usb", &Origin::User, 7).unwrap(),
+            record_exported(&mut conn, &[], "history-export", "/usb", &Origin::User, 7).unwrap(),
             None
         );
     }

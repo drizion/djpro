@@ -253,7 +253,7 @@ fn run(
         match copy_one(&item.src, &target, item.size) {
             Ok(Outcome::Copied) => {
                 bytes += item.size;
-                copied.push((TrackId(item.id), target));
+                copied.push((Some(TrackId(item.id)), target));
             }
             Ok(Outcome::Unchanged) => unchanged += 1,
             Err(code) => failed.push(Failure { id: item.id, code }),
@@ -271,7 +271,7 @@ fn run(
     let now = jiff::Timestamp::now().as_second();
     let dest_text = dest.to_string_lossy().into_owned();
     let can_undo = state.with_db(|c| {
-        export::record_exported(c, &copied, &dest_text, &Origin::User, now)?;
+        export::record_exported(c, &copied, "history-export", &dest_text, &Origin::User, now)?;
         Ok(djpro_db::edit::can_undo_redo(c)?.0)
     })?;
     Ok(ExportDone {

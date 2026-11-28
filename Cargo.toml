@@ -29,6 +29,7 @@ djpro-integrations = { path = "crates/djpro-integrations" }
 djpro-scan = { path = "crates/djpro-scan" }
 djpro-export = { path = "crates/djpro-export" }
 unicode-normalization = "0.1"
+quick-xml = "0.42"
 
 # Externos (versões centralizadas aqui; crates usam `workspace = true`)
 anyhow = "1"
