@@ -70,7 +70,7 @@ export type ScanDone = { report: ScanReport; stats: LibraryStats };
 
 // ---- Biblioteca (spec §10) ----
 
-export type View = 'all' | 'no-genre' | 'no-bpm' | 'unreadable' | 'missing' | 'dirty';
+export type View = 'all' | 'no-genre' | 'no-bpm' | 'unreadable' | 'missing' | 'dirty' | 'review';
 export type SortColumn =
   | 'artist'
   | 'title'
@@ -112,6 +112,8 @@ export type TrackRow = {
   bitrate: number | null;
   status: 'ok' | 'missing' | 'corrupt' | 'to_review';
   dirty: boolean;
+  /** Marcada no Garimpo para revisar/remover. */
+  review: boolean;
 };
 
 export type TrackPage = { rows: TrackRow[]; total: number };
@@ -140,7 +142,8 @@ export type Field =
   | 'bpm'
   | 'key'
   | 'year'
-  | 'comment';
+  | 'comment'
+  | 'review';
 
 export type Edit = { field: Field; value: string | null };
 

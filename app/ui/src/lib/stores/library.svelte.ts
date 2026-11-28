@@ -202,8 +202,17 @@ export function selectAllLoaded(): void {
 
 // ---- Edição e histórico ----
 
+const rowListeners = new Set<(rows: TrackRow[]) => void>();
+
+/** Avisa quando linhas de faixas mudam (edição, desfazer, refazer), para outras telas (Garimpo). */
+export function onRowsChanged(fn: (rows: TrackRow[]) => void): () => void {
+  rowListeners.add(fn);
+  return () => rowListeners.delete(fn);
+}
+
 /** Substitui as linhas alteradas nas páginas carregadas e na seleção. */
 function patchRows(rows: TrackRow[]): void {
+  for (const fn of rowListeners) fn(rows);
   const byId = new Map(rows.map((r) => [r.id, r]));
   for (const page of Object.values(lib.pages)) {
     page.forEach((r, i) => {
@@ -242,10 +251,14 @@ function afterChange(res: ChangeResult): void {
   void refreshSidebar().then(scheduleAutoWrite);
 }
 
-export async function applyEdits(edits: Edit[], ids = Object.keys(lib.selected).map(Number)): Promise<void> {
+export async function applyEdits(
+  edits: Edit[],
+  ids = Object.keys(lib.selected).map(Number),
+  origin?: 'garimpo',
+): Promise<void> {
   if (!ids.length) return;
   try {
-    afterChange(await ipc.tracksUpdate(ids, edits, undefined, 'biblioteca'));
+    afterChange(await ipc.tracksUpdate(ids, edits, origin, origin ?? 'biblioteca'));
   } catch (e) {
     fail(e);
   }

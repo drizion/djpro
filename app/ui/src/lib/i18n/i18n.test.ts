@@ -22,5 +22,7 @@ describe('i18n', () => {
 
   it('formata tamanhos no padrão brasileiro', () => {
     expect(fmt.bytes(21.3 * 1024 ** 3)).toBe('21,3 GB');
+    expect(fmt.duration(75)).toBe('1:15');
+    expect(fmt.duration(3725)).toBe('1:02:05');
   });
 });

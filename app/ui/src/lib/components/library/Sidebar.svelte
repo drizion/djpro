@@ -13,12 +13,13 @@
     { view: 'no-genre', key: 'lib-view-no-genre', icon: 'alert', count: lib.stats?.missing_genre, warn: true },
     { view: 'no-bpm', key: 'lib-view-no-bpm', icon: 'waveform', count: lib.stats?.missing_bpm, warn: true },
     { view: 'dirty', key: 'lib-view-dirty', icon: 'pencil', count: lib.pending },
+    { view: 'review', key: 'lib-view-review', icon: 'trash', count: undefined },
     { view: 'unreadable', key: 'lib-view-unreadable', icon: 'x', count: lib.stats?.corrupt },
     { view: 'missing', key: 'lib-view-missing', icon: 'trash', count: lib.stats?.missing_files },
   ]);
 
   const visibleViews = $derived(
-    views.filter((v) => v.view === 'all' || v.view === 'no-genre' || v.view === 'no-bpm' || v.view === 'dirty' || (v.count ?? 0) > 0),
+    views.filter((v) => v.view === 'all' || v.view === 'no-genre' || v.view === 'no-bpm' || v.view === 'dirty' || v.view === 'review' || (v.count ?? 0) > 0),
   );
 </script>
 

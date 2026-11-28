@@ -90,6 +90,7 @@ const tracks: TrackRow[] = Array.from({ length: 2847 }, (_, i) => {
     bitrate: format === 'mp3' ? (rnd() < 0.1 ? 192 : 320) : 1411,
     status: 'ok',
     dirty: false,
+    review: false,
   };
 });
 
@@ -103,6 +104,10 @@ function get(t: TrackRow, f: Edit['field']): string | null {
 }
 
 function set(t: TrackRow, f: Edit['field'], v: string | null): void {
+  if (f === 'review') {
+    t.review = v === '1';
+    return;
+  }
   t.dirty = true;
   if (f === 'genre') {
     const idx = GENRES.findIndex(([n]) => n.toLowerCase() === v?.toLowerCase());
@@ -133,11 +138,13 @@ export const mockLibrary = {
     if (q.view === 'no-genre') list = list.filter((t) => !t.genre);
     if (q.view === 'no-bpm') list = list.filter((t) => t.bpm == null);
     if (q.view === 'dirty') list = list.filter((t) => t.dirty);
+    if (q.view === 'review') list = list.filter((t) => t.review);
     if (q.genre != null) list = list.filter((t) => t.genre_id === q.genre);
     for (const w of q.search.toLowerCase().split(/\s+/).filter(Boolean)) {
       const bpm = /^bpm:(\d+)-(\d+)$/.exec(w);
       if (bpm) list = list.filter((t) => t.bpm != null && t.bpm >= Number(bpm[1]) && t.bpm <= Number(bpm[2]));
       else if (w === 'sem:genero') list = list.filter((t) => !t.genre);
+      else if (w === 'sem:nota') list = list.filter((t) => t.rating === 0);
       else list = list.filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(w));
     }
     const key = (t: TrackRow): string | number | null =>

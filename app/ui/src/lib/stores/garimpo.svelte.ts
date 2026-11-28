@@ -1,0 +1,203 @@
+/**
+ * Garimpo (spec §12): triagem rápida, uma faixa por vez. Cada decisão é uma edição comum
+ * (origem "garimpo") e entra no histórico, então Ctrl+Z desfaz como em qualquer lugar.
+ */
+import { ipc, type TrackQuery, type TrackRow } from '../ipc';
+import { acceptSuggestions, applyEdits, onRowsChanged, suggestionFor, undo } from './library.svelte';
+import { loadWaveform, pause, seek, togglePlay, wave } from './waveform.svelte';
+
+export type Filter = 'no-genre' | 'no-rating' | 'no-bpm' | 'all';
+export const FILTERS: Filter[] = ['no-genre', 'no-rating', 'no-bpm', 'all'];
+
+/** Quantas faixas entram na fila de uma sessão (o resto vem numa sessão seguinte). */
+const QUEUE_LIMIT = 2000;
+const PAGE = 200;
+/** Ponto de partida da prévia: onde costuma estar o drop, até a análise de energia existir. */
+const PREVIEW_START = 0.3;
+const PREFETCH = 3;
+
+export type Decision = { id: number; kind: 'genre' | 'rating' | 'remove' | 'bpm'; value: string | null };
+
+export const gar = $state({
+  filter: 'no-genre' as Filter,
+  queue: [] as TrackRow[],
+  index: 0,
+  loading: false,
+  autoplay: localStorage.getItem('djpro.garimpo.autoplay') !== '0',
+  decisions: [] as Decision[],
+  visited: [] as number[],
+  startedAt: 0,
+  summary: false,
+});
+
+export const current = (): TrackRow | undefined => gar.queue[gar.index];
+export const nextRow = (): TrackRow | undefined => gar.queue[gar.index + 1];
+
+function queryFor(filter: Filter, offset: number): TrackQuery {
+  const base = { genre: null, sort: 'artist', descending: false, offset, limit: PAGE } as const;
+  switch (filter) {
+    case 'no-genre':
+      return { ...base, view: 'no-genre', search: '' };
+    case 'no-bpm':
+      return { ...base, view: 'no-bpm', search: '' };
+    case 'no-rating':
+      return { ...base, view: 'all', search: 'sem:nota' };
+    default:
+      return { ...base, view: 'all', search: '' };
+  }
+}
+
+// Linhas alteradas por edição ou desfazer entram na fila sem recarregar.
+onRowsChanged((rows) => {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  gar.queue = gar.queue.map((r) => byId.get(r.id) ?? r);
+});
+
+/** Começa uma sessão: tira uma foto da fila (decisões não mudam a ordem no meio do caminho). */
+export async function start(filter: Filter = gar.filter): Promise<void> {
+  gar.filter = filter;
+  gar.loading = true;
+  gar.decisions = [];
+  gar.visited = [];
+  gar.summary = false;
+  gar.startedAt = Date.now();
+  const queue: TrackRow[] = [];
+  try {
+    for (let offset = 0; offset < QUEUE_LIMIT; offset += PAGE) {
+      const page = await ipc.libraryQuery(queryFor(filter, offset));
+      queue.push(...page.rows);
+      if (queue.length >= page.total || !page.rows.length) break;
+    }
+  } finally {
+    gar.loading = false;
+  }
+  gar.queue = queue;
+  gar.index = 0;
+  if (queue.length) await arrive(0);
+}
+
+/** Chega numa faixa: carrega a waveform, toca a partir do ponto representativo e pré-carrega as próximas. */
+async function arrive(i: number): Promise<void> {
+  gar.index = i;
+  const row = gar.queue[i];
+  if (!row) return;
+  if (!gar.visited.includes(row.id)) gar.visited.push(row.id);
+  pause();
+  await loadWaveform(row.id);
+  for (const next of gar.queue.slice(i + 1, i + 1 + PREFETCH)) void ipc.trackWaveform(next.id).catch(() => {});
+  // Se o usuário já seguiu adiante enquanto carregava, não toca esta.
+  if (gar.autoplay && wave.data && current()?.id === row.id) {
+    seek(wave.data.durationMs * PREVIEW_START);
+    await togglePlay();
+  }
+}
+
+export function next(): void {
+  if (gar.index < gar.queue.length - 1) void arrive(gar.index + 1);
+  else gar.summary = true;
+}
+
+export function prev(): void {
+  if (gar.index > 0) void arrive(gar.index - 1);
+}
+
+export function setAutoplay(on: boolean): void {
+  gar.autoplay = on;
+  localStorage.setItem('djpro.garimpo.autoplay', on ? '1' : '0');
+}
+
+function record(d: Decision): void {
+  gar.decisions.push(d);
+}
+
+export async function setGenre(name: string): Promise<void> {
+  const row = current();
+  if (!row || !name.trim()) return;
+  await applyEdits([{ field: 'genre', value: name.trim() }], [row.id], 'garimpo');
+  record({ id: row.id, kind: 'genre', value: name.trim() });
+}
+
+export async function setRating(n: number): Promise<void> {
+  const row = current();
+  if (!row) return;
+  await applyEdits([{ field: 'rating', value: String(n) }], [row.id], 'garimpo');
+  record({ id: row.id, kind: 'rating', value: String(n) });
+}
+
+/** "Marcar para remover": não apaga nada, só põe na lista Para revisar. */
+export async function toggleRemove(): Promise<void> {
+  const row = current();
+  if (!row) return;
+  await applyEdits([{ field: 'review', value: row.review ? null : '1' }], [row.id], 'garimpo');
+  record({ id: row.id, kind: 'remove', value: row.review ? null : '1' });
+}
+
+/** Aceita a sugestão de BPM do módulo para esta faixa, se houver. */
+export async function acceptSuggestion(): Promise<void> {
+  const row = current();
+  const s = row ? suggestionFor(row.id) : undefined;
+  if (!row || !s) return;
+  await acceptSuggestions([s.id]);
+  record({ id: row.id, kind: 'bpm', value: s.value_json });
+}
+
+/** Desfaz a última decisão (e só ela: usa a pilha comum do histórico). */
+export async function undoLast(): Promise<void> {
+  gar.decisions.pop();
+  await undo();
+}
+
+/** Pula ±8 compassos usando o BPM da faixa (120 se ainda não tem). */
+export function jumpBars(direction: 1 | -1, bars = 8): void {
+  const bpm = current()?.bpm ?? 120;
+  seek(wave.position + direction * ((bars * 4 * 60) / bpm) * 1000);
+}
+
+export function jumpToStart(): void {
+  seek(0);
+}
+
+export function jumpToPreview(): void {
+  if (wave.data) seek(wave.data.durationMs * PREVIEW_START);
+}
+
+export type Summary = {
+  visited: number;
+  genres: number;
+  rated: number;
+  removed: number;
+  seconds: number;
+  perTrack: number;
+  byGenre: [string, number][];
+  byStars: number[];
+};
+
+/** Resumo da sessão (spec §12.3): quantas faixas, tempo médio e distribuições. */
+export function summarize(): Summary {
+  const seconds = Math.round((Date.now() - gar.startedAt) / 1000);
+  const count = (k: Decision['kind']) => new Set(gar.decisions.filter((d) => d.kind === k).map((d) => d.id)).size;
+  const byGenre = new Map<string, number>();
+  const lastGenre = new Map<number, string>();
+  const lastStars = new Map<number, number>();
+  for (const d of gar.decisions) {
+    if (d.kind === 'genre' && d.value) lastGenre.set(d.id, d.value);
+    if (d.kind === 'rating') lastStars.set(d.id, Number(d.value));
+  }
+  for (const g of lastGenre.values()) byGenre.set(g, (byGenre.get(g) ?? 0) + 1);
+  const byStars = [0, 0, 0, 0, 0, 0];
+  for (const s of lastStars.values()) byStars[s] = (byStars[s] ?? 0) + 1;
+  return {
+    visited: gar.visited.length,
+    genres: lastGenre.size,
+    rated: lastStars.size,
+    removed: count('remove'),
+    seconds,
+    perTrack: gar.visited.length ? Math.round(seconds / gar.visited.length) : 0,
+    byGenre: [...byGenre.entries()].sort((a, b) => b[1] - a[1]),
+    byStars,
+  };
+}
+
+export function leave(): void {
+  pause();
+}

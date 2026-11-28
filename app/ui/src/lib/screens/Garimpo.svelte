@@ -1,0 +1,556 @@
+<!-- Garimpo (spec §12): triagem rápida de faixas, uma por vez, quase toda pelo teclado. -->
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import AppShell from '../components/AppShell.svelte';
+  import Stars from '../components/Stars.svelte';
+  import Button from '../components/ui/Button.svelte';
+  import Icon from '../components/ui/Icon.svelte';
+  import WaveformPanel from '../components/library/WaveformPanel.svelte';
+  import { fmt, t } from '../i18n';
+  import { go } from '../stores/router.svelte';
+  import { lib, refreshSidebar, suggestionFor } from '../stores/library.svelte';
+  import {
+    FILTERS,
+    acceptSuggestion,
+    current,
+    gar,
+    jumpBars,
+    jumpToPreview,
+    jumpToStart,
+    leave,
+    next,
+    nextRow,
+    prev,
+    setAutoplay,
+    setGenre,
+    setRating,
+    start,
+    summarize,
+    toggleRemove,
+    undoLast,
+    type Filter,
+  } from '../stores/garimpo.svelte';
+  import { togglePlay } from '../stores/waveform.svelte';
+
+  let newGenre = $state<string | null>(null);
+  let input = $state<HTMLInputElement>();
+
+  onMount(() => {
+    void refreshSidebar();
+    void start();
+    return leave;
+  });
+
+  const row = $derived(current());
+  const favorites = $derived(lib.genres.filter((g) => g.favorite).slice(0, 9));
+  const suggestion = $derived(row ? suggestionFor(row.id) : undefined);
+  const progress = $derived(gar.queue.length ? (gar.index + 1) / gar.queue.length : 0);
+  const summary = $derived(gar.summary ? summarize() : null);
+
+  const RATING_KEYS = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT'];
+
+  function openNewGenre(): void {
+    newGenre = '';
+    queueMicrotask(() => input?.focus());
+  }
+
+  async function commitNewGenre(): Promise<void> {
+    const name = newGenre?.trim();
+    newGenre = null;
+    if (name) await setGenre(name);
+  }
+
+  function onkeydown(e: KeyboardEvent): void {
+    if (summary) return;
+    const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
+    if (typing) {
+      if (e.key === 'Escape') newGenre = null;
+      return;
+    }
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.code === 'KeyZ') {
+      e.preventDefault();
+      void undoLast();
+      return;
+    }
+    if (mod || e.altKey) return;
+
+    const digit = /^Digit([0-9])$/.exec(e.code)?.[1];
+    if (digit !== undefined && e.shiftKey && Number(digit) <= 5) return void setRating(Number(digit));
+    if (digit !== undefined && !e.shiftKey && Number(digit) >= 1) {
+      const g = favorites[Number(digit) - 1];
+      if (g) void setGenre(g.name);
+      return;
+    }
+    const star = RATING_KEYS.indexOf(e.code);
+    if (star >= 0) return void setRating(star + 1);
+
+    switch (e.code) {
+      case 'Enter':
+      case 'ArrowDown':
+        e.preventDefault();
+        return next();
+      case 'ArrowUp':
+        e.preventDefault();
+        return prev();
+      case 'ArrowRight':
+        e.preventDefault();
+        return jumpBars(1);
+      case 'ArrowLeft':
+        e.preventDefault();
+        return jumpBars(-1);
+      case 'Space':
+        e.preventDefault();
+        return void togglePlay();
+      case 'Backspace':
+        e.preventDefault();
+        return void undoLast();
+      case 'KeyX':
+        return void toggleRemove();
+      case 'KeyA':
+        return void acceptSuggestion();
+      case 'KeyG':
+        e.preventDefault();
+        return openNewGenre();
+      case 'KeyD':
+        return jumpToPreview();
+      case 'Home':
+        return jumpToStart();
+    }
+  }
+
+  function minutes(ms: number | null): string {
+    if (ms == null) return '';
+    const s = Math.round(ms / 1000);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  const meta = $derived(
+    row
+      ? [
+          row.bpm != null ? `${row.bpm.toFixed(0)} BPM` : null,
+          row.key,
+          minutes(row.duration_ms),
+          row.format.toUpperCase() + (row.format === 'mp3' && row.bitrate ? ` ${row.bitrate}` : ''),
+          row.year,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : '',
+  );
+
+  function finish(): void {
+    leave();
+    go('library');
+  }
+</script>
+
+<svelte:window {onkeydown} />
+
+<AppShell active="garimpo">
+  <div class="page">
+    <header>
+      <h1>{t('gar-title')}</h1>
+      <label class="filter">
+        {t('gar-filter')}
+        <select value={gar.filter} onchange={(e) => start(e.currentTarget.value as Filter)}>
+          {#each FILTERS as f (f)}<option value={f}>{t(`gar-filter-${f}`)}</option>{/each}
+        </select>
+      </label>
+      <label class="auto">
+        <input type="checkbox" checked={gar.autoplay} onchange={(e) => setAutoplay(e.currentTarget.checked)} />
+        {t('gar-autoplay')}
+      </label>
+      <span class="count num">{gar.queue.length ? gar.index + 1 : 0} / {gar.queue.length}</span>
+      <progress max="1" value={progress}></progress>
+      <Button kind="ghost" onclick={() => (gar.summary = true)}>{t('gar-finish')}</Button>
+    </header>
+
+    {#if gar.loading}
+      <p class="msg">{t('gar-loading')}</p>
+    {:else if !row}
+      <p class="msg">{t('gar-empty')}</p>
+    {:else}
+      <div class="stage">
+        <div class="card">
+          <div class="cover" style:--g={row.genre_color ?? 'var(--surface-3)'}>
+            <Icon name="music" size={72} />
+            {#if row.review}<span class="flag"><Icon name="trash" size={14} /> {t('gar-marked')}</span>{/if}
+          </div>
+          <h2>{row.artist ? `${row.artist} — ` : ''}{row.title ?? row.rel_path.split('/').pop()}</h2>
+          <p class="meta num">{meta}</p>
+          {#if row.genre}<p class="genre"><i style:background={row.genre_color ?? 'var(--text-dim)'}></i>{row.genre}</p>{/if}
+        </div>
+        <aside class="next">
+          {#if nextRow()}
+            <span class="label">{t('gar-next')}</span>
+            <strong>{nextRow()?.title ?? nextRow()?.rel_path.split('/').pop()}</strong>
+            <span class="muted">{nextRow()?.artist ?? ''}</span>
+          {/if}
+        </aside>
+      </div>
+
+      <WaveformPanel {row} keys={false} />
+
+      <div class="rating">
+        <Stars size={30} value={row.rating} onchange={(n) => setRating(n)} />
+        <span class="hint">{t('gar-rating-hint')}</span>
+      </div>
+
+      {#if suggestion}
+        <div class="sug">
+          <Icon name="sparkle" size={14} /> {t('gar-suggestion')}
+          <button onclick={acceptSuggestion}>{Number(suggestion.value_json).toFixed(0)} BPM · {Math.round(suggestion.confidence * 100)}%</button>
+          <kbd>A</kbd>
+        </div>
+      {/if}
+
+      <div class="favs">
+        <span class="label">{t('gar-favorites')}</span>
+        {#each favorites as g, i (g.id)}
+          <button class:on={row.genre === g.name} onclick={() => setGenre(g.name)}>
+            <kbd>{i + 1}</kbd><i style:background={g.color}></i>{g.name}
+          </button>
+        {/each}
+        {#if newGenre === null}
+          <button class="plus" onclick={openNewGenre}><kbd>G</kbd>+ {t('gar-new-genre')}</button>
+        {:else}
+          <input
+            bind:this={input}
+            bind:value={newGenre}
+            list="gar-genres"
+            placeholder={t('gar-genre-placeholder')}
+            onkeydown={(e) => e.key === 'Enter' && commitNewGenre()}
+            onblur={() => (newGenre = null)}
+          />
+          <datalist id="gar-genres">
+            {#each lib.genres as g (g.id)}<option value={g.name}></option>{/each}
+          </datalist>
+        {/if}
+      </div>
+
+      <div class="actions">
+        <Button kind="ghost" icon="undo" onclick={undoLast}>{t('gar-undo')}</Button>
+        <Button kind="ghost" icon="trash" onclick={toggleRemove}>{row.review ? t('gar-unmark') : t('gar-mark')}</Button>
+        <Button kind="ghost" onclick={next}>{t('gar-skip')}</Button>
+        <Button kind="primary" icon="check" onclick={next}>{t('gar-next-button')}</Button>
+      </div>
+      <p class="keys">{t('gar-keys')}</p>
+    {/if}
+
+    {#if summary}
+      <div class="backdrop" role="presentation">
+        <div class="dialog" role="dialog" aria-modal="true" aria-label={t('gar-summary')}>
+          <h2>{t('gar-summary')}</h2>
+          <div class="grid">
+            <div><strong class="num">{summary.visited}</strong><span>{t('gar-sum-visited')}</span></div>
+            <div><strong class="num">{summary.genres}</strong><span>{t('gar-sum-genres')}</span></div>
+            <div><strong class="num">{summary.rated}</strong><span>{t('gar-sum-rated')}</span></div>
+            <div><strong class="num">{summary.removed}</strong><span>{t('gar-sum-removed')}</span></div>
+            <div><strong class="num">{fmt.duration(summary.seconds)}</strong><span>{t('gar-sum-time')}</span></div>
+            <div><strong class="num">{summary.perTrack}s</strong><span>{t('gar-sum-per-track')}</span></div>
+          </div>
+          {#if summary.byGenre.length}
+            <h3>{t('gar-sum-by-genre')}</h3>
+            <ul>{#each summary.byGenre as [g, n] (g)}<li><span>{g}</span><b class="num">{n}</b></li>{/each}</ul>
+          {/if}
+          {#if summary.rated}
+            <h3>{t('gar-sum-by-stars')}</h3>
+            <ul class="stars">
+              {#each summary.byStars.slice(1) as n, i (i)}<li><span>{'★'.repeat(i + 1)}</span><b class="num">{n}</b></li>{/each}
+            </ul>
+          {/if}
+          <footer>
+            <Button kind="ghost" onclick={() => (gar.summary = false)}>{t('gar-continue')}</Button>
+            <Button kind="primary" onclick={finish}>{t('gar-back-library')}</Button>
+          </footer>
+        </div>
+      </div>
+    {/if}
+  </div>
+</AppShell>
+
+<style>
+  .page {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    height: 100%;
+    overflow-y: auto;
+    padding: 14px 28px 20px;
+    max-width: 1080px;
+    margin: 0 auto;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 16px;
+  }
+  .filter,
+  .auto {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+  .filter select {
+    height: 26px;
+    padding: 0 6px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+  }
+  .auto input {
+    accent-color: var(--accent);
+  }
+  .count {
+    margin-left: auto;
+    color: var(--text-muted);
+    font-size: 12.5px;
+  }
+  header progress {
+    width: 160px;
+    height: 6px;
+    accent-color: var(--accent);
+  }
+  .msg {
+    margin: 100px 0;
+    text-align: center;
+    color: var(--text-dim);
+  }
+  .stage {
+    display: grid;
+    grid-template-columns: 1fr 180px;
+    gap: 20px;
+    align-items: center;
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+  }
+  .cover {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 220px;
+    height: 220px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--g) 70%, var(--bg)), var(--surface-2));
+    color: color-mix(in srgb, var(--g) 40%, white);
+    box-shadow: 0 12px 40px rgb(0 0 0 / 0.4);
+  }
+  .flag {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--danger);
+    color: white;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  h2 {
+    margin: 8px 0 0;
+    font-size: 20px;
+  }
+  .meta {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+  .genre {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 12.5px;
+  }
+  .genre i,
+  .favs i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+  .next {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    opacity: 0.7;
+    font-size: 12px;
+  }
+  .label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  .muted {
+    color: var(--text-muted);
+  }
+  .rating {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+  }
+  .hint {
+    color: var(--text-dim);
+    font-size: 11.5px;
+  }
+  .sug {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: var(--accent);
+    font-size: 12.5px;
+  }
+  .sug button {
+    padding: 3px 12px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+  }
+  .favs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .favs button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text);
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .favs button:hover,
+  .favs button.on {
+    border-color: var(--accent);
+  }
+  .favs button.on {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .favs input {
+    height: 30px;
+    padding: 0 12px;
+    background: var(--bg);
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    outline: none;
+  }
+  kbd {
+    padding: 0 5px;
+    background: var(--surface-3);
+    border-radius: 4px;
+    color: var(--text-dim);
+    font: 10.5px var(--font-mono);
+  }
+  .actions {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+  }
+  .keys {
+    margin: 0;
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 11px;
+  }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 0.6);
+    z-index: 40;
+  }
+  .dialog {
+    width: 460px;
+    padding: 22px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 24px 64px rgb(0 0 0 / 0.6);
+  }
+  .dialog h2 {
+    margin: 0 0 14px;
+    font-size: 16px;
+  }
+  .dialog h3 {
+    margin: 14px 0 6px;
+    font-size: 10.5px;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .grid div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px;
+    background: var(--surface-2);
+    border-radius: var(--radius-md);
+  }
+  .grid strong {
+    font-size: 20px;
+  }
+  .grid span {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12.5px;
+  }
+  li {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  }
+  .stars span {
+    color: var(--warning);
+  }
+  footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 18px;
+  }
+</style>

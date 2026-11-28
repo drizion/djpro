@@ -13,7 +13,7 @@
 
   const tabs: { id: string; key: string; icon: IconName; ready: boolean }[] = [
     { id: 'library', key: 'nav-library', icon: 'list', ready: true },
-    { id: 'garimpo', key: 'nav-garimpo', icon: 'headphones', ready: false },
+    { id: 'garimpo', key: 'nav-garimpo', icon: 'headphones', ready: true },
     { id: 'conversion', key: 'nav-conversion', icon: 'convert', ready: true },
     { id: 'export', key: 'nav-export', icon: 'export', ready: true },
     { id: 'duplicates', key: 'nav-duplicates', icon: 'dup', ready: true },
@@ -35,7 +35,7 @@
           class:on={tab.id === active}
           disabled={!tab.ready}
           title={tab.ready ? '' : t('soon')}
-          onclick={() => tab.id !== active && go(['duplicates', 'conversion', 'export', 'integrations'].includes(tab.id) ? (tab.id as 'duplicates') : 'library')}
+          onclick={() => tab.id !== active && go(['duplicates', 'conversion', 'export', 'integrations', 'garimpo'].includes(tab.id) ? (tab.id as 'duplicates') : 'library')}
         >
           <Icon name={tab.icon} />
           {t(tab.key)}

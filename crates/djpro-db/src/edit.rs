@@ -28,10 +28,12 @@ pub enum Field {
     Key,
     Year,
     Comment,
+    /// "Para revisar/remover" (Garimpo): `1` marcada, vazio/`0` não. Não vai para as tags.
+    Review,
 }
 
 impl Field {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Title,
         Self::Artist,
         Self::Album,
@@ -42,6 +44,7 @@ impl Field {
         Self::Key,
         Self::Year,
         Self::Comment,
+        Self::Review,
     ];
 
     /// Nome estável (histórico, IPC, i18n `field-<chave>`).
@@ -57,6 +60,7 @@ impl Field {
             Self::Key => "key",
             Self::Year => "year",
             Self::Comment => "comment",
+            Self::Review => "review",
         }
     }
 
@@ -77,6 +81,7 @@ impl Field {
             Self::Key => "musical_key",
             Self::Year => "CAST(year AS TEXT)",
             Self::Comment => "comment",
+            Self::Review => "CAST(review AS TEXT)",
         }
     }
 }
@@ -92,7 +97,7 @@ pub struct Edit {
 fn normalize(field: Field, value: Option<&str>) -> Result<Option<String>> {
     let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) else {
         return Ok(match field {
-            Field::Rating => Some("0".into()),
+            Field::Rating | Field::Review => Some("0".into()),
             _ => None,
         });
     };
@@ -108,6 +113,10 @@ fn normalize(field: Field, value: Option<&str>) -> Result<Option<String>> {
             }
             n.to_string()
         }
+        Field::Review => match v {
+            "0" | "1" => v.to_owned(),
+            _ => return Err(invalid()),
+        },
         Field::Bpm => {
             let n: f64 = v.replace(',', ".").parse().map_err(|_| invalid())?;
             if !(40.0..=300.0).contains(&n) {
@@ -154,6 +163,14 @@ pub(crate) fn write_field(
         Field::Key => "musical_key",
         Field::Year => "year",
         Field::Comment => "comment",
+        Field::Review => {
+            // Só marca a faixa na lista: não é metadado do arquivo, então não fica pendente.
+            tx.execute(
+                "UPDATE track SET review = ?1, updated_at = ?2 WHERE id = ?3",
+                params![value == Some("1"), now, id.0],
+            )?;
+            return Ok(());
+        }
     };
     tx.execute(
         &format!("UPDATE track SET {sql} = ?1, dirty = 1, updated_at = ?2 WHERE id = ?3"),
@@ -467,6 +484,76 @@ mod tests {
             field,
             value: Some(v.into()),
         }
+    }
+
+    #[test]
+    fn review_mark_is_undoable_and_does_not_make_the_track_pending() {
+        let (mut conn, ids) = seed();
+        let mark = [Edit {
+            field: Field::Review,
+            value: Some("1".into()),
+        }];
+        apply(
+            &mut conn,
+            &ids[..1],
+            &mark,
+            &Origin::Garimpo,
+            Some("garimpo"),
+            5,
+        )
+        .unwrap()
+        .unwrap();
+
+        let q = TrackQuery {
+            view: crate::query::View::Review,
+            ..TrackQuery::default()
+        };
+        let rows = list_tracks(&conn, &q).unwrap().rows;
+        assert_eq!(rows.len(), 1);
+        assert!(
+            rows[0].review && !rows[0].dirty,
+            "marcar não deixa a faixa pendente de gravação"
+        );
+        assert!(
+            apply(&mut conn, &ids[..1], &mark, &Origin::Garimpo, None, 6)
+                .unwrap()
+                .is_none(),
+            "já marcada"
+        );
+        assert!(
+            apply(
+                &mut conn,
+                &ids,
+                &[Edit {
+                    field: Field::Review,
+                    value: Some("2".into())
+                }],
+                &Origin::User,
+                None,
+                7
+            )
+            .is_err()
+        );
+
+        undo(&mut conn, 8).unwrap().unwrap();
+        assert_eq!(list_tracks(&conn, &q).unwrap().rows.len(), 0);
+        redo(&mut conn, 9).unwrap().unwrap();
+        assert_eq!(list_tracks(&conn, &q).unwrap().rows.len(), 1);
+        // Tirar da lista = valor vazio.
+        apply(
+            &mut conn,
+            &ids[..1],
+            &[Edit {
+                field: Field::Review,
+                value: None,
+            }],
+            &Origin::User,
+            None,
+            10,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(list_tracks(&conn, &q).unwrap().rows.len(), 0);
     }
 
     #[test]

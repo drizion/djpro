@@ -26,6 +26,8 @@ pub enum View {
     Missing,
     /// Alterações ainda não gravadas nos arquivos.
     Dirty,
+    /// Marcadas no Garimpo para revisar/remover.
+    Review,
 }
 
 /// Colunas ordenáveis. Lista fechada: nunca interpolar nome de coluna vindo da UI.
@@ -94,6 +96,8 @@ pub struct TrackRow {
     pub bitrate: Option<u32>,
     pub status: String,
     pub dirty: bool,
+    /// Marcada para revisar/remover (Garimpo).
+    pub review: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -105,7 +109,7 @@ pub struct TrackPage {
 
 const SELECT: &str = "SELECT t.id, t.rel_path, t.title, t.artist, t.album, t.version, t.genre_id,
         g.name, g.color, t.rating, t.bpm, t.musical_key, t.year, t.comment, t.duration_ms,
-        t.format, t.bitrate, t.status, t.dirty
+        t.format, t.bitrate, t.status, t.dirty, t.review
      FROM track t LEFT JOIN genre g ON g.id = t.genre_id";
 
 fn map_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TrackRow> {
@@ -129,6 +133,7 @@ fn map_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TrackRow> {
         bitrate: r.get(16)?,
         status: r.get(17)?,
         dirty: r.get(18)?,
+        review: r.get(19)?,
     })
 }
 
@@ -146,6 +151,7 @@ fn where_clause(q: &TrackQuery) -> (String, Vec<Box<dyn ToSql>>) {
         View::NoGenre => conds.push("t.genre_id IS NULL".into()),
         View::NoBpm => conds.push("t.bpm IS NULL".into()),
         View::Dirty => conds.push("t.dirty = 1".into()),
+        View::Review => conds.push("t.review = 1".into()),
         _ => {}
     }
     if let Some(g) = q.genre {
@@ -544,6 +550,7 @@ mod ipc_contract {
             bitrate: None,
             status: "ok".into(),
             dirty: true,
+            review: false,
         };
         let v = serde_json::to_value(&row).unwrap();
         assert_eq!(v["id"], 1);

@@ -8,7 +8,7 @@
   import { loadWaveform, playback, seek, setZoom, togglePlay, wave } from '../../stores/waveform.svelte';
   import { formatTime, mixBands, parseColor, peak, type Rgb } from '../../waveform';
 
-  let { row }: { row: TrackRow | undefined } = $props();
+  let { row, keys = true }: { row: TrackRow | undefined; keys?: boolean } = $props();
 
   let overview = $state<HTMLCanvasElement>();
   let detail = $state<HTMLCanvasElement>();
@@ -116,7 +116,7 @@
 
   function onkeydown(e: KeyboardEvent): void {
     const el = e.target as HTMLElement | null;
-    if (!wave.data || e.ctrlKey || e.metaKey || el?.tagName === 'INPUT') return;
+    if (!keys || !wave.data || e.ctrlKey || e.metaKey || el?.tagName === 'INPUT') return;
     if (e.code === 'Space' && el?.tagName !== 'BUTTON') {
       e.preventDefault();
       void togglePlay();
