@@ -9,6 +9,7 @@
 //! Repositórios (faixas, gêneros, histórico...) entram como módulos deste crate,
 //! recebendo `&Connection`/`&Transaction` — nada de SQL espalhado em outros crates.
 
+pub mod duplicates;
 pub mod edit;
 pub mod genres;
 pub mod history;
@@ -50,7 +51,10 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// Lista de migrações, em ordem. Adicionar sempre no final.
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(include_str!("../migrations/001_inicial.sql"))])
+    Migrations::new(vec![
+        M::up(include_str!("../migrations/001_inicial.sql")),
+        M::up(include_str!("../migrations/002_duplicatas.sql")),
+    ])
 }
 
 /// Abre (criando se preciso) o banco de uma área de trabalho e aplica as migrações.

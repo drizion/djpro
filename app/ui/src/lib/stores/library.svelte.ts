@@ -226,6 +226,8 @@ function scheduleAutoWrite(): void {
 
 function afterChange(res: ChangeResult): void {
   patchRows(res.rows);
+  // Restaurar/remover arquivos muda quais faixas existem: recarrega a tabela.
+  if (res.action?.description_key.startsWith('history-dup')) void reload();
   lib.canUndo = res.can_undo;
   lib.canRedo = res.can_redo;
   void refreshSidebar().then(scheduleAutoWrite);

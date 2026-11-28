@@ -1,0 +1,260 @@
+<!-- Central de duplicatas (spec §7.5): grupos por nível, escolha de qual manter, resolver
+     (cópias vão para a lixeira, com desfazer) e ignorar grupo. -->
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import AppShell from '../components/AppShell.svelte';
+  import Button from '../components/ui/Button.svelte';
+  import { fmt, t, tError } from '../i18n';
+  import { ipc, isIpcError, type DupGroup, type Duplicates } from '../ipc';
+  import { refreshSidebar } from '../stores/library.svelte';
+  import { toast } from '../stores/toast.svelte';
+
+  let data = $state<Duplicates | null>(null);
+  let loading = $state(true);
+  /** Faixa escolhida para manter, por grupo (a sugerida da regra até o usuário trocar). */
+  let chosen = $state<Record<string, number>>({});
+  /** Grupo esperando confirmação de "Resolver". */
+  let confirming = $state<string | null>(null);
+  let busy = $state<string | null>(null);
+
+  async function load(): Promise<void> {
+    loading = true;
+    try {
+      data = await ipc.duplicatesList();
+    } catch (e) {
+      toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
+    } finally {
+      loading = false;
+    }
+  }
+  onMount(() => void load());
+
+  const keepOf = (g: DupGroup): number => chosen[g.key] ?? g.members.find((m) => m.keep)?.id ?? g.members[0]!.id;
+
+  function quality(m: DupGroup['members'][number]): string {
+    return m.format.toUpperCase() + (m.format === 'mp3' && m.bitrate ? ` ${m.bitrate}` : '');
+  }
+
+  async function resolve(g: DupGroup): Promise<void> {
+    busy = g.key;
+    confirming = null;
+    try {
+      const r = await ipc.duplicatesResolve(g.key, keepOf(g));
+      if (r.trashed) toast(t('dup-resolved', { count: r.trashed }), 'info');
+      if (r.failed.length) toast(t('dup-failed', { count: r.failed.length }), 'error');
+      await Promise.all([load(), refreshSidebar()]);
+    } catch (e) {
+      toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
+    } finally {
+      busy = null;
+    }
+  }
+
+  async function ignore(g: DupGroup): Promise<void> {
+    await ipc.duplicatesIgnore(g.key);
+    toast(t('dup-ignored'), 'info', {
+      label: t('action-undo'),
+      run: async () => {
+        await ipc.duplicatesUnignore(g.key);
+        await load();
+      },
+    });
+    await load();
+  }
+</script>
+
+<AppShell active="duplicates">
+  <div class="page">
+    <header>
+      <h1>{t('dup-title')}</h1>
+      {#if data && data.groups.length}
+        <span class="sum">
+          {t('dup-summary', { groups: data.groups.length, files: data.files, size: fmt.bytes(data.recoverable_bytes) })}
+        </span>
+      {/if}
+    </header>
+
+    {#if loading && !data}
+      <p class="msg">{t('dup-scanning')}</p>
+    {:else if data && !data.groups.length}
+      <p class="msg">{t('dup-empty')}</p>
+    {:else if data}
+      <div class="groups">
+        {#each data.groups as g (g.key)}
+          <section class="group">
+            <div class="ghead">
+              <span class="badge {g.level}">{t(`dup-level-${g.level}`)}</span>
+              <strong>{g.members[0]?.artist ?? ''}{g.members[0]?.artist && g.members[0]?.title ? ' · ' : ''}{g.members[0]?.title ?? g.members[0]?.rel_path}</strong>
+              <span class="size num">{fmt.bytes(g.recoverable_bytes)}</span>
+            </div>
+            <p class="hint">{t(`dup-hint-${g.level}`)}</p>
+            <div class="rows" role="radiogroup" aria-label={t('dup-keep')}>
+              {#each g.members as m (m.id)}
+                {@const kept = keepOf(g) === m.id}
+                <label class="row" class:kept>
+                  <input type="radio" name={g.key} checked={kept} onchange={() => (chosen[g.key] = m.id)} />
+                  <span class="path" title="{m.source}/{m.rel_path}">
+                    <span class="src">{m.source}</span>/{m.rel_path}
+                  </span>
+                  <span class="num fmt">{quality(m)}</span>
+                  <span class="num size">{fmt.bytes(m.file_size)}</span>
+                  <span class="stars">{'★'.repeat(m.rating) || '—'}</span>
+                  <span class="genre">{m.genre ?? '—'}</span>
+                  <span class="verdict" class:keep={kept}>{kept ? t('dup-keep') : t('dup-trash')}</span>
+                </label>
+              {/each}
+            </div>
+            <footer>
+              {#if confirming === g.key}
+                <span class="confirm">
+                  {t('dup-confirm', { count: g.members.length - 1 })}
+                  <em>{t('dup-confirm-note')}</em>
+                </span>
+                <Button kind="ghost" onclick={() => (confirming = null)}>{t('genres-cancel')}</Button>
+                <Button kind="primary" disabled={busy === g.key} onclick={() => resolve(g)}>{t('genres-confirm')}</Button>
+              {:else}
+                <Button kind="ghost" onclick={() => ignore(g)}>{t('dup-ignore')}</Button>
+                <Button kind="outline" disabled={busy !== null} onclick={() => (confirming = g.key)}>{t('dup-resolve')}</Button>
+              {/if}
+            </footer>
+          </section>
+        {/each}
+      </div>
+    {/if}
+  </div>
+</AppShell>
+
+<style>
+  .page {
+    height: 100%;
+    overflow-y: auto;
+    padding: 20px 28px;
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 18px;
+  }
+  .sum {
+    color: var(--text-muted);
+    font-size: 12.5px;
+  }
+  .msg {
+    margin: 80px 0;
+    text-align: center;
+    color: var(--text-dim);
+  }
+  .groups {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-width: 1100px;
+  }
+  .group {
+    padding: 14px 16px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .ghead {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .badge {
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .badge.identical {
+    background: color-mix(in srgb, var(--danger) 20%, transparent);
+    color: var(--danger);
+  }
+  .badge.version {
+    background: color-mix(in srgb, var(--text-dim) 25%, transparent);
+    color: var(--text-muted);
+  }
+  .ghead .size {
+    margin-left: auto;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+  .hint {
+    margin: 6px 0 10px;
+    font-size: 11.5px;
+    color: var(--text-dim);
+  }
+  .rows {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) 70px 80px 60px 110px 70px;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    font-size: 12px;
+    border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+    cursor: pointer;
+  }
+  .row:first-child {
+    border-top: 0;
+  }
+  .row.kept {
+    background: color-mix(in srgb, var(--success) 8%, transparent);
+  }
+  .row input {
+    accent-color: var(--accent);
+  }
+  .path {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .src {
+    color: var(--text-dim);
+  }
+  .stars {
+    color: var(--warning);
+  }
+  .genre {
+    color: var(--text-muted);
+  }
+  .verdict {
+    text-align: right;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-dim);
+  }
+  .verdict.keep {
+    color: var(--success);
+  }
+  footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .confirm {
+    margin-right: auto;
+    font-size: 12px;
+  }
+  .confirm em {
+    margin-left: 8px;
+    font-style: normal;
+    color: var(--text-dim);
+  }
+</style>

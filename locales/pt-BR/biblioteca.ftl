@@ -147,3 +147,36 @@ history-genre-delete-to = Gênero excluído: { $name } (faixas movidas para { $i
 player-play = Tocar
 player-pause = Pausar
 player-unsupported = Não foi possível tocar este arquivo aqui (o formato pode não ser suportado pelo player).
+
+## Central de duplicatas (spec §7.5)
+dup-title = Duplicatas
+dup-summary = { $groups } grupos · { $files } arquivos · { $size } recuperáveis
+dup-scanning = Procurando duplicatas…
+dup-empty = Nenhuma duplicata encontrada
+dup-level-identical = Idêntico
+dup-level-version = Versão?
+dup-hint-identical = Arquivos com exatamente o mesmo conteúdo. Mantenha um e mande o resto para a lixeira.
+dup-hint-version = Mesmo artista e título, mas o áudio é diferente. Podem ser versões intencionais: confira antes de resolver.
+dup-keep = Manter
+dup-trash = Lixeira
+dup-resolve = Resolver
+dup-ignore = Ignorar grupo
+dup-resolved = { $count ->
+    [one] 1 arquivo foi para a lixeira
+   *[other] { $count } arquivos foram para a lixeira
+}
+dup-failed = { $count ->
+    [one] 1 arquivo não pôde ser movido
+   *[other] { $count } arquivos não puderam ser movidos
+}
+dup-ignored = Grupo ignorado
+dup-confirm = Mandar { $count ->
+    [one] 1 arquivo
+   *[other] { $count } arquivos
+} para a lixeira?
+dup-confirm-note = Dá para desfazer com Ctrl+Z.
+history-dup-resolve = Duplicatas resolvidas: { $count ->
+    [one] 1 arquivo na lixeira
+   *[other] { $count } arquivos na lixeira
+}
+field-status = Situação do arquivo

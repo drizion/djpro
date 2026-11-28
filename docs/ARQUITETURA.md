@@ -27,7 +27,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 | `djpro-i18n` | Fluent; carrega os mesmos `.ftl` da UI | Pronto |
 | `djpro-modules` | Trait `Module`, registro, módulos embutidos | Contrato + motor de padrões de nome de arquivo (§10.4) |
 | `djpro-integrations` | Trait `DjSoftware`; Rekordbox + "em breve" | Contrato |
-| `djpro-scan` | Varredura de pastas, hash rápido, leitura de tags em paralelo, rescan incremental, ausentes | Pronto (§7.1–7.3) |
+| `djpro-scan` | Varredura de pastas, hash rápido e completo (`full_hash`), leitura de tags em paralelo, rescan incremental, ausentes | Pronto (§7.1–7.3) |
 | `djpro-audio` | Decodificar (symphonia), waveform em 3 bandas; reproduzir e converter virão depois | Decodificação + waveform (§10.7) |
 | `djpro-tags` | Ler/gravar tags (ID3v2 em WAV/AIFF), instantâneo das originais | Leitura e escrita (§10.6) |
 | `djpro-analysis` | DSP: BPM, tom, energia, assinatura | Esqueleto |
@@ -52,6 +52,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 ### Histórico e desfazer
 - Toda mutação de estado registra uma ação (`djpro_db::history::record_in`) com a lista de alterações, **na mesma transação** da mudança. Sem isso, não entra.
 - Edição de metadados passa por `djpro_db::edit::apply` (ou `apply_each`, com valores por faixa), que já registra a ação. Operações de gênero (`djpro_db::genres`) também. Desfazer/refazer (`edit::undo`/`redo`) reaplicam os valores antigos/novos de faixas e gêneros (ações `metadata` e `genre`); uma ação nova descarta o "refazer".
+- Operações em arquivos (duplicatas → lixeira do SO) são ações `file_op` na mesma pilha de Ctrl+Z: `djpro_db::duplicates` registra e dá baixa no banco; o app (`duplicates::file_history_step`) restaura/reenvia os arquivos pela lixeira antes. `edit::undo` recusa uma ação `file_op` para nunca reverter só o banco.
 - Edições ficam no banco com `dirty = 1` até a gravação nas tags (spec §10.6). Gravar passa por `djpro_db::writeback` (pendências, backup em `original_tags`, baixa + ação `tag_write` na mesma transação) e `djpro_tags::write` (copia, grava na cópia, troca atômica). A ação `tag_write` fica fora da pilha de desfazer; desfazer uma edição já gravada volta a marcar a faixa como pendente.
 
 ### Contrato IPC

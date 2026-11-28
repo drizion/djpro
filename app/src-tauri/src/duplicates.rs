@@ -1,0 +1,208 @@
+//! Central de duplicatas (spec §7.5): listar, ignorar e resolver (cópias vão para a lixeira
+//! do SO, com desfazer pela mesma pilha do Ctrl+Z).
+
+// `#[tauri::command]` recebe `State` por valor por definição.
+#![allow(clippy::needless_pass_by_value)]
+
+use std::path::{Path, PathBuf};
+
+use djpro_core::{history::Origin, ids::TrackId};
+use djpro_db::{
+    duplicates::{self, Group, Level},
+    edit, query,
+};
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
+
+use crate::{
+    error::{IpcError, IpcResult},
+    library::{ChangeResult, change_result},
+    state::AppState,
+};
+
+fn now() -> i64 {
+    jiff::Timestamp::now().as_second()
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct DuplicatesDto {
+    groups: Vec<Group>,
+    files: usize,
+    recoverable_bytes: i64,
+}
+
+/// Procura duplicatas em todas as fontes. Confirma as idênticas lendo os arquivos inteiros
+/// (só os candidatos), por isso roda fora da thread da interface.
+#[tauri::command]
+pub(crate) async fn duplicates_list(app: AppHandle) -> IpcResult<DuplicatesDto> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        state.with_db(|c| {
+            duplicates::ensure_file_hashes(c, now(), &djpro_scan::full_hash)?;
+            let groups = duplicates::find_groups(c)?;
+            Ok(DuplicatesDto {
+                files: groups.iter().map(|g| g.members.len()).sum(),
+                recoverable_bytes: groups.iter().map(|g| g.recoverable_bytes).sum(),
+                groups,
+            })
+        })
+    })
+    .await
+    .map_err(|e| IpcError::internal(&e.to_string()))?
+}
+
+#[tauri::command]
+pub(crate) fn duplicates_ignore(state: State<'_, AppState>, key: String) -> IpcResult<()> {
+    state.with_db(|c| duplicates::ignore(c, &key, now()))
+}
+
+#[tauri::command]
+pub(crate) fn duplicates_unignore(state: State<'_, AppState>, key: String) -> IpcResult<()> {
+    state.with_db(|c| duplicates::unignore(c, &key))
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct ResolveReport {
+    trashed: usize,
+    failed: Vec<Failure>,
+    can_undo: bool,
+    can_redo: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct Failure {
+    id: i64,
+    code: &'static str,
+}
+
+fn fail(id: TrackId, code: &'static str, e: &dyn std::fmt::Display) -> Failure {
+    tracing::warn!(faixa = id.0, erro = %e, "não foi possível resolver");
+    Failure { id: id.0, code }
+}
+
+/// Mantém `keep` e manda as outras cópias do grupo para a lixeira.
+///
+/// Nas idênticas, relê os arquivos antes: se algum mudou desde a listagem, não é mais cópia e
+/// fica de fora (`changed`). Nada é apagado de vez: a lixeira do SO guarda os arquivos.
+#[tauri::command]
+pub(crate) async fn duplicates_resolve(
+    app: AppHandle,
+    key: String,
+    keep: TrackId,
+) -> IpcResult<ResolveReport> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let group = state
+            .with_db(|c| duplicates::find_groups(c))?
+            .into_iter()
+            .find(|g| g.key == key)
+            .ok_or_else(|| IpcError::not_found("grupo não encontrado"))?;
+        let kept = group
+            .members
+            .iter()
+            .find(|m| m.id == keep)
+            .ok_or_else(|| IpcError::not_found("faixa mantida fora do grupo"))?;
+        let kept_hash = (group.level == Level::Identical)
+            .then(|| djpro_scan::full_hash(&kept.path))
+            .transpose()
+            .map_err(|e| IpcError {
+                code: "io",
+                detail: e.to_string(),
+            })?;
+
+        let mut trashed: Vec<(TrackId, PathBuf)> = Vec::new();
+        let mut failed = Vec::new();
+        for m in group.members.iter().filter(|m| m.id != keep) {
+            if let Some(h) = &kept_hash {
+                match djpro_scan::full_hash(&m.path) {
+                    Ok(x) if &x == h => {}
+                    Ok(_) => {
+                        failed.push(fail(m.id, "changed", &"conteúdo diferente"));
+                        continue;
+                    }
+                    Err(e) => {
+                        failed.push(fail(m.id, "io", &e));
+                        continue;
+                    }
+                }
+            }
+            match trash::delete(&m.path) {
+                Ok(()) => trashed.push((m.id, m.path.clone())),
+                Err(e) => failed.push(fail(m.id, "trash-failed", &e)),
+            }
+        }
+
+        let (can_undo, can_redo) = state.with_db(|c| {
+            duplicates::record_trashed(c, keep, &trashed, &Origin::User, now())?;
+            edit::can_undo_redo(c)
+        })?;
+        Ok(ResolveReport {
+            trashed: trashed.len(),
+            failed,
+            can_undo,
+            can_redo,
+        })
+    })
+    .await
+    .map_err(|e| IpcError::internal(&e.to_string()))?
+}
+
+/// Restaura da lixeira os arquivos de `paths` (o mais recente de cada caminho).
+fn restore(paths: &[PathBuf]) -> Result<(), String> {
+    let items = trash::os_limited::list().map_err(|e| e.to_string())?;
+    let mut chosen = Vec::new();
+    for p in paths {
+        let found = items
+            .iter()
+            .filter(|i| i.original_path() == *p)
+            .max_by_key(|i| i.time_deleted)
+            .ok_or_else(|| format!("{} não está na lixeira", p.display()))?;
+        chosen.push(found.clone());
+    }
+    trash::os_limited::restore_all(chosen).map_err(|e| e.to_string())
+}
+
+fn delete_all(paths: &[PathBuf]) -> Result<(), String> {
+    for p in paths {
+        if Path::new(p).exists() {
+            trash::delete(p).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// Desfaz (`redo = false`) ou refaz uma resolução de duplicatas: mexe nos arquivos e depois
+/// no banco. Devolve `None` se a próxima ação da pilha não é de arquivos.
+pub(crate) fn file_history_step(state: &AppState, redo: bool) -> IpcResult<Option<ChangeResult>> {
+    let Some(action) = state.with_db(|c| duplicates::next_file_action(c, redo))? else {
+        return Ok(None);
+    };
+    let files = state.with_db(|c| duplicates::action_files(c, action))?;
+    let paths: Vec<PathBuf> = files.iter().map(|(_, p)| p.clone()).collect();
+    let moved = if redo {
+        delete_all(&paths)
+    } else {
+        restore(&paths)
+    };
+    if let Err(e) = moved {
+        tracing::error!(erro = %e, "falha ao mexer nos arquivos da lixeira");
+        return Err(IpcError {
+            code: "restore-failed",
+            detail: e,
+        });
+    }
+    state
+        .with_db(|c| {
+            let tracks = duplicates::set_trash_state(c, action, !redo, now())?;
+            let mut res = change_result(c, None)?;
+            res.rows = query::tracks_by_ids(c, &tracks)?;
+            res.action = Some(edit::ActionSummary {
+                id: action,
+                description_key: "history-dup-resolve".into(),
+                args_json: Some(format!(r#"{{"count":{}}}"#, tracks.len())),
+                tracks,
+            });
+            Ok(res)
+        })
+        .map(Some)
+}

@@ -167,6 +167,32 @@ export type PreviewRow = {
   fields: { field: string; value: string }[];
 };
 
+/** Central de duplicatas (spec §7.5). */
+export type DupLevel = 'identical' | 'version';
+export type DupMember = {
+  id: number;
+  rel_path: string;
+  source: string;
+  format: string;
+  bitrate: number | null;
+  file_size: number;
+  rating: number;
+  genre: string | null;
+  title: string | null;
+  artist: string | null;
+  filled: number;
+  /** A regra de escolha sugere manter esta. */
+  keep: boolean;
+};
+export type DupGroup = { key: string; level: DupLevel; members: DupMember[]; recoverable_bytes: number };
+export type Duplicates = { groups: DupGroup[]; files: number; recoverable_bytes: number };
+export type ResolveReport = {
+  trashed: number;
+  failed: { id: number; code: string }[];
+  can_undo: boolean;
+  can_redo: boolean;
+};
+
 /** Resultado de gravar as tags nos arquivos (spec §10.6). */
 export type WriteReport = {
   written: number;
@@ -231,6 +257,11 @@ export const ipc = {
     const path = await invoke<string>('track_audio_path', { id });
     return path ? convertFileSrc(path) : null;
   },
+  duplicatesList: () => invoke<Duplicates>('duplicates_list'),
+  duplicatesIgnore: (key: string) => invoke<void>('duplicates_ignore', { key }),
+  duplicatesUnignore: (key: string) => invoke<void>('duplicates_unignore', { key }),
+  duplicatesResolve: (key: string, keep: number) =>
+    invoke<ResolveReport>('duplicates_resolve', { key, keep }),
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),

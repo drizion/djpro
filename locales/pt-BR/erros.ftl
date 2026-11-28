@@ -16,3 +16,6 @@ erro-unsupported-format = Este formato de áudio não é suportado.
 erro-decode = Não foi possível ler o áudio deste arquivo.
 erro-tag-write = Não foi possível gravar as tags neste arquivo.
 erro-invalid-pattern = O padrão do nome do arquivo é inválido.
+erro-changed = O arquivo mudou desde a última verificação. Atualize a lista.
+erro-trash-failed = Não foi possível mover o arquivo para a lixeira.
+erro-restore-failed = Não foi possível restaurar os arquivos da lixeira. Restaure-os pela Lixeira do sistema.

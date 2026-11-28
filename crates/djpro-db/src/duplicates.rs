@@ -1,0 +1,600 @@
+//! Central de duplicatas (spec §7.5): detecção, ignorar grupo e o registro de resolução.
+//!
+//! Níveis implementados agora:
+//! - **Idêntico**: mesmo conteúdo, confirmado pelo hash de todos os bytes (`file_hash`);
+//! - **Versão?**: mesmo artista e título com conteúdo diferente (só avisa).
+//!
+//! "Mesmo áudio" e "Mesma música" dependem do `audio_hash` e da fingerprint (módulo de
+//! assinatura) e entram quando esse módulo existir.
+//!
+//! Resolver manda as cópias para a lixeira do SO (feito pelo app) e registra aqui uma ação
+//! `file_op` com o caminho de cada arquivo. Ela entra na pilha de desfazer; quem restaura os
+//! arquivos é o app, e este módulo só atualiza o banco.
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::{Path, PathBuf},
+};
+
+use djpro_core::{
+    history::{ActionKind, Change, Entity, Origin},
+    ids::{ActionId, TrackId},
+};
+use rusqlite::{Connection, params};
+use serde::Serialize;
+
+use crate::{
+    Result,
+    history::{NewAction, record_in},
+};
+
+/// Versão do algoritmo do hash de arquivo guardado em `track_signature`.
+pub const FILE_HASH_VERSION: &str = "file-xxh3-1";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Level {
+    Identical,
+    Version,
+}
+
+impl Level {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Identical => "identical",
+            Self::Version => "version",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Member {
+    pub id: TrackId,
+    pub rel_path: String,
+    #[serde(skip)]
+    pub path: PathBuf,
+    /// Pasta de origem (raiz da fonte), para o usuário distinguir cópias.
+    pub source: String,
+    pub format: String,
+    pub bitrate: Option<u32>,
+    pub file_size: i64,
+    pub rating: u8,
+    pub genre: Option<String>,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    /// Quantos campos de metadado estão preenchidos.
+    pub filled: u8,
+    /// A regra de escolha sugere manter esta.
+    pub keep: bool,
+    #[serde(skip)]
+    created_at: i64,
+    #[serde(skip)]
+    file_hash: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Group {
+    pub key: String,
+    pub level: Level,
+    pub members: Vec<Member>,
+    /// Bytes que sobram ao manter só uma (soma dos tamanhos menos o do mantido).
+    pub recoverable_bytes: i64,
+}
+
+/// Calcula (ou atualiza) o hash completo dos candidatos a duplicata idêntica: arquivos que já
+/// compartilham tamanho e hash rápido. `hasher` lê o arquivo inteiro. Arquivos ilegíveis são
+/// ignorados. Devolve quantos hashes foram calculados.
+pub fn ensure_file_hashes(
+    conn: &Connection,
+    now: i64,
+    hasher: &dyn Fn(&Path) -> std::io::Result<String>,
+) -> Result<usize> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, s.root_path, t.rel_path
+         FROM track t
+         JOIN source s ON s.id = t.source_id
+         LEFT JOIN track_signature g ON g.track_id = t.id AND g.module_version = ?1
+         WHERE t.status != 'missing' AND t.quick_hash IS NOT NULL
+           AND (g.file_hash IS NULL OR g.computed_at < coalesce(t.mtime, 0))
+           AND EXISTS (SELECT 1 FROM track o
+                       WHERE o.id != t.id AND o.status != 'missing'
+                         AND o.quick_hash = t.quick_hash AND o.file_size = t.file_size)",
+    )?;
+    let todo: Vec<(i64, String, String)> = stmt
+        .query_map([FILE_HASH_VERSION], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    let mut done = 0;
+    for (id, root, rel) in todo {
+        match hasher(&Path::new(&root).join(&rel)) {
+            Ok(hash) => {
+                conn.execute(
+                    "INSERT INTO track_signature (track_id, module_version, file_hash, computed_at)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT (track_id) DO UPDATE SET module_version = excluded.module_version,
+                        file_hash = excluded.file_hash, computed_at = excluded.computed_at",
+                    params![id, FILE_HASH_VERSION, hash, now],
+                )?;
+                done += 1;
+            }
+            Err(e) => tracing::warn!(faixa = id, erro = %e, "não foi possível calcular o hash"),
+        }
+    }
+    Ok(done)
+}
+
+/// Pontuação da regra de escolha (maior = melhor): qualidade, mais metadados, mais antiga.
+fn score(m: &Member) -> (u32, u8, i64, i64) {
+    let quality = match m.format.as_str() {
+        "wav" | "aiff" | "flac" => 1_000_000,
+        _ => m.bitrate.unwrap_or(128),
+    };
+    (quality, m.filled, -m.created_at, -m.id.0)
+}
+
+/// Chave de comparação de artista/título: minúsculas, só letras e números.
+fn norm(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn group_key(level: Level, members: &[Member]) -> String {
+    let mut ids: Vec<i64> = members.iter().map(|m| m.id.0).collect();
+    ids.sort_unstable();
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    format!("{}:{}", level.key(), ids.join(","))
+}
+
+fn finish(level: Level, mut members: Vec<Member>) -> Group {
+    let best = members
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, m)| score(m))
+        .map_or(0, |(i, _)| i);
+    for (i, m) in members.iter_mut().enumerate() {
+        m.keep = i == best;
+    }
+    let total: i64 = members.iter().map(|m| m.file_size).sum();
+    let kept = members.get(best).map_or(0, |m| m.file_size);
+    members.sort_by_key(|m| std::cmp::Reverse(score(m)));
+    Group {
+        key: group_key(level, &members),
+        level,
+        recoverable_bytes: total - kept,
+        members,
+    }
+}
+
+fn load_members(conn: &Connection) -> Result<Vec<Member>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, s.root_path, t.rel_path, t.format, t.bitrate, coalesce(t.file_size, 0),
+            t.rating, g.name, t.title, t.artist, t.created_at, sig.file_hash,
+            (t.title IS NOT NULL) + (t.artist IS NOT NULL) + (t.album IS NOT NULL)
+              + (t.genre_id IS NOT NULL) + (t.bpm IS NOT NULL) + (t.musical_key IS NOT NULL)
+              + (t.year IS NOT NULL)
+         FROM track t
+         JOIN source s ON s.id = t.source_id
+         LEFT JOIN genre g ON g.id = t.genre_id
+         LEFT JOIN track_signature sig ON sig.track_id = t.id AND sig.module_version = ?1
+         WHERE t.status != 'missing'
+         ORDER BY t.id",
+    )?;
+    let rows = stmt.query_map([FILE_HASH_VERSION], |r| {
+        let root: String = r.get(1)?;
+        let rel: String = r.get(2)?;
+        Ok(Member {
+            id: TrackId(r.get(0)?),
+            path: Path::new(&root).join(&rel),
+            source: root,
+            rel_path: rel,
+            format: r.get(3)?,
+            bitrate: r.get(4)?,
+            file_size: r.get(5)?,
+            rating: r.get(6)?,
+            genre: r.get(7)?,
+            title: r.get(8)?,
+            artist: r.get(9)?,
+            created_at: r.get(10)?,
+            file_hash: r.get(11)?,
+            filled: r.get(12)?,
+            keep: false,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Grupos de duplicatas abertos (sem os ignorados), os que mais liberam espaço primeiro.
+/// Chame [`ensure_file_hashes`] antes para confirmar as idênticas.
+pub fn find_groups(conn: &Connection) -> Result<Vec<Group>> {
+    let all = load_members(conn)?;
+    let mut groups = Vec::new();
+
+    let mut by_hash: BTreeMap<&str, Vec<&Member>> = BTreeMap::new();
+    for m in &all {
+        if let Some(h) = &m.file_hash {
+            by_hash.entry(h).or_default().push(m);
+        }
+    }
+    for members in by_hash.into_values().filter(|v| v.len() > 1) {
+        groups.push(finish(
+            Level::Identical,
+            members.into_iter().cloned().collect(),
+        ));
+    }
+
+    let mut by_song: HashMap<(String, String), Vec<&Member>> = HashMap::new();
+    for m in &all {
+        if let (Some(a), Some(t)) = (&m.artist, &m.title) {
+            let key = (norm(a), norm(t));
+            if !key.0.is_empty() && !key.1.is_empty() {
+                by_song.entry(key).or_default().push(m);
+            }
+        }
+    }
+    for members in by_song.into_values().filter(|v| v.len() > 1) {
+        // Cópias idênticas entre si já aparecem no grupo "Idêntico".
+        let first = members[0].file_hash.as_ref();
+        if first.is_some() && members.iter().all(|m| m.file_hash.as_ref() == first) {
+            continue;
+        }
+        groups.push(finish(
+            Level::Version,
+            members.into_iter().cloned().collect(),
+        ));
+    }
+
+    let ignored: std::collections::HashSet<String> = conn
+        .prepare("SELECT group_key FROM duplicate_ignored")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    groups.retain(|g| !ignored.contains(&g.key));
+    groups.sort_by(|a, b| {
+        b.recoverable_bytes
+            .cmp(&a.recoverable_bytes)
+            .then_with(|| a.key.cmp(&b.key))
+    });
+    Ok(groups)
+}
+
+/// Marca um grupo como ignorado (não volta a aparecer, a menos que ganhe um membro novo).
+pub fn ignore(conn: &Connection, key: &str, now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO duplicate_ignored (group_key, at) VALUES (?1, ?2)",
+        params![key, now],
+    )?;
+    Ok(())
+}
+
+/// Desfaz [`ignore`].
+pub fn unignore(conn: &Connection, key: &str) -> Result<()> {
+    conn.execute("DELETE FROM duplicate_ignored WHERE group_key = ?1", [key])?;
+    Ok(())
+}
+
+/// Registra a resolução de um grupo: as faixas `trashed` (já na lixeira) saem da biblioteca
+/// (`status = 'missing'`) e a ação `file_op` entra na pilha de desfazer.
+pub fn record_trashed(
+    conn: &mut Connection,
+    kept: TrackId,
+    trashed: &[(TrackId, PathBuf)],
+    origin: &Origin,
+    now: i64,
+) -> Result<Option<ActionId>> {
+    if trashed.is_empty() {
+        return Ok(None);
+    }
+    let tx = conn.transaction()?;
+    let mut changes = Vec::new();
+    {
+        let mut upd =
+            tx.prepare("UPDATE track SET status = 'missing', updated_at = ?2 WHERE id = ?1")?;
+        for (id, _) in trashed {
+            upd.execute(params![id.0, now])?;
+            changes.push(Change {
+                entity: Entity::Track,
+                entity_id: id.0,
+                field: "status".into(),
+                old_value: Some("ok".into()),
+                new_value: Some("missing".into()),
+            });
+        }
+    }
+    let args = format!(r#"{{"count":{},"kept":{}}}"#, trashed.len(), kept.0);
+    let action = record_in(
+        &tx,
+        &NewAction {
+            kind: ActionKind::FileOp,
+            origin,
+            description_key: "history-dup-resolve",
+            description_args_json: Some(&args),
+            screen: Some("duplicates"),
+            at_unix: now,
+        },
+        &changes,
+    )?;
+    {
+        let mut ins = tx.prepare(
+            "INSERT INTO file_op (action_id, op, src_path, state, at) VALUES (?1, 'trash', ?2, 'done', ?3)",
+        )?;
+        for (_, path) in trashed {
+            ins.execute(params![action.0, path.to_string_lossy(), now])?;
+        }
+    }
+    tx.commit()?;
+    Ok(Some(action))
+}
+
+/// Arquivos movidos para a lixeira por uma ação, com a faixa de cada um. As linhas de
+/// `file_op` e as alterações de status são gravadas na mesma ordem, então casam por posição.
+pub fn action_files(conn: &Connection, action: ActionId) -> Result<Vec<(TrackId, PathBuf)>> {
+    let tracks: Vec<TrackId> = conn
+        .prepare("SELECT entity_id FROM change_log WHERE action_id = ?1 AND field = 'status' ORDER BY id")?
+        .query_map([action.0], |r| Ok(TrackId(r.get(0)?)))?
+        .collect::<Result<_, _>>()?;
+    let paths: Vec<PathBuf> = conn
+        .prepare("SELECT src_path FROM file_op WHERE action_id = ?1 AND op = 'trash' ORDER BY id")?
+        .query_map([action.0], |r| Ok(PathBuf::from(r.get::<_, String>(0)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(tracks.into_iter().zip(paths).collect())
+}
+
+/// Id da ação de arquivos mais recente ainda ativa (`undone = false`) ou a próxima a refazer.
+pub fn next_file_action(conn: &Connection, redo: bool) -> Result<Option<ActionId>> {
+    if crate::edit::next_kind(conn, redo)?.as_deref() != Some("file_op") {
+        return Ok(None);
+    }
+    let sql = if redo {
+        "SELECT id FROM history_action WHERE undone_at IS NOT NULL AND kind = 'file_op'
+           AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL
+                              AND kind IN ('metadata', 'genre', 'file_op')), 0)
+         ORDER BY undone_at DESC, id ASC LIMIT 1"
+    } else {
+        "SELECT id FROM history_action WHERE undone_at IS NULL AND kind = 'file_op'
+         ORDER BY id DESC LIMIT 1"
+    };
+    Ok(conn.query_row(sql, [], |r| Ok(ActionId(r.get(0)?))).ok())
+}
+
+/// Dá baixa no desfazer (`restored = true`: arquivos de volta) ou no refazer (de novo na
+/// lixeira) de uma ação de arquivos. Devolve as faixas afetadas.
+pub fn set_trash_state(
+    conn: &mut Connection,
+    action: ActionId,
+    restored: bool,
+    now: i64,
+) -> Result<Vec<TrackId>> {
+    let tx = conn.transaction()?;
+    let tracks: Vec<TrackId> = tx
+        .prepare("SELECT entity_id FROM change_log WHERE action_id = ?1 AND field = 'status'")?
+        .query_map([action.0], |r| Ok(TrackId(r.get(0)?)))?
+        .collect::<Result<_, _>>()?;
+    for t in &tracks {
+        tx.execute(
+            "UPDATE track SET status = ?2, updated_at = ?3 WHERE id = ?1",
+            params![t.0, if restored { "ok" } else { "missing" }, now],
+        )?;
+    }
+    tx.execute(
+        "UPDATE file_op SET state = ?2 WHERE action_id = ?1",
+        params![action.0, if restored { "reverted" } else { "done" }],
+    )?;
+    tx.execute(
+        "UPDATE history_action SET undone_at = ?2 WHERE id = ?1",
+        params![action.0, if restored { Some(now) } else { None }],
+    )?;
+    tx.commit()?;
+    Ok(tracks)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::{
+        edit,
+        library::{ScannedTrack, ensure_source, upsert_scanned},
+    };
+
+    fn track(
+        rel: &str,
+        hash: &str,
+        size: i64,
+        fmt: &str,
+        br: Option<u32>,
+        artist: &str,
+        title: &str,
+    ) -> ScannedTrack {
+        ScannedTrack {
+            rel_path: rel.into(),
+            quick_hash: hash.into(),
+            file_size: size,
+            mtime: 1,
+            format: fmt.into(),
+            bitrate: br,
+            artist: Some(artist.into()),
+            title: Some(title.into()),
+            ..Default::default()
+        }
+    }
+
+    fn seed() -> Connection {
+        let mut conn = crate::open_in_memory().unwrap();
+        let a = ensure_source(&conn, "/music", 0).unwrap();
+        let b = ensure_source(&conn, "/downloads", 0).unwrap();
+        let tx = conn.transaction().unwrap();
+        upsert_scanned(
+            &tx,
+            a,
+            &[
+                track(
+                    "house/losing.wav",
+                    "h1",
+                    100,
+                    "wav",
+                    None,
+                    "Fisher",
+                    "Losing It",
+                ),
+                track(
+                    "copia/losing.wav",
+                    "h1",
+                    100,
+                    "wav",
+                    None,
+                    "Fisher",
+                    "Losing It",
+                ),
+                track("solo.mp3", "h9", 50, "mp3", Some(320), "Outro", "Solo"),
+            ],
+            1,
+        )
+        .unwrap();
+        upsert_scanned(
+            &tx,
+            b,
+            &[
+                track(
+                    "fisher-losing.mp3",
+                    "h2",
+                    10,
+                    "mp3",
+                    Some(320),
+                    "FISHER",
+                    "losing it!",
+                ),
+                // Mesmo tamanho e hash rápido, mas o conteúdo difere (colisão do hash rápido).
+                track("falso.wav", "h1", 100, "wav", None, "Falso", "Positivo"),
+            ],
+            1,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        conn
+    }
+
+    /// "Lê" os arquivos: o conteúdo depende só do nome, e `falso.wav` difere dos outros.
+    #[allow(clippy::unnecessary_wraps)]
+    fn fake_hash(p: &Path) -> std::io::Result<String> {
+        Ok(if p.ends_with("falso.wav") {
+            "X".into()
+        } else {
+            "SAME".into()
+        })
+    }
+
+    #[test]
+    fn identical_confirmed_by_full_hash_and_version_by_metadata() {
+        let conn = seed();
+        assert_eq!(ensure_file_hashes(&conn, 5, &fake_hash).unwrap(), 3);
+        let groups = find_groups(&conn).unwrap();
+
+        let ident: Vec<_> = groups
+            .iter()
+            .filter(|g| g.level == Level::Identical)
+            .collect();
+        assert_eq!(ident.len(), 1, "o falso positivo do hash rápido não entra");
+        assert_eq!(ident[0].members.len(), 2);
+        assert_eq!(ident[0].recoverable_bytes, 100);
+
+        // Fisher aparece com o MP3 de outra pasta (grafia diferente) como possível versão.
+        let ver: Vec<_> = groups
+            .iter()
+            .filter(|g| g.level == Level::Version)
+            .collect();
+        assert_eq!(ver.len(), 1);
+        assert_eq!(ver[0].members.len(), 3);
+        // A regra mantém a de melhor qualidade (WAV) e sugere só uma.
+        assert_eq!(ver[0].members.iter().filter(|m| m.keep).count(), 1);
+        assert_eq!(
+            ver[0].members.iter().find(|m| m.keep).unwrap().format,
+            "wav"
+        );
+    }
+
+    #[test]
+    fn hashes_are_cached_until_the_file_changes() {
+        let conn = seed();
+        assert_eq!(ensure_file_hashes(&conn, 5, &fake_hash).unwrap(), 3);
+        assert_eq!(ensure_file_hashes(&conn, 6, &fake_hash).unwrap(), 0);
+        conn.execute(
+            "UPDATE track SET mtime = 100 WHERE rel_path = 'falso.wav'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(ensure_file_hashes(&conn, 7, &fake_hash).unwrap(), 1);
+    }
+
+    #[test]
+    fn ignored_group_disappears_and_returns_if_it_changes() {
+        let conn = seed();
+        ensure_file_hashes(&conn, 5, &fake_hash).unwrap();
+        let key = find_groups(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|g| g.level == Level::Identical)
+            .unwrap()
+            .key;
+        ignore(&conn, &key, 6).unwrap();
+        assert!(find_groups(&conn).unwrap().iter().all(|g| g.key != key));
+        unignore(&conn, &key).unwrap();
+        assert!(find_groups(&conn).unwrap().iter().any(|g| g.key == key));
+    }
+
+    #[test]
+    fn trash_is_recorded_and_undoable_through_the_stack() {
+        let mut conn = seed();
+        ensure_file_hashes(&conn, 5, &fake_hash).unwrap();
+        let g = find_groups(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|g| g.level == Level::Identical)
+            .unwrap();
+        let kept = g.members.iter().find(|m| m.keep).unwrap().id;
+        let trashed: Vec<_> = g
+            .members
+            .iter()
+            .filter(|m| !m.keep)
+            .map(|m| (m.id, m.path.clone()))
+            .collect();
+
+        let action = record_trashed(&mut conn, kept, &trashed, &Origin::User, 10)
+            .unwrap()
+            .unwrap();
+        assert!(
+            find_groups(&conn)
+                .unwrap()
+                .iter()
+                .all(|x| x.level != Level::Identical)
+        );
+        assert_eq!(action_files(&conn, action).unwrap().len(), 1);
+
+        // O desfazer comum recusa: só o app sabe restaurar da lixeira.
+        assert_eq!(
+            edit::next_kind(&conn, false).unwrap().as_deref(),
+            Some("file_op")
+        );
+        assert!(edit::undo(&mut conn, 11).is_err());
+        assert_eq!(next_file_action(&conn, false).unwrap(), Some(action));
+
+        set_trash_state(&mut conn, action, true, 12).unwrap();
+        assert!(
+            find_groups(&conn)
+                .unwrap()
+                .iter()
+                .any(|x| x.level == Level::Identical)
+        );
+        assert_eq!(next_file_action(&conn, true).unwrap(), Some(action));
+        assert!(next_file_action(&conn, false).unwrap().is_none());
+
+        set_trash_state(&mut conn, action, false, 13).unwrap();
+        assert!(
+            find_groups(&conn)
+                .unwrap()
+                .iter()
+                .all(|x| x.level != Level::Identical)
+        );
+    }
+}

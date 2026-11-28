@@ -285,13 +285,42 @@ pub fn apply_each(
     }))
 }
 
+/// Tipo da próxima ação a desfazer (`redo = false`) ou refazer.
+pub fn next_kind(conn: &Connection, redo: bool) -> Result<Option<String>> {
+    let sql = if redo {
+        "SELECT kind FROM history_action
+         WHERE undone_at IS NOT NULL AND kind IN ('metadata', 'genre', 'file_op')
+           AND id > coalesce((SELECT max(id) FROM history_action
+                              WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op')), 0)
+         ORDER BY undone_at DESC, id ASC LIMIT 1"
+    } else {
+        "SELECT kind FROM history_action
+         WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op')
+         ORDER BY id DESC LIMIT 1"
+    };
+    Ok(conn.query_row(sql, [], |r| r.get(0)).optional()?)
+}
+
+/// Operações em arquivos precisam do sistema de arquivos (lixeira): quem desfaz é o app, que
+/// usa `djpro_db::duplicates`. Esta função só impede de reaplicá-las sem mexer nos arquivos.
+fn refuse_file_op(tx: &Transaction<'_>, redo: bool) -> Result<()> {
+    if next_kind(tx, redo)?.as_deref() == Some("file_op") {
+        return Err(Error::Invalid {
+            field: "history",
+            value: "file_op".into(),
+        });
+    }
+    Ok(())
+}
+
 /// Desfaz a ação mais recente ainda ativa. `Ok(None)` se não há o que desfazer.
 pub fn undo(conn: &mut Connection, now: i64) -> Result<Option<ActionSummary>> {
     let tx = conn.transaction()?;
+    refuse_file_op(&tx, false)?;
     let target: Option<(i64, String, Option<String>)> = tx
         .query_row(
             "SELECT id, description_key, description_args_json FROM history_action
-             WHERE undone_at IS NULL AND kind IN ('metadata', 'genre') ORDER BY id DESC LIMIT 1",
+             WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op') ORDER BY id DESC LIMIT 1",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
@@ -316,11 +345,12 @@ pub fn undo(conn: &mut Connection, now: i64) -> Result<Option<ActionSummary>> {
 /// Refaz a última ação desfeita, se nenhuma ação nova foi registrada depois dela.
 pub fn redo(conn: &mut Connection, now: i64) -> Result<Option<ActionSummary>> {
     let tx = conn.transaction()?;
+    refuse_file_op(&tx, true)?;
     let target: Option<(i64, String, Option<String>)> = tx
         .query_row(
             "SELECT id, description_key, description_args_json FROM history_action
-             WHERE undone_at IS NOT NULL AND kind IN ('metadata', 'genre')
-               AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre')), 0)
+             WHERE undone_at IS NOT NULL AND kind IN ('metadata', 'genre', 'file_op')
+               AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op')), 0)
              ORDER BY undone_at DESC, id ASC LIMIT 1",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -387,13 +417,13 @@ fn replay(tx: &Transaction<'_>, action: i64, back: bool, now: i64) -> Result<Vec
 /// Há algo para desfazer/refazer? (estado dos botões e atalhos)
 pub fn can_undo_redo(conn: &Connection) -> Result<(bool, bool)> {
     let undo: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre'))",
+        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op'))",
         [],
         |r| r.get(0),
     )?;
     let redo: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NOT NULL AND kind IN ('metadata', 'genre')
-            AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre')), 0))",
+        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NOT NULL AND kind IN ('metadata', 'genre', 'file_op')
+            AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op')), 0))",
         [],
         |r| r.get(0),
     )?;

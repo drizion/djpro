@@ -6,6 +6,7 @@
 //! - erros chegam à UI como [`error::IpcError`] com um `code` estável, traduzido pelo i18n.
 
 mod commands;
+mod duplicates;
 mod error;
 mod filename;
 mod genres;
@@ -57,6 +58,10 @@ pub fn run() {
             genres::genre_set_favorite,
             genres::genre_merge,
             genres::genre_delete,
+            duplicates::duplicates_list,
+            duplicates::duplicates_ignore,
+            duplicates::duplicates_unignore,
+            duplicates::duplicates_resolve,
             tags::tags_pending,
             tags::tags_write,
         ])

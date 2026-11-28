@@ -11,6 +11,7 @@
 //! Cancelável entre lotes; o que já foi gravado permanece válido.
 
 mod hash;
+pub use hash::full_hash;
 
 use std::{
     collections::HashSet,

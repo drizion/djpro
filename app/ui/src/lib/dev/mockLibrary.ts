@@ -7,7 +7,11 @@ import type {
   ChangeResult,
   Edit,
   GenreCount,
+  DupGroup,
+  DupMember,
+  Duplicates,
   GenreResult,
+  ResolveReport,
   HistoryEntry,
   PreviewRow,
   TrackPage,
@@ -23,6 +27,7 @@ const GENRES: [string, string][] = [
   ['Deep House', '#2E7CF6'],
   ['Funk', '#3DDC84'],
 ];
+const dupGone = new Set<string>();
 const favorites = new Set([1, 2, 3, 4, 5]);
 const removedGenres = new Set<number>();
 const aliases = new Map<number, string[]>();
@@ -317,6 +322,46 @@ export const mockLibrary = {
       return [p.id, edits];
     });
     return mockLibrary.applyEach(items.filter(([, e]) => e.length), 'history-filename');
+  },
+
+  /** Duplicatas simuladas: um grupo idêntico e um de possível versão. */
+  duplicates(): Duplicates {
+    const member = (id: number, keep: boolean): DupMember => {
+      const t = tracks[id - 1] as TrackRow;
+      return {
+        id,
+        rel_path: t.rel_path,
+        source: 'D:/Musicas',
+        format: t.format,
+        bitrate: t.bitrate,
+        file_size: 30_000_000 + id * 100_000,
+        rating: t.rating,
+        genre: t.genre,
+        title: t.title,
+        artist: t.artist,
+        filled: 5,
+        keep,
+      };
+    };
+    const all: DupGroup[] = [
+      { key: 'identical:1,2', level: 'identical' as const, members: [member(1, true), member(2, false)], recoverable_bytes: 30_200_000 },
+      { key: 'version:3,4,5', level: 'version' as const, members: [member(3, true), member(4, false), member(5, false)], recoverable_bytes: 60_900_000 },
+    ].filter((g) => !dupGone.has(g.key));
+    return {
+      groups: all,
+      files: all.reduce((n, g) => n + g.members.length, 0),
+      recoverable_bytes: all.reduce((n, g) => n + g.recoverable_bytes, 0),
+    };
+  },
+  dupIgnore(key: string, on: boolean): null {
+    if (on) dupGone.add(key);
+    else dupGone.delete(key);
+    return null;
+  },
+  dupResolve(key: string): ResolveReport {
+    dupGone.add(key);
+    const st = state(null, []);
+    return { trashed: key.split(':')[1]?.split(',').length ? (key.split(':')[1] as string).split(',').length - 1 : 0, failed: [], can_undo: st.can_undo, can_redo: st.can_redo };
   },
 
   pending(): number {

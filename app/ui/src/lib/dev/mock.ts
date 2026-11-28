@@ -160,6 +160,13 @@ export function installMockBackend(): void {
           return mockLibrary.genreOp('delete', a);
         case 'track_audio_path':
           return '';
+        case 'duplicates_list':
+          return mockLibrary.duplicates();
+        case 'duplicates_ignore':
+        case 'duplicates_unignore':
+          return mockLibrary.dupIgnore(String(a.key), cmd === 'duplicates_ignore');
+        case 'duplicates_resolve':
+          return mockLibrary.dupResolve(String(a.key));
         case 'tags_pending':
           return mockLibrary.pending();
         case 'tags_write':

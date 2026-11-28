@@ -37,3 +37,18 @@ pub fn quick_hash(path: &Path) -> io::Result<String> {
     }
     Ok(format!("{:032x}", h.digest128()))
 }
+/// Hash de **todos** os bytes do arquivo (xxh3-128). Confirma duplicatas idênticas entre os
+/// candidatos que o `quick_hash` aponta.
+pub fn full_hash(path: &Path) -> io::Result<String> {
+    let mut f = File::open(path)?;
+    let mut h = Xxh3::new();
+    let mut buf = vec![0_u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(format!("{:032x}", h.digest128()))
+}

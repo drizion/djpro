@@ -5,6 +5,7 @@
   import Icon, { type IconName } from './ui/Icon.svelte';
   import Logo from './Logo.svelte';
   import { t } from '../i18n';
+  import { go } from '../stores/router.svelte';
   import { workspace } from '../stores/workspace.svelte';
   import { lib, redo, undo } from '../stores/library.svelte';
 
@@ -15,7 +16,7 @@
     { id: 'garimpo', key: 'nav-garimpo', icon: 'headphones', ready: false },
     { id: 'conversion', key: 'nav-conversion', icon: 'convert', ready: false },
     { id: 'export', key: 'nav-export', icon: 'export', ready: false },
-    { id: 'duplicates', key: 'nav-duplicates', icon: 'dup', ready: false },
+    { id: 'duplicates', key: 'nav-duplicates', icon: 'dup', ready: true },
     { id: 'integrations', key: 'nav-integrations', icon: 'plug', ready: false },
   ];
 </script>
@@ -30,7 +31,12 @@
 
     <nav>
       {#each tabs as tab (tab.id)}
-        <button class:on={tab.id === active} disabled={!tab.ready} title={tab.ready ? '' : t('soon')}>
+        <button
+          class:on={tab.id === active}
+          disabled={!tab.ready}
+          title={tab.ready ? '' : t('soon')}
+          onclick={() => tab.id !== active && go(tab.id === 'duplicates' ? 'duplicates' : 'library')}
+        >
           <Icon name={tab.icon} />
           {t(tab.key)}
         </button>
