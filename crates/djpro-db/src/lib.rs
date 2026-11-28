@@ -10,6 +10,7 @@
 //! recebendo `&Connection`/`&Transaction` — nada de SQL espalhado em outros crates.
 
 pub mod conversion;
+pub mod cues;
 pub mod duplicates;
 pub mod edit;
 pub mod export;

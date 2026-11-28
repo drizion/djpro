@@ -1,0 +1,603 @@
+//! Cue points e hot cues (spec §10.7.2–10.7.3).
+//!
+//! Os cues pertencem à **gravação** (a música), não ao arquivo: ficam em milissegundos da linha
+//! do tempo canônica e cada arquivo tem um deslocamento (`track_recording.offset_ms`) em relação
+//! a ela. A API fala em posição **no arquivo**; a conversão é feita aqui. Assim os cues de uma
+//! gravação aparecem em todos os arquivos ligados a ela, no lugar certo.
+//!
+//! Cada alteração é uma ação `cue` do histórico, na pilha do Ctrl+Z. As alterações guardam o
+//! cue inteiro em JSON (campo `exists`): criar = `∅ → cue`, excluir = `cue → ∅`, mudar = `cue → cue`.
+
+use djpro_core::{
+    history::{ActionKind, Change, Entity, Origin},
+    ids::TrackId,
+};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    Error, Result,
+    edit::ActionSummary,
+    history::{NewAction, record_in},
+};
+
+/// Cores padrão dos hot cues A–H (visíveis sobre a waveform nas cores do tema escuro).
+pub const SLOT_COLORS: [&str; 8] = [
+    "#FF4D5E", "#FF8A3D", "#FFC043", "#3DDC84", "#00C2A8", "#2E7CF6", "#7C5CFF", "#E85CD6",
+];
+/// Cor padrão dos cues de memória.
+pub const MEMORY_COLOR: &str = "#F4F4F4";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cue {
+    pub id: i64,
+    /// `hot`, `memory` ou `loop`.
+    pub kind: String,
+    /// Letra A–H dos hot cues.
+    pub slot: Option<String>,
+    /// Posição **no arquivo**, em ms.
+    pub position_ms: i64,
+    pub length_ms: Option<i64>,
+    pub label: Option<String>,
+    pub color: Option<String>,
+    /// `active` ou `suggested` (sugerido por módulo, ainda não aceito).
+    pub state: String,
+}
+
+/// Cue como está no banco (posição canônica).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Snapshot {
+    id: i64,
+    recording_id: i64,
+    kind: String,
+    slot: Option<String>,
+    position_ms: i64,
+    length_ms: Option<i64>,
+    label: Option<String>,
+    color: Option<String>,
+    origin: String,
+    state: String,
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn invalid(field: &'static str, value: impl ToString) -> Error {
+    Error::Invalid {
+        field,
+        value: value.to_string(),
+    }
+}
+
+/// Gravação da faixa e o deslocamento do arquivo. Cria a gravação (só dela) se ainda não existe.
+pub fn ensure_recording(conn: &Connection, track: TrackId, now: i64) -> Result<(i64, i64)> {
+    let found: Option<(i64, i64)> = conn
+        .query_row(
+            "SELECT recording_id, offset_ms FROM track_recording WHERE track_id = ?1",
+            [track.0],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if let Some(f) = found {
+        return Ok(f);
+    }
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM track WHERE id = ?1)",
+        [track.0],
+        |r| r.get(0),
+    )?;
+    if !exists {
+        return Err(invalid("track", track.0));
+    }
+    conn.execute("INSERT INTO recording (created_at) VALUES (?1)", [now])?;
+    let rec = conn.last_insert_rowid();
+    conn.execute(
+        "INSERT INTO track_recording (track_id, recording_id, offset_ms) VALUES (?1, ?2, 0)",
+        params![track.0, rec],
+    )?;
+    Ok((rec, 0))
+}
+
+/// Liga a faixa a uma gravação já existente (ex.: o MP3 convertido da mesma música), com o
+/// deslocamento do arquivo em relação à linha do tempo canônica. Os cues da gravação passam a
+/// aparecer nesta faixa.
+pub fn link_to_recording(
+    conn: &Connection,
+    track: TrackId,
+    recording: i64,
+    offset_ms: i64,
+    method: &str,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO track_recording (track_id, recording_id, offset_ms, offset_method)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (track_id) DO UPDATE SET recording_id = excluded.recording_id,
+            offset_ms = excluded.offset_ms, offset_method = excluded.offset_method",
+        params![track.0, recording, offset_ms, method],
+    )?;
+    Ok(())
+}
+
+/// Cues da faixa, em posição de arquivo, por ordem de posição. Sem gravação, lista vazia.
+pub fn list(conn: &Connection, track: TrackId) -> Result<Vec<Cue>> {
+    let mut stmt = conn.prepare(
+        "SELECT c.id, c.kind, c.slot, c.position_ms + tr.offset_ms, c.length_ms, c.label, c.color, c.state
+         FROM cue c JOIN track_recording tr ON tr.recording_id = c.recording_id
+         WHERE tr.track_id = ?1
+         ORDER BY c.position_ms + tr.offset_ms, c.id",
+    )?;
+    let rows = stmt.query_map([track.0], |r| {
+        Ok(Cue {
+            id: r.get(0)?,
+            kind: r.get(1)?,
+            slot: r.get(2)?,
+            position_ms: r.get(3)?,
+            length_ms: r.get(4)?,
+            label: r.get(5)?,
+            color: r.get(6)?,
+            state: r.get(7)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+fn snapshot(tx: &Transaction<'_>, id: i64) -> Result<Option<Snapshot>> {
+    Ok(tx
+        .query_row(
+            "SELECT id, recording_id, kind, slot, position_ms, length_ms, label, color, origin, state
+             FROM cue WHERE id = ?1",
+            [id],
+            |r| {
+                Ok(Snapshot {
+                    id: r.get(0)?,
+                    recording_id: r.get(1)?,
+                    kind: r.get(2)?,
+                    slot: r.get(3)?,
+                    position_ms: r.get(4)?,
+                    length_ms: r.get(5)?,
+                    label: r.get(6)?,
+                    color: r.get(7)?,
+                    origin: r.get(8)?,
+                    state: r.get(9)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+fn put(tx: &Transaction<'_>, s: &Snapshot) -> Result<()> {
+    tx.execute(
+        "INSERT OR REPLACE INTO cue (id, recording_id, kind, slot, position_ms, length_ms, label, color, origin, state)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            s.id, s.recording_id, s.kind, s.slot, s.position_ms, s.length_ms, s.label, s.color,
+            s.origin, s.state
+        ],
+    )?;
+    Ok(())
+}
+
+fn json(s: &Snapshot) -> String {
+    serde_json::to_string(s).unwrap_or_default()
+}
+
+/// Registra a ação e devolve o resumo (as faixas afetadas = todos os arquivos da gravação).
+fn finish(
+    tx: &Transaction<'_>,
+    recording: i64,
+    key: &'static str,
+    args: &serde_json::Value,
+    change: Change,
+    origin: &Origin,
+    now: i64,
+) -> Result<ActionSummary> {
+    let args = args.to_string();
+    let id = record_in(
+        tx,
+        &NewAction {
+            kind: ActionKind::Cue,
+            origin,
+            description_key: key,
+            description_args_json: Some(&args),
+            screen: Some("library"),
+            at_unix: now,
+        },
+        &[change],
+    )?;
+    Ok(ActionSummary {
+        id,
+        description_key: key.to_owned(),
+        args_json: Some(args),
+        tracks: tracks_of(tx, recording)?,
+    })
+}
+
+fn tracks_of(tx: &Transaction<'_>, recording: i64) -> Result<Vec<TrackId>> {
+    let mut stmt = tx.prepare(
+        "SELECT track_id FROM track_recording WHERE recording_id = ?1 ORDER BY track_id",
+    )?;
+    let ids = stmt
+        .query_map([recording], |r| Ok(TrackId(r.get(0)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(ids)
+}
+
+fn change(cue: i64, old: Option<&Snapshot>, new: Option<&Snapshot>) -> Change {
+    Change {
+        entity: Entity::Cue,
+        entity_id: cue,
+        field: "exists".into(),
+        old_value: old.map(json),
+        new_value: new.map(json),
+    }
+}
+
+/// Posição de arquivo → canônica.
+fn canonical(position_ms: i64, offset: i64) -> Result<i64> {
+    if position_ms < 0 {
+        return Err(invalid("position", position_ms));
+    }
+    Ok(position_ms - offset)
+}
+
+/// Cria (ou move) o hot cue do slot `A`–`H` para a posição do playhead.
+pub fn set_hot(
+    conn: &mut Connection,
+    track: TrackId,
+    slot: char,
+    position_ms: i64,
+    origin: &Origin,
+    now: i64,
+) -> Result<Option<ActionSummary>> {
+    let slot = slot.to_ascii_uppercase();
+    let Some(idx) = ('A'..='H').position(|c| c == slot) else {
+        return Err(invalid("slot", slot));
+    };
+    let (rec, offset) = ensure_recording(conn, track, now)?;
+    let pos = canonical(position_ms, offset)?;
+    let tx = conn.transaction()?;
+    let existing: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM cue WHERE recording_id = ?1 AND kind = 'hot' AND slot = ?2",
+            params![rec, slot.to_string()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let old = existing.map(|id| snapshot(&tx, id)).transpose()?.flatten();
+    if old.as_ref().is_some_and(|o| o.position_ms == pos) {
+        return Ok(None);
+    }
+    let new = Snapshot {
+        id: old.as_ref().map_or(0, |o| o.id),
+        recording_id: rec,
+        kind: "hot".into(),
+        slot: Some(slot.to_string()),
+        position_ms: pos,
+        length_ms: None,
+        label: old.as_ref().and_then(|o| o.label.clone()),
+        color: old
+            .as_ref()
+            .and_then(|o| o.color.clone())
+            .or_else(|| Some(SLOT_COLORS[idx].into())),
+        origin: origin.to_db(),
+        state: "active".into(),
+    };
+    let new = insert_or_update(&tx, new)?;
+    let summary = finish(
+        &tx,
+        rec,
+        "history-cue-set",
+        &serde_json::json!({ "slot": slot.to_string() }),
+        change(new.id, old.as_ref(), Some(&new)),
+        origin,
+        now,
+    )?;
+    tx.commit()?;
+    Ok(Some(summary))
+}
+
+/// Grava o cue; se `id` é 0, cria e devolve com o id novo.
+fn insert_or_update(tx: &Transaction<'_>, mut s: Snapshot) -> Result<Snapshot> {
+    if s.id == 0 {
+        tx.execute(
+            "INSERT INTO cue (recording_id, kind, slot, position_ms, length_ms, label, color, origin, state)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![s.recording_id, s.kind, s.slot, s.position_ms, s.length_ms, s.label, s.color, s.origin, s.state],
+        )?;
+        s.id = tx.last_insert_rowid();
+    } else {
+        put(tx, &s)?;
+    }
+    Ok(s)
+}
+
+/// Cria um cue de memória (sem limite de quantidade).
+pub fn add_memory(
+    conn: &mut Connection,
+    track: TrackId,
+    position_ms: i64,
+    origin: &Origin,
+    now: i64,
+) -> Result<ActionSummary> {
+    let (rec, offset) = ensure_recording(conn, track, now)?;
+    let pos = canonical(position_ms, offset)?;
+    let tx = conn.transaction()?;
+    let new = insert_or_update(
+        &tx,
+        Snapshot {
+            id: 0,
+            recording_id: rec,
+            kind: "memory".into(),
+            slot: None,
+            position_ms: pos,
+            length_ms: None,
+            label: None,
+            color: Some(MEMORY_COLOR.into()),
+            origin: origin.to_db(),
+            state: "active".into(),
+        },
+    )?;
+    let summary = finish(
+        &tx,
+        rec,
+        "history-cue-add",
+        &serde_json::json!({}),
+        change(new.id, None, Some(&new)),
+        origin,
+        now,
+    )?;
+    tx.commit()?;
+    Ok(summary)
+}
+
+/// O que mudar num cue existente; `None` = não mexe.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Patch {
+    /// Nova posição **no arquivo**.
+    pub position_ms: Option<i64>,
+    /// `Some(None)` apaga o nome.
+    pub label: Option<Option<String>>,
+    pub color: Option<String>,
+}
+
+/// Move, renomeia ou muda a cor de um cue.
+pub fn update(
+    conn: &mut Connection,
+    cue: i64,
+    patch: &Patch,
+    origin: &Origin,
+    now: i64,
+) -> Result<Option<ActionSummary>> {
+    let tx = conn.transaction()?;
+    let Some(old) = snapshot(&tx, cue)? else {
+        return Err(invalid("cue", cue));
+    };
+    let offset: i64 = tx
+        .query_row(
+            "SELECT offset_ms FROM track_recording WHERE recording_id = ?1 ORDER BY track_id LIMIT 1",
+            [old.recording_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    let mut new = old.clone();
+    if let Some(p) = patch.position_ms {
+        new.position_ms = canonical(p, offset)?;
+    }
+    if let Some(l) = &patch.label {
+        new.label = l
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned);
+    }
+    if let Some(c) = &patch.color {
+        if c.len() != 7 || !c.starts_with('#') || !c[1..].chars().all(|ch| ch.is_ascii_hexdigit()) {
+            return Err(invalid("color", c));
+        }
+        new.color = Some(c.clone());
+    }
+    if new == old {
+        return Ok(None);
+    }
+    put(&tx, &new)?;
+    let summary = finish(
+        &tx,
+        old.recording_id,
+        "history-cue-update",
+        &serde_json::json!({}),
+        change(cue, Some(&old), Some(&new)),
+        origin,
+        now,
+    )?;
+    tx.commit()?;
+    Ok(Some(summary))
+}
+
+/// Exclui o cue.
+pub fn delete(conn: &mut Connection, cue: i64, origin: &Origin, now: i64) -> Result<ActionSummary> {
+    let tx = conn.transaction()?;
+    let Some(old) = snapshot(&tx, cue)? else {
+        return Err(invalid("cue", cue));
+    };
+    tx.execute("DELETE FROM cue WHERE id = ?1", [cue])?;
+    let summary = finish(
+        &tx,
+        old.recording_id,
+        "history-cue-delete",
+        &serde_json::json!({}),
+        change(cue, Some(&old), None),
+        origin,
+        now,
+    )?;
+    tx.commit()?;
+    Ok(summary)
+}
+
+/// Reaplica uma alteração de cue ao desfazer (`back`) ou refazer. Devolve as faixas afetadas.
+pub(crate) fn replay_change(
+    tx: &Transaction<'_>,
+    id: i64,
+    old: Option<&str>,
+    new: Option<&str>,
+    back: bool,
+) -> Result<Vec<TrackId>> {
+    let target = if back { old } else { new };
+    let recording: Option<i64> = if let Some(j) = target {
+        let s: Snapshot = serde_json::from_str(j).map_err(|_| invalid("cue", id))?;
+        put(tx, &s)?;
+        Some(s.recording_id)
+    } else {
+        let rec = snapshot(tx, id)?.map(|s| s.recording_id);
+        tx.execute("DELETE FROM cue WHERE id = ?1", [id])?;
+        rec
+    };
+    recording.map_or_else(|| Ok(Vec::new()), |r| tracks_of(tx, r))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::{
+        edit::{redo, undo},
+        library::{ScannedTrack, ensure_source, upsert_scanned},
+    };
+
+    fn seed() -> Connection {
+        let mut conn = crate::open_in_memory().unwrap();
+        let src = ensure_source(&conn, "/m", 0).unwrap();
+        let tx = conn.transaction().unwrap();
+        let mk = |n: &str| ScannedTrack {
+            rel_path: n.into(),
+            quick_hash: n.into(),
+            format: "wav".into(),
+            ..Default::default()
+        };
+        upsert_scanned(&tx, src, &[mk("a.wav"), mk("b.mp3")], 0).unwrap();
+        tx.commit().unwrap();
+        conn
+    }
+
+    #[test]
+    fn hot_memory_update_delete_with_undo_redo() {
+        let mut conn = seed();
+        let t = TrackId(1);
+        assert_eq!(list(&conn, t).unwrap(), vec![]);
+
+        set_hot(&mut conn, t, 'b', 30_000, &Origin::User, 1)
+            .unwrap()
+            .unwrap();
+        set_hot(&mut conn, t, 'A', 10_000, &Origin::User, 2)
+            .unwrap()
+            .unwrap();
+        add_memory(&mut conn, t, 20_000, &Origin::User, 3).unwrap();
+        let cues = list(&conn, t).unwrap();
+        assert_eq!(
+            cues.iter().map(|c| c.position_ms).collect::<Vec<_>>(),
+            [10_000, 20_000, 30_000]
+        );
+        assert_eq!(cues[0].slot.as_deref(), Some("A"));
+        assert_eq!(cues[0].color.as_deref(), Some(SLOT_COLORS[0]));
+
+        // Mover o hot cue B (mesmo slot) reaproveita o cue e não repete a mesma posição.
+        assert!(
+            set_hot(&mut conn, t, 'B', 30_000, &Origin::User, 4)
+                .unwrap()
+                .is_none()
+        );
+        set_hot(&mut conn, t, 'B', 35_000, &Origin::User, 5)
+            .unwrap()
+            .unwrap();
+        assert_eq!(list(&conn, t).unwrap().len(), 3);
+
+        let id = cues[1].id;
+        update(
+            &mut conn,
+            id,
+            &Patch {
+                label: Some(Some("Break".into())),
+                ..Patch::default()
+            },
+            &Origin::User,
+            6,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(list(&conn, t).unwrap()[1].label.as_deref(), Some("Break"));
+        delete(&mut conn, id, &Origin::User, 7).unwrap();
+        assert_eq!(list(&conn, t).unwrap().len(), 2);
+
+        // Desfaz tudo na ordem inversa e refaz.
+        for _ in 0..6 {
+            undo(&mut conn, 10).unwrap().unwrap();
+        }
+        assert_eq!(list(&conn, t).unwrap(), vec![]);
+        for _ in 0..6 {
+            redo(&mut conn, 11).unwrap().unwrap();
+        }
+        let again = list(&conn, t).unwrap();
+        assert_eq!(
+            again.iter().map(|c| c.position_ms).collect::<Vec<_>>(),
+            [10_000, 35_000]
+        );
+    }
+
+    #[test]
+    fn cues_belong_to_the_recording_and_follow_the_file_offset() {
+        let mut conn = seed();
+        // O WAV (faixa 1) marca um cue em 10 s.
+        set_hot(&mut conn, TrackId(1), 'A', 10_000, &Origin::User, 1).unwrap();
+        let rec = ensure_recording(&conn, TrackId(1), 1).unwrap().0;
+
+        // O MP3 (faixa 2) é a mesma gravação, com 50 ms de atraso do codificador.
+        link_to_recording(&conn, TrackId(2), rec, 50, "manual").unwrap();
+        let mp3 = list(&conn, TrackId(2)).unwrap();
+        assert_eq!(mp3.len(), 1);
+        assert_eq!(
+            mp3[0].position_ms, 10_050,
+            "posição no arquivo = canônica + deslocamento"
+        );
+
+        // Marcar no MP3 em 20,05 s vale 20 s na linha do tempo canônica, e aparece no WAV em 20 s.
+        add_memory(&mut conn, TrackId(2), 20_050, &Origin::User, 2).unwrap();
+        let wav = list(&conn, TrackId(1)).unwrap();
+        assert_eq!(
+            wav.iter().map(|c| c.position_ms).collect::<Vec<_>>(),
+            [10_000, 20_000]
+        );
+
+        // A ação avisa todos os arquivos da gravação.
+        let a = set_hot(&mut conn, TrackId(1), 'C', 5_000, &Origin::User, 3)
+            .unwrap()
+            .unwrap();
+        assert_eq!(a.tracks, vec![TrackId(1), TrackId(2)]);
+    }
+
+    #[test]
+    fn validation() {
+        let mut conn = seed();
+        assert!(set_hot(&mut conn, TrackId(1), 'I', 0, &Origin::User, 1).is_err());
+        assert!(set_hot(&mut conn, TrackId(1), 'A', -5, &Origin::User, 1).is_err());
+        assert!(set_hot(&mut conn, TrackId(99), 'A', 0, &Origin::User, 1).is_err());
+        assert!(delete(&mut conn, 42, &Origin::User, 1).is_err());
+        add_memory(&mut conn, TrackId(1), 1000, &Origin::User, 1).unwrap();
+        let id = list(&conn, TrackId(1)).unwrap()[0].id;
+        assert!(
+            update(
+                &mut conn,
+                id,
+                &Patch {
+                    color: Some("vermelho".into()),
+                    ..Patch::default()
+                },
+                &Origin::User,
+                2
+            )
+            .is_err()
+        );
+        assert!(
+            update(&mut conn, id, &Patch::default(), &Origin::User, 2)
+                .unwrap()
+                .is_none()
+        );
+    }
+}

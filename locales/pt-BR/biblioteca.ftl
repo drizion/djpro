@@ -403,3 +403,16 @@ gar-sum-by-genre = Por gênero
 gar-sum-by-stars = Por nota
 gar-continue = Continuar
 gar-back-library = Voltar à biblioteca
+
+history-cue-set = Hot cue { $slot } marcado
+history-cue-add = Cue de memória criado
+history-cue-update = Cue alterado
+history-cue-delete = Cue excluído
+
+## Cues (spec §10.7.2)
+cue-hot = Hot cues
+cue-memory = Memória ({ $count })
+cue-jump = Ir para o hot cue { $slot }
+cue-set = Marcar o hot cue { $slot } aqui
+cue-delete = Excluir cue
+cue-add-memory = Cue de memória no playhead (M)

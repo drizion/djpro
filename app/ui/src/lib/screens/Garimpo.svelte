@@ -30,7 +30,7 @@
     undoLast,
     type Filter,
   } from '../stores/garimpo.svelte';
-  import { togglePlay } from '../stores/waveform.svelte';
+  import { addMemoryCue, togglePlay } from '../stores/waveform.svelte';
 
   let newGenre = $state<string | null>(null);
   let input = $state<HTMLInputElement>();
@@ -114,6 +114,8 @@
         return openNewGenre();
       case 'KeyD':
         return jumpToPreview();
+      case 'KeyC':
+        return void addMemoryCue();
       case 'Home':
         return jumpToStart();
     }

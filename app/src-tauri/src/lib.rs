@@ -8,6 +8,7 @@
 mod bpm;
 mod commands;
 mod conversion;
+mod cues;
 mod duplicates;
 mod error;
 mod export;
@@ -82,6 +83,11 @@ pub fn run() {
             export::export_start,
             export::export_cancel,
             rekordbox::rekordbox_export,
+            cues::cue_list,
+            cues::cue_set_hot,
+            cues::cue_add_memory,
+            cues::cue_update,
+            cues::cue_delete,
             tags::tags_pending,
             tags::tags_write,
         ])

@@ -7,6 +7,8 @@ import type {
   ChangeResult,
   Edit,
   GenreCount,
+  Cue,
+  CueResult,
   DupGroup,
   ExportConfig,
   ExportNode,
@@ -32,6 +34,8 @@ const GENRES: [string, string][] = [
   ['Funk', '#3DDC84'],
 ];
 const dupGone = new Set<string>();
+const cuesByTrack = new Map<number, Cue[]>();
+let nextCue = 1;
 const bpmSuggestions: PendingSuggestion[] = [];
 let nextSuggestion = 1;
 const favorites = new Set([1, 2, 3, 4, 5]);
@@ -494,6 +498,32 @@ export const mockLibrary = {
       tree: node(rootName, root),
       samples: plan.slice(0, 12).map((p) => ({ from: p.from, to: p.path.join('/') })),
     };
+  },
+
+  /** Cues simulados por faixa (sem entrar no desfazer do mock). */
+  cueOp(op: string, a: Record<string, unknown>): CueResult {
+    const track = Number(a.track);
+    const list = cuesByTrack.get(track) ?? [];
+    const colors = ['#FF4D5E', '#FF8A3D', '#FFC043', '#3DDC84', '#00C2A8', '#2E7CF6', '#7C5CFF', '#E85CD6'];
+    if (op === 'set_hot') {
+      const slot = String(a.slot).toUpperCase();
+      const i = list.findIndex((c) => c.kind === 'hot' && c.slot === slot);
+      const cue: Cue = { id: i >= 0 ? (list[i] as Cue).id : nextCue++, kind: 'hot', slot, position_ms: Number(a.positionMs), length_ms: null, label: null, color: colors['ABCDEFGH'.indexOf(slot)] ?? '#fff', state: 'active' };
+      if (i >= 0) list[i] = cue;
+      else list.push(cue);
+    } else if (op === 'add_memory') {
+      list.push({ id: nextCue++, kind: 'memory', slot: null, position_ms: Number(a.positionMs), length_ms: null, label: null, color: '#F4F4F4', state: 'active' });
+    } else if (op === 'delete') {
+      const i = list.findIndex((c) => c.id === Number(a.cue));
+      if (i >= 0) list.splice(i, 1);
+    }
+    list.sort((x, y) => x.position_ms - y.position_ms);
+    cuesByTrack.set(track, list);
+    const st = state(null, []);
+    return { cues: list.map((c) => ({ ...c })), action: null, can_undo: st.can_undo, can_redo: st.can_redo };
+  },
+  cues(track: number): Cue[] {
+    return (cuesByTrack.get(track) ?? []).map((c) => ({ ...c }));
   },
 
   pending(): number {

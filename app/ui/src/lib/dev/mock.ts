@@ -262,6 +262,16 @@ export function installMockBackend(): void {
             { id: 'engine', name: 'Engine DJ', available: false },
             { id: 'traktor', name: 'Traktor', available: false },
           ];
+        case 'cue_list':
+          return mockLibrary.cues(Number(a.track));
+        case 'cue_set_hot':
+          return mockLibrary.cueOp('set_hot', a);
+        case 'cue_add_memory':
+          return mockLibrary.cueOp('add_memory', a);
+        case 'cue_update':
+          return mockLibrary.cueOp('update', a);
+        case 'cue_delete':
+          return mockLibrary.cueOp('delete', a);
         case 'tags_pending':
           return mockLibrary.pending();
         case 'tags_write':

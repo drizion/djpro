@@ -76,6 +76,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 - Svelte 5 com runes. Estado em `lib/stores/*.svelte.ts` (objeto `$state` + funções). Navegação em `stores/router.svelte.ts`.
 - `invoke`/`listen` só em `lib/ipc`. Componentes não chamam o Tauri direto.
 - Prévia de áudio: o comando `track_audio_path` libera só aquele arquivo no protocolo `asset:` (escopo inicial vazio) e a UI toca com `<audio>`; em `?mock` o tempo corre num relógio simulado. Formatos que o WebView não decodifica (AIFF) avisam em vez de tocar.
+- Cues (`djpro_db::cues`): pertencem à gravação (`recording`), em ms canônicos; cada arquivo tem `track_recording.offset_ms`, e a API fala em posição de arquivo. `link_to_recording` liga outra faixa à mesma gravação (o alinhamento por fingerprint/xcorr, que calcula o deslocamento, ainda não existe). Cada alteração é uma ação `cue` guardando o cue inteiro em JSON (campo `exists`), na pilha do Ctrl+Z.
 - Garimpo: cada decisão é uma edição comum (`tracks_update` com origem `garimpo`), então vale o Ctrl+Z global. "Marcar para remover" é o campo `review` (migração 004), que não deixa a faixa pendente de gravação e alimenta a visão "Para revisar". A tela só mantém a fila (foto de até 2000 faixas) e o resumo da sessão.
 - Dados binários grandes (waveform) vão como `ArrayBuffer` (`tauri::ipc::Response`), nunca como JSON; o formato `DJW1` está em `djpro-audio::waveform` e `lib/waveform.ts`.
 - Operações longas: o comando retorna na hora e o resultado chega por eventos (`scan://progress`, `scan://done`, `scan://failed`).

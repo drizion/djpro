@@ -568,7 +568,7 @@ pub fn next_file_action(conn: &Connection, redo: bool) -> Result<Option<ActionId
     let sql = if redo {
         "SELECT id FROM history_action WHERE undone_at IS NOT NULL AND kind = 'file_op'
            AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL
-                              AND kind IN ('metadata', 'genre', 'file_op')), 0)
+                              AND kind IN ('metadata', 'genre', 'file_op', 'cue')), 0)
          ORDER BY undone_at DESC, id ASC LIMIT 1"
     } else {
         "SELECT id FROM history_action WHERE undone_at IS NULL AND kind = 'file_op'

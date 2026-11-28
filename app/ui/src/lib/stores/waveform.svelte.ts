@@ -1,7 +1,8 @@
 /** Estado do painel de waveform: faixa carregada, posição do playhead e zoom (spec §10.7.1). */
 import { t } from '../i18n';
-import { ipc, isIpcError } from '../ipc';
+import { ipc, isIpcError, type Cue, type CueResult } from '../ipc';
 import type { Waveform } from '../waveform';
+import { lib, onRowsChanged } from './library.svelte';
 import { toast } from './toast.svelte';
 
 export const ZOOM_MIN = 2;
@@ -17,6 +18,8 @@ export const wave = $state({
   position: 0,
   /** Segundos visíveis no detalhe. */
   zoom: 12,
+  /** Cues da faixa (hot cues A–H e memória), em ms do arquivo. */
+  cues: [] as Cue[],
 });
 
 /** Reprodução da prévia: o playhead do painel acompanha o áudio. */
@@ -94,6 +97,7 @@ export async function loadWaveform(id: number | null): Promise<void> {
   const mine = ++generation;
   stopPlayback();
   wave.trackId = id;
+  wave.cues = [];
   wave.data = null;
   wave.error = null;
   wave.position = 0;
@@ -103,8 +107,11 @@ export async function loadWaveform(id: number | null): Promise<void> {
   }
   wave.loading = true;
   try {
-    const data = await ipc.trackWaveform(id);
-    if (mine === generation) wave.data = data;
+    const [data, cues] = await Promise.all([ipc.trackWaveform(id), ipc.cueList(id).catch(() => [] as Cue[])]);
+    if (mine === generation) {
+      wave.data = data;
+      wave.cues = cues;
+    }
   } catch (e) {
     if (mine === generation) wave.error = isIpcError(e) ? e.code : 'desconhecido';
   } finally {
@@ -122,3 +129,50 @@ export function seek(ms: number): void {
 export function setZoom(seconds: number): void {
   wave.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, seconds));
 }
+
+// ---- Cues (spec §10.7.2) ----
+
+/** Aplica o resultado de uma alteração de cue: lista nova e botões de desfazer/refazer. */
+function applyCues(res: CueResult): void {
+  wave.cues = res.cues;
+  lib.canUndo = res.can_undo;
+  lib.canRedo = res.can_redo;
+}
+
+async function cueOp(run: () => Promise<CueResult>): Promise<void> {
+  try {
+    applyCues(await run());
+  } catch (e) {
+    toast(isIpcError(e) ? t(`erro-${e.code}`) : t('erro-desconhecido'), 'error');
+  }
+}
+
+/** Marca (ou move) o hot cue `slot` (A–H) no playhead. */
+export async function setHotCue(slot: string): Promise<void> {
+  const id = wave.trackId;
+  if (id !== null && wave.data) await cueOp(() => ipc.cueSetHot(id, slot, wave.position));
+}
+
+/** Cue de memória no playhead. */
+export async function addMemoryCue(): Promise<void> {
+  const id = wave.trackId;
+  if (id !== null && wave.data) await cueOp(() => ipc.cueAddMemory(id, wave.position));
+}
+
+export async function deleteCue(cue: number): Promise<void> {
+  const id = wave.trackId;
+  if (id !== null) await cueOp(() => ipc.cueDelete(id, cue));
+}
+
+/** Leva o playhead ao cue (e continua tocando se já estava tocando). */
+export function jumpToCue(cue: Cue): void {
+  seek(cue.position_ms);
+}
+
+export const hotCue = (slot: string): Cue | undefined => wave.cues.find((c) => c.kind === 'hot' && c.slot === slot);
+
+// Desfazer/refazer global que mexe nos cues da faixa aberta: recarrega a lista.
+onRowsChanged((rows) => {
+  const id = wave.trackId;
+  if (id !== null && rows.some((r) => r.id === id)) void ipc.cueList(id).then((c) => (wave.cues = c));
+});

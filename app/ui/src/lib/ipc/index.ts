@@ -186,6 +186,19 @@ export type BpmDone = { analyzed: number; failed: number; canceled: boolean };
 /** Resultado de gerar o rekordbox.xml (spec §14.2). */
 export type RekordboxReport = { tracks: number; playlists: number; path: string };
 
+/** Cue points (spec §10.7.2). Posições em ms do arquivo. */
+export type Cue = {
+  id: number;
+  kind: 'hot' | 'memory' | 'loop';
+  slot: string | null;
+  position_ms: number;
+  length_ms: number | null;
+  label: string | null;
+  color: string | null;
+  state: 'active' | 'suggested';
+};
+export type CueResult = { cues: Cue[]; action: ActionSummary | null; can_undo: boolean; can_redo: boolean };
+
 /** Exportação (spec §9). Os nomes espelham `djpro-export`. */
 export type KeyNotation = 'camelot' | 'musical';
 export type FolderBlock =
@@ -365,6 +378,14 @@ export const ipc = {
   exportCancel: () => invoke<void>('export_cancel'),
   rekordboxExport: (config: ExportConfig, copiesRoot: string | null, output: string) =>
     invoke<RekordboxReport>('rekordbox_export', { config, copiesRoot, output }),
+  cueList: (track: number) => invoke<Cue[]>('cue_list', { track }),
+  cueSetHot: (track: number, slot: string, positionMs: number) =>
+    invoke<CueResult>('cue_set_hot', { track, slot, positionMs: Math.round(positionMs) }),
+  cueAddMemory: (track: number, positionMs: number) =>
+    invoke<CueResult>('cue_add_memory', { track, positionMs: Math.round(positionMs) }),
+  cueUpdate: (track: number, cue: number, patch: { position_ms?: number; label?: string | null; color?: string }) =>
+    invoke<CueResult>('cue_update', { track, cue, patch }),
+  cueDelete: (track: number, cue: number) => invoke<CueResult>('cue_delete', { track, cue }),
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),

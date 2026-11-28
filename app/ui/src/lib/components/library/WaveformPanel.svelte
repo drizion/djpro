@@ -5,7 +5,19 @@
   import Icon from '../ui/Icon.svelte';
   import { t } from '../../i18n';
   import type { TrackRow } from '../../ipc';
-  import { loadWaveform, playback, seek, setZoom, togglePlay, wave } from '../../stores/waveform.svelte';
+  import {
+    addMemoryCue,
+    deleteCue,
+    hotCue,
+    jumpToCue,
+    loadWaveform,
+    playback,
+    seek,
+    setHotCue,
+    setZoom,
+    togglePlay,
+    wave,
+  } from '../../stores/waveform.svelte';
   import { formatTime, mixBands, parseColor, peak, type Rgb } from '../../waveform';
 
   let { row, keys = true }: { row: TrackRow | undefined; keys?: boolean } = $props();
@@ -13,6 +25,7 @@
   let overview = $state<HTMLCanvasElement>();
   let detail = $state<HTMLCanvasElement>();
   let width = $state(800);
+  const SLOTS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
   const OVERVIEW_H = 48;
   const DETAIL_H = 112;
 
@@ -63,6 +76,15 @@
     const per = d.count / width;
     for (let x = 0; x < width; x++) column(ctx, x, OVERVIEW_H, peak(d, x * per, (x + 1) * per), pal);
     const px = (wave.position / d.durationMs) * width;
+    for (const c of wave.cues) {
+      const x = Math.round((c.position_ms / d.durationMs) * width);
+      ctx.fillStyle = c.color ?? '#FFFFFF';
+      ctx.fillRect(x - 1, 0, 2, OVERVIEW_H);
+      ctx.fillRect(x - 1, 0, 9, 11);
+      ctx.fillStyle = '#0E0F12';
+      ctx.font = '700 9px sans-serif';
+      ctx.fillText(c.slot ?? 'M', x + 1, 9);
+    }
     ctx.fillStyle = getComputedStyle(overview).getPropertyValue('--text');
     ctx.fillRect(Math.round(px) - 1, 0, 2, OVERVIEW_H);
   }
@@ -81,13 +103,23 @@
       if (from + binsPerPx < 0 || from >= d.count) continue;
       column(ctx, x, DETAIL_H, peak(d, from, from + binsPerPx), pal);
     }
+    for (const c of wave.cues) {
+      const x = Math.round(center + ((c.position_ms - wave.position) / 1000 / wave.zoom) * width);
+      if (x < -20 || x > width + 20) continue;
+      ctx.fillStyle = c.color ?? '#FFFFFF';
+      ctx.fillRect(x - 1, 0, 2, DETAIL_H);
+      ctx.fillRect(x - 1, 0, 14, 14);
+      ctx.fillStyle = '#0E0F12';
+      ctx.font = '700 10px sans-serif';
+      ctx.fillText(c.slot ?? 'M', x + 2, 11);
+    }
     ctx.fillStyle = getComputedStyle(detail).getPropertyValue('--accent');
     ctx.fillRect(Math.round(center) - 1, 0, 2, DETAIL_H);
   }
 
   // Redesenha ao mudar dados, posição, zoom ou largura.
   $effect(() => {
-    void [wave.data, wave.position, wave.zoom, width];
+    void [wave.data, wave.position, wave.zoom, width, wave.cues];
     drawOverview();
     drawDetail();
   });
@@ -117,6 +149,23 @@
   function onkeydown(e: KeyboardEvent): void {
     const el = e.target as HTMLElement | null;
     if (!keys || !wave.data || e.ctrlKey || e.metaKey || el?.tagName === 'INPUT') return;
+    const digit = /^Digit([1-8])$/.exec(e.code)?.[1];
+    if (digit && e.shiftKey) {
+      e.preventDefault();
+      void setHotCue(SLOTS[Number(digit) - 1] as string);
+      return;
+    }
+    if (digit && e.altKey) {
+      e.preventDefault();
+      const c = hotCue(SLOTS[Number(digit) - 1] as string);
+      if (c) jumpToCue(c);
+      return;
+    }
+    if (e.code === 'KeyM' && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      void addMemoryCue();
+      return;
+    }
     if (e.code === 'Space' && el?.tagName !== 'BUTTON') {
       e.preventDefault();
       void togglePlay();
@@ -169,6 +218,7 @@
       <div
         class="detail"
         aria-label={t('wave-detail')}
+        ondblclick={() => addMemoryCue()}
         onpointerdown={detailDown}
         onpointermove={detailMove}
         onpointerup={() => (drag = null)}
@@ -178,6 +228,29 @@
         <canvas bind:this={detail} style:height="{DETAIL_H}px"></canvas>
       </div>
     </div>
+
+    {#if wave.data}
+      <div class="cues">
+        <span class="label">{t('cue-hot')}</span>
+        {#each SLOTS as slot (slot)}
+          {@const c = hotCue(slot)}
+          <span class="slot" class:filled={!!c} style:--c={c?.color ?? 'var(--border)'}>
+            <button class="go" title={c ? t('cue-jump', { slot }) : t('cue-set', { slot })} onclick={() => (c ? jumpToCue(c) : setHotCue(slot))}>
+              <b>{slot}</b>{#if c}<span class="num">{formatTime(c.position_ms)}</span>{/if}
+            </button>
+            {#if c}<button class="del" aria-label={t('cue-delete')} onclick={() => deleteCue(c.id)}><Icon name="x" size={10} /></button>{/if}
+          </span>
+        {/each}
+        <span class="label mem">{t('cue-memory', { count: wave.cues.filter((c) => c.kind === 'memory').length })}</span>
+        {#each wave.cues.filter((c) => c.kind === 'memory') as c (c.id)}
+          <span class="slot filled" style:--c={c.color ?? 'var(--text)'}>
+            <button class="go" onclick={() => jumpToCue(c)}><span class="num">{formatTime(c.position_ms)}</span></button>
+            <button class="del" aria-label={t('cue-delete')} onclick={() => deleteCue(c.id)}><Icon name="x" size={10} /></button>
+          </span>
+        {/each}
+        <button class="add" title={t('cue-add-memory')} onclick={addMemoryCue}>+ M</button>
+      </div>
+    {/if}
   {/if}
 </section>
 
@@ -215,6 +288,70 @@
   .play:disabled {
     opacity: 0.4;
     cursor: default;
+  }
+  .cues {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .cues .label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  .cues .mem {
+    margin-left: 10px;
+  }
+  .slot {
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--c);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .slot.filled {
+    background: color-mix(in srgb, var(--c) 18%, transparent);
+  }
+  .slot button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    background: none;
+    border: 0;
+    color: var(--text);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .slot b {
+    color: var(--c);
+  }
+  .slot:not(.filled) b {
+    color: var(--text-dim);
+  }
+  .slot .del {
+    padding: 2px 4px;
+    color: var(--text-dim);
+  }
+  .slot .del:hover {
+    color: var(--danger);
+  }
+  .add {
+    padding: 2px 8px;
+    background: none;
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    color: var(--text-dim);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .add:hover {
+    color: var(--accent);
+    border-color: var(--accent);
   }
   .zoom {
     display: flex;
