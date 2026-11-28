@@ -416,3 +416,21 @@ cue-jump = Ir para o hot cue { $slot }
 cue-set = Marcar o hot cue { $slot } aqui
 cue-delete = Excluir cue
 cue-add-memory = Cue de memória no playhead (M)
+history-rekordbox-import = Importado do Rekordbox: { $fields } em { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+history-cue-import = Cues importados: { $count }
+
+int-rb-import-title = Importar do Rekordbox
+int-rb-import-explain = No Rekordbox, exporte a coleção em Arquivo › Exportar coleção em formato xml. O DJPro lê as faixas que já estão na sua biblioteca: preenche campos vazios e traz os hot cues e cues de memória.
+int-rb-import-choose = Escolher rekordbox.xml
+int-rb-import-matched = faixas encontradas na biblioteca (de { $total } no arquivo)
+int-rb-import-unmatched = faixas fora das pastas desta área de trabalho (ignoradas)
+int-rb-import-unmatched-hint = Para importar estas, adicione a pasta delas à área de trabalho. Exemplos:
+int-rb-import-fields = campos novos em { $tracks } faixas
+int-rb-import-cues = cues novos
+int-rb-import-overwrite = Sobrescrever campos já preenchidos
+int-rb-import-apply = Importar
+int-rb-import-done = Importação concluída.
+int-rb-import-undo = Ctrl+Z desfaz.

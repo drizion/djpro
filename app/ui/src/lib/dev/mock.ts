@@ -272,6 +272,18 @@ export function installMockBackend(): void {
           return mockLibrary.cueOp('update', a);
         case 'cue_delete':
           return mockLibrary.cueOp('delete', a);
+        case 'rekordbox_import_preview':
+        case 'rekordbox_import_apply':
+          return {
+            total: 540,
+            matched: 498,
+            unmatched: 42,
+            unmatched_samples: ['D:/Antigo/faixa 1.mp3', 'D:/Antigo/faixa 2.mp3'],
+            tracks_changed: 310,
+            fields_changed: 702,
+            cues_new: 1180,
+            can_undo: cmd === 'rekordbox_import_apply',
+          };
         case 'tags_pending':
           return mockLibrary.pending();
         case 'tags_write':

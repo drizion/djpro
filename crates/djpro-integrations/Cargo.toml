@@ -10,11 +10,9 @@ publish.workspace = true
 [dependencies]
 djpro-core.workspace = true
 serde.workspace = true
+quick-xml.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-
-[dev-dependencies]
-quick-xml.workspace = true
 
 [lints]
 workspace = true

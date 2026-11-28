@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use djpro_core::history::Origin;
+use djpro_core::{history::Origin, ids::TrackId};
 use djpro_db::export::{self, ExportRow};
 use djpro_export::{ExportConfig, ExportTrack, plan};
 use djpro_integrations::rekordbox::{CuePoint, Node, Track, playlists_from_paths, write_xml};
@@ -230,4 +230,184 @@ mod tests {
         assert_eq!(date(1_795_873_537).as_deref(), Some("2026-11-28"));
         assert_eq!(date(-1), None);
     }
+}
+
+// ---- Importar a coleção do Rekordbox ----
+
+use djpro_db::{
+    cues::NewCue,
+    edit::{Edit, Field},
+};
+use djpro_integrations::rekordbox_import::{Imported, parse};
+
+#[derive(Debug, Serialize)]
+pub(crate) struct ImportReport {
+    /// Faixas no XML.
+    total: usize,
+    /// Encontradas na biblioteca pelo caminho do arquivo.
+    matched: usize,
+    /// Fora das pastas da área de trabalho: nada é importado delas.
+    unmatched: usize,
+    unmatched_samples: Vec<String>,
+    tracks_changed: usize,
+    fields_changed: usize,
+    cues_new: usize,
+    /// Só na aplicação: dá para desfazer.
+    can_undo: bool,
+}
+
+struct ImportPlan {
+    report: ImportReport,
+    edits: Vec<(TrackId, Vec<Edit>)>,
+    cues: Vec<(TrackId, NewCue)>,
+}
+
+/// Caminho comparável: `/`, minúsculas (os sistemas de arquivos comuns ignoram a caixa).
+fn norm(p: &Path) -> String {
+    p.to_string_lossy().replace('\\', "/").to_lowercase()
+}
+
+/// Edições que o XML propõe para a faixa: só preenche vazios, a menos que `overwrite`.
+fn edits_for(r: &ExportRow, i: &Imported, overwrite: bool) -> Vec<Edit> {
+    let mut out = Vec::new();
+    let mut text = |field: Field, current: &Option<String>, new: &Option<String>| {
+        if let Some(v) = new
+            && (overwrite || current.as_deref().is_none_or(|c| c.trim().is_empty()))
+            && current.as_deref() != Some(v.as_str())
+        {
+            out.push(Edit {
+                field,
+                value: Some(v.clone()),
+            });
+        }
+    };
+    text(Field::Title, &r.title, &i.title);
+    text(Field::Artist, &r.artist, &i.artist);
+    text(Field::Album, &r.album, &i.album);
+    text(Field::Genre, &r.genre, &i.genre);
+    text(Field::Key, &r.key, &i.tonality);
+    text(Field::Version, &r.version, &i.mix);
+    text(Field::Comment, &r.comment, &i.comments);
+    if let Some(y) = i.year
+        && (overwrite || r.year.is_none())
+        && r.year != Some(y)
+    {
+        out.push(Edit {
+            field: Field::Year,
+            value: Some(y.to_string()),
+        });
+    }
+    if let Some(b) = i.bpm
+        && (overwrite || r.bpm.is_none())
+        && r.bpm.is_none_or(|c| (c - b).abs() > 0.005)
+    {
+        out.push(Edit {
+            field: Field::Bpm,
+            value: Some(format!("{b:.2}")),
+        });
+    }
+    if i.rating > 0 && (overwrite || r.rating == 0) && r.rating != i.rating {
+        out.push(Edit {
+            field: Field::Rating,
+            value: Some(i.rating.to_string()),
+        });
+    }
+    out
+}
+
+fn build_import(state: &AppState, file: &str, overwrite: bool) -> IpcResult<ImportPlan> {
+    let xml = std::fs::read_to_string(file).map_err(|e| IpcError {
+        code: "io",
+        detail: e.to_string(),
+    })?;
+    let imported = parse(&xml).map_err(|e| IpcError {
+        code: "invalid-file",
+        detail: e.to_string(),
+    })?;
+    let rows = state.with_db(|c| export::tracks(c, None))?;
+    let by_path: std::collections::HashMap<String, &ExportRow> =
+        rows.iter().map(|r| (norm(&r.path), r)).collect();
+
+    let mut edits = Vec::new();
+    let mut cues = Vec::new();
+    let (mut matched, mut fields) = (0, 0);
+    let mut unmatched_samples = Vec::new();
+    for i in &imported {
+        let Some(row) = by_path.get(&norm(&i.path)) else {
+            if unmatched_samples.len() < 5 {
+                unmatched_samples.push(i.path.to_string_lossy().into_owned());
+            }
+            continue;
+        };
+        matched += 1;
+        let e = edits_for(row, i, overwrite);
+        fields += e.len();
+        if !e.is_empty() {
+            edits.push((row.id, e));
+        }
+        let incoming: Vec<NewCue> = i
+            .cues
+            .iter()
+            .map(|c| NewCue {
+                slot: c.slot,
+                position_ms: c.start_ms,
+                label: c.name.clone(),
+                color: c.color.clone(),
+            })
+            .collect();
+        let fresh = state.with_db(|c| djpro_db::cues::missing(c, row.id, &incoming))?;
+        cues.extend(fresh.into_iter().map(|c| (row.id, c)));
+    }
+    Ok(ImportPlan {
+        report: ImportReport {
+            total: imported.len(),
+            matched,
+            unmatched: imported.len() - matched,
+            unmatched_samples,
+            tracks_changed: edits.len(),
+            fields_changed: fields,
+            cues_new: cues.len(),
+            can_undo: false,
+        },
+        edits,
+        cues,
+    })
+}
+
+/// Mostra o que a importação faria, sem alterar nada.
+#[tauri::command]
+pub(crate) fn rekordbox_import_preview(
+    state: State<'_, AppState>,
+    file: String,
+    overwrite: bool,
+) -> IpcResult<ImportReport> {
+    Ok(build_import(&state, &file, overwrite)?.report)
+}
+
+/// Importa metadados e cues das faixas que já estão na biblioteca. Dois itens no histórico
+/// (metadados e cues), cada um desfeito de uma vez.
+#[tauri::command]
+pub(crate) fn rekordbox_import_apply(
+    state: State<'_, AppState>,
+    file: String,
+    overwrite: bool,
+) -> IpcResult<ImportReport> {
+    let plan = build_import(&state, &file, overwrite)?;
+    let now = jiff::Timestamp::now().as_second();
+    let origin = Origin::Integration("rekordbox".into());
+    let can_undo = state.with_db(|c| {
+        djpro_db::edit::apply_each(
+            c,
+            &plan.edits,
+            "history-rekordbox-import",
+            &origin,
+            Some("integrations"),
+            now,
+        )?;
+        djpro_db::cues::add_many(c, &plan.cues, &origin, now)?;
+        Ok(djpro_db::edit::can_undo_redo(c)?.0)
+    })?;
+    let mut report = plan.report;
+    report.can_undo = can_undo;
+    Ok(report)
 }

@@ -199,6 +199,18 @@ export type Cue = {
 };
 export type CueResult = { cues: Cue[]; action: ActionSummary | null; can_undo: boolean; can_redo: boolean };
 
+/** Importação do rekordbox.xml (spec §14.2). */
+export type RekordboxImport = {
+  total: number;
+  matched: number;
+  unmatched: number;
+  unmatched_samples: string[];
+  tracks_changed: number;
+  fields_changed: number;
+  cues_new: number;
+  can_undo: boolean;
+};
+
 /** Exportação (spec §9). Os nomes espelham `djpro-export`. */
 export type KeyNotation = 'camelot' | 'musical';
 export type FolderBlock =
@@ -386,6 +398,10 @@ export const ipc = {
   cueUpdate: (track: number, cue: number, patch: { position_ms?: number; label?: string | null; color?: string }) =>
     invoke<CueResult>('cue_update', { track, cue, patch }),
   cueDelete: (track: number, cue: number) => invoke<CueResult>('cue_delete', { track, cue }),
+  rekordboxImportPreview: (file: string, overwrite: boolean) =>
+    invoke<RekordboxImport>('rekordbox_import_preview', { file, overwrite }),
+  rekordboxImportApply: (file: string, overwrite: boolean) =>
+    invoke<RekordboxImport>('rekordbox_import_apply', { file, overwrite }),
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),

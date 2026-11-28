@@ -4,6 +4,7 @@
 //! disponível; os demais aparecem na UI como "Em breve".
 
 pub mod rekordbox;
+pub mod rekordbox_import;
 
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +36,8 @@ pub struct Info {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("arquivo inválido: {0}")]
+    Parse(String),
     #[error("integração ainda não disponível: {0}")]
     NotAvailable(&'static str),
 }

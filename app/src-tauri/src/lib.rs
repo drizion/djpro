@@ -83,6 +83,8 @@ pub fn run() {
             export::export_start,
             export::export_cancel,
             rekordbox::rekordbox_export,
+            rekordbox::rekordbox_import_preview,
+            rekordbox::rekordbox_import_apply,
             cues::cue_list,
             cues::cue_set_hot,
             cues::cue_add_memory,

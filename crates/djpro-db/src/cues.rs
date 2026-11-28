@@ -432,6 +432,122 @@ pub fn delete(conn: &mut Connection, cue: i64, origin: &Origin, now: i64) -> Res
     Ok(summary)
 }
 
+/// Cue a importar de outro programa. Posição **no arquivo**, em ms.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewCue {
+    /// Slot 0 (A) a 7 (H); `None` = memória.
+    pub slot: Option<u8>,
+    pub position_ms: i64,
+    pub label: Option<String>,
+    pub color: Option<String>,
+}
+
+/// Perto o bastante para valer como o mesmo cue de memória (o Rekordbox arredonda posições).
+const SAME_CUE_MS: i64 = 50;
+
+/// Dos cues vindos de fora, os que ainda não existem na faixa: hot cue de slot livre e memória
+/// sem outra a menos de 50 ms. Nunca sobrescreve um cue que o usuário já marcou.
+pub fn missing(conn: &Connection, track: TrackId, incoming: &[NewCue]) -> Result<Vec<NewCue>> {
+    let have = list(conn, track)?;
+    let mut out: Vec<NewCue> = Vec::new();
+    for c in incoming {
+        let dup = match c.slot {
+            Some(n) => {
+                let letter = char::from(b'A' + n.min(7)).to_string();
+                have.iter()
+                    .chain(std::iter::empty())
+                    .any(|h| h.kind == "hot" && h.slot.as_deref() == Some(letter.as_str()))
+                    || out.iter().any(|o| o.slot == Some(n))
+            }
+            None => {
+                have.iter().any(|h| {
+                    h.kind == "memory" && (h.position_ms - c.position_ms).abs() <= SAME_CUE_MS
+                }) || out.iter().any(|o| {
+                    o.slot.is_none() && (o.position_ms - c.position_ms).abs() <= SAME_CUE_MS
+                })
+            }
+        };
+        if !dup && c.position_ms >= 0 {
+            out.push(c.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// Cria vários cues de uma vez (importação), como **uma** ação. Use [`missing`] antes para
+/// não duplicar. `None` se não há nada a criar.
+pub fn add_many(
+    conn: &mut Connection,
+    items: &[(TrackId, NewCue)],
+    origin: &Origin,
+    now: i64,
+) -> Result<Option<ActionSummary>> {
+    if items.is_empty() {
+        return Ok(None);
+    }
+    let mut prepared = Vec::with_capacity(items.len());
+    for (track, c) in items {
+        let (rec, offset) = ensure_recording(conn, *track, now)?;
+        prepared.push((rec, canonical(c.position_ms, offset)?, c));
+    }
+    let tx = conn.transaction()?;
+    let mut changes = Vec::with_capacity(prepared.len());
+    let mut recordings: Vec<i64> = Vec::new();
+    for (rec, pos, c) in prepared {
+        let snap = insert_or_update(
+            &tx,
+            Snapshot {
+                id: 0,
+                recording_id: rec,
+                kind: if c.slot.is_some() { "hot" } else { "memory" }.into(),
+                slot: c.slot.map(|n| char::from(b'A' + n.min(7)).to_string()),
+                position_ms: pos,
+                length_ms: None,
+                label: c.label.clone(),
+                color: c.color.clone().or_else(|| {
+                    Some(
+                        c.slot
+                            .map_or(MEMORY_COLOR, |n| SLOT_COLORS[usize::from(n.min(7))])
+                            .into(),
+                    )
+                }),
+                origin: origin.to_db(),
+                state: "active".into(),
+            },
+        )?;
+        changes.push(change(snap.id, None, Some(&snap)));
+        if !recordings.contains(&rec) {
+            recordings.push(rec);
+        }
+    }
+    let args = serde_json::json!({ "count": changes.len() }).to_string();
+    let id = record_in(
+        &tx,
+        &NewAction {
+            kind: ActionKind::Cue,
+            origin,
+            description_key: "history-cue-import",
+            description_args_json: Some(&args),
+            screen: Some("integrations"),
+            at_unix: now,
+        },
+        &changes,
+    )?;
+    let mut tracks = Vec::new();
+    for r in recordings {
+        tracks.extend(tracks_of(&tx, r)?);
+    }
+    tracks.sort_unstable();
+    tracks.dedup();
+    tx.commit()?;
+    Ok(Some(ActionSummary {
+        id,
+        description_key: "history-cue-import".into(),
+        args_json: Some(args),
+        tracks,
+    }))
+}
+
 /// Reaplica uma alteração de cue ao desfazer (`back`) ou refazer. Devolve as faixas afetadas.
 pub(crate) fn replay_change(
     tx: &Transaction<'_>,
@@ -570,6 +686,61 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(a.tracks, vec![TrackId(1), TrackId(2)]);
+    }
+
+    #[test]
+    fn import_skips_existing_slots_and_near_duplicates_and_is_one_undoable_action() {
+        let mut conn = seed();
+        let t = TrackId(1);
+        set_hot(&mut conn, t, 'A', 1_000, &Origin::User, 1).unwrap();
+        add_memory(&mut conn, t, 30_000, &Origin::User, 2).unwrap();
+
+        let cue = |slot, ms, label: Option<&str>, color: Option<&str>| NewCue {
+            slot,
+            position_ms: ms,
+            label: label.map(Into::into),
+            color: color.map(Into::into),
+        };
+        let incoming = vec![
+            cue(Some(0), 5_000, None, None),
+            cue(Some(1), 6_000, Some("Drop"), Some("#00FF00")),
+            cue(None, 30_020, None, None),
+            cue(None, 45_000, None, None),
+            cue(Some(1), 7_000, None, None),
+        ];
+        let fresh = missing(&conn, t, &incoming).unwrap();
+        assert_eq!(
+            fresh.iter().map(|c| c.position_ms).collect::<Vec<_>>(),
+            [6_000, 45_000],
+            "slot A ocupado, memória a 20 ms da existente e slot B repetido ficam de fora"
+        );
+
+        let items: Vec<_> = fresh.into_iter().map(|c| (t, c)).collect();
+        let origin = Origin::Integration("rekordbox".into());
+        let a = add_many(&mut conn, &items, &origin, 3).unwrap().unwrap();
+        assert_eq!(
+            (a.description_key.as_str(), a.tracks.len()),
+            ("history-cue-import", 1)
+        );
+        let cues = list(&conn, t).unwrap();
+        assert_eq!(cues.len(), 4);
+        let b = cues
+            .iter()
+            .find(|c| c.slot.as_deref() == Some("B"))
+            .unwrap();
+        assert_eq!(b.color.as_deref(), Some("#00FF00"));
+        assert!(
+            add_many(&mut conn, &[], &Origin::User, 4)
+                .unwrap()
+                .is_none()
+        );
+
+        undo(&mut conn, 5).unwrap().unwrap();
+        assert_eq!(
+            list(&conn, t).unwrap().len(),
+            2,
+            "um único desfazer tira todos os importados"
+        );
     }
 
     #[test]

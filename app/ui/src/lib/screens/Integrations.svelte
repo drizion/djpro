@@ -2,12 +2,12 @@
      "Em breve". O assistente mostra onde clicar no Rekordbox para importar o XML. -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { save } from '@tauri-apps/plugin-dialog';
+  import { open, save } from '@tauri-apps/plugin-dialog';
   import AppShell from '../components/AppShell.svelte';
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import { t, tError } from '../i18n';
-  import { ipc, isIpcError, type IntegrationDto, type RekordboxReport } from '../ipc';
+  import { ipc, isIpcError, type IntegrationDto, type RekordboxImport, type RekordboxReport } from '../ipc';
   import { exp } from '../stores/export.svelte';
   import { toast } from '../stores/toast.svelte';
 
@@ -19,6 +19,42 @@
   onMount(() => {
     void ipc.integrationsList().then((l) => (list = l)).catch(() => {});
   });
+
+  let importFile = $state<string | null>(null);
+  let overwrite = $state(false);
+  let imp = $state<RekordboxImport | null>(null);
+  let applied = $state(false);
+
+  async function chooseImport(): Promise<void> {
+    const file = await open({ multiple: false, filters: [{ name: 'Rekordbox XML', extensions: ['xml'] }] });
+    if (typeof file !== 'string') return;
+    importFile = file;
+    applied = false;
+    await previewImport();
+  }
+
+  async function previewImport(): Promise<void> {
+    if (!importFile) return;
+    try {
+      imp = await ipc.rekordboxImportPreview(importFile, overwrite);
+    } catch (e) {
+      imp = null;
+      toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
+    }
+  }
+
+  async function applyImport(): Promise<void> {
+    if (!importFile) return;
+    busy = true;
+    try {
+      imp = await ipc.rekordboxImportApply(importFile, overwrite);
+      applied = true;
+    } catch (e) {
+      toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
+    } finally {
+      busy = false;
+    }
+  }
 
   const hasDestination = $derived(exp.destination.trim() !== '');
 
@@ -91,6 +127,41 @@
           </ol>
         </div>
       </div>
+    </section>
+
+    <section class="card main import">
+      <header>
+        <Icon name="plug" size={20} />
+        <h2>{t('int-rb-import-title')}</h2>
+      </header>
+      <p class="muted">{t('int-rb-import-explain')}</p>
+      <div class="row">
+        <Button kind="outline" icon="folder" onclick={chooseImport}>{t('int-rb-import-choose')}</Button>
+        {#if importFile}<code class="path">{importFile}</code>{/if}
+      </div>
+      {#if imp}
+        <ul class="facts">
+          <li><b class="num">{imp.matched}</b> {t('int-rb-import-matched', { total: imp.total })}</li>
+          {#if imp.unmatched}<li class="warn"><b class="num">{imp.unmatched}</b> {t('int-rb-import-unmatched')}</li>{/if}
+          <li><b class="num">{imp.fields_changed}</b> {t('int-rb-import-fields', { tracks: imp.tracks_changed })}</li>
+          <li><b class="num">{imp.cues_new}</b> {t('int-rb-import-cues')}</li>
+        </ul>
+        {#if imp.unmatched_samples.length}
+          <p class="muted small">{t('int-rb-import-unmatched-hint')}</p>
+          {#each imp.unmatched_samples as s (s)}<code class="path">{s}</code>{/each}
+        {/if}
+        <label class="over">
+          <input type="checkbox" bind:checked={overwrite} onchange={previewImport} />
+          {t('int-rb-import-overwrite')}
+        </label>
+        {#if applied}
+          <p class="done"><Icon name="check" /> {t('int-rb-import-done')} {t('int-rb-import-undo')}</p>
+        {:else}
+          <Button kind="primary" disabled={busy || (!imp.fields_changed && !imp.cues_new)} onclick={applyImport}>
+            {t('int-rb-import-apply')}
+          </Button>
+        {/if}
+      {/if}
     </section>
 
     <div class="soon">
@@ -217,6 +288,39 @@
     text-overflow: ellipsis;
     font: 11.5px var(--font-mono);
     color: var(--text-muted);
+  }
+  .import {
+    margin-top: 16px;
+  }
+  .facts {
+    margin: 14px 0 8px;
+    padding: 0;
+    list-style: none;
+    font-size: 12.5px;
+    line-height: 1.8;
+  }
+  .facts .warn {
+    color: var(--warning);
+  }
+  .facts b {
+    margin-right: 4px;
+  }
+  .over {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0 12px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .over input {
+    accent-color: var(--accent);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
   }
   .soon {
     display: grid;
