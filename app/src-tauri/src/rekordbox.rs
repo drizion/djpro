@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use djpro_core::history::Origin;
 use djpro_db::export::{self, ExportRow};
 use djpro_export::{ExportConfig, ExportTrack, plan};
-use djpro_integrations::rekordbox::{Node, Track, playlists_from_paths, write_xml};
+use djpro_integrations::rekordbox::{CuePoint, Node, Track, playlists_from_paths, write_xml};
 use serde::Serialize;
 use tauri::State;
 
@@ -47,7 +47,23 @@ fn date(secs: i64) -> Option<String> {
     Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
-fn to_track(r: &ExportRow, path: PathBuf) -> Track {
+fn to_cues(cues: Vec<djpro_db::cues::Cue>) -> Vec<CuePoint> {
+    cues.into_iter()
+        .filter(|c| c.state == "active" && c.kind != "loop")
+        .map(|c| CuePoint {
+            slot: c
+                .slot
+                .as_deref()
+                .and_then(|s| s.bytes().next())
+                .map(|b| b.saturating_sub(b'A').min(7)),
+            start_ms: c.position_ms,
+            name: c.label,
+            color: c.color,
+        })
+        .collect()
+}
+
+fn to_track(r: &ExportRow, path: PathBuf, cues: Vec<CuePoint>) -> Track {
     Track {
         id: r.id.0,
         title: r.title.clone(),
@@ -68,6 +84,7 @@ fn to_track(r: &ExportRow, path: PathBuf) -> Track {
         date_added: date(r.created_at),
         first_beat_ms: r.first_beat_ms,
         path,
+        cues,
     }
 }
 
@@ -86,6 +103,7 @@ fn count_playlists(nodes: &[Node]) -> usize {
 /// arquivo na biblioteca. Um arquivo que já existia vai para a lixeira antes (recuperável) e a
 /// criação entra no histórico.
 #[tauri::command]
+#[allow(clippy::too_many_lines)]
 pub(crate) fn rekordbox_export(
     state: State<'_, AppState>,
     config: ExportConfig,
@@ -150,7 +168,12 @@ pub(crate) fn rekordbox_export(
                     .fold(PathBuf::from(root), |a, c| a.join(c)),
                 None => r.path.clone(),
             };
-            to_track(r, path)
+            // Os cues são da gravação e já vêm na posição deste arquivo.
+            let cues = state
+                .with_db(|c| djpro_db::cues::list(c, r.id))
+                .map(to_cues)
+                .unwrap_or_default();
+            to_track(r, path, cues)
         })
         .collect();
     let xml = write_xml(&xml_tracks, &playlists, ROOT_FOLDER);

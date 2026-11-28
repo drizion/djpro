@@ -6,6 +6,17 @@
 
 use std::{collections::BTreeMap, fmt::Write as _, path::Path};
 
+/// Hot cue ou cue de memória (`POSITION_MARK`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CuePoint {
+    /// Slot do hot cue, 0 (A) a 7 (H); `None` = cue de memória.
+    pub slot: Option<u8>,
+    pub start_ms: i64,
+    pub name: Option<String>,
+    /// Cor `#RRGGBB`, usada só nos hot cues.
+    pub color: Option<String>,
+}
+
 /// Uma faixa da coleção.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Track {
@@ -34,6 +45,8 @@ pub struct Track {
     pub first_beat_ms: Option<f64>,
     /// Arquivo para onde o Rekordbox vai apontar.
     pub path: std::path::PathBuf,
+    /// Hot cues e cues de memória, com a posição no arquivo.
+    pub cues: Vec<CuePoint>,
 }
 
 /// Árvore de playlists.
@@ -100,6 +113,16 @@ fn opt(out: &mut String, name: &str, value: Option<&str>) {
     }
 }
 
+fn parse_rgb(hex: &str) -> Option<(u8, u8, u8)> {
+    let h = hex.strip_prefix('#')?;
+    if h.len() != 6 {
+        return None;
+    }
+    let v = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    Some((v(0)?, v(2)?, v(4)?))
+}
+
+#[allow(clippy::cast_precision_loss)]
 fn write_track(out: &mut String, t: &Track) {
     out.push_str("    <TRACK");
     attr(out, "TrackID", &t.id.to_string());
@@ -135,17 +158,44 @@ fn write_track(out: &mut String, t: &Track) {
     attr(out, "Location", &location_url(&t.path));
     opt(out, "Tonality", t.tonality.as_deref());
     opt(out, "Mix", t.mix.as_deref());
-    match (t.first_beat_ms, t.bpm) {
-        (Some(first), Some(bpm)) => {
-            out.push_str(">\n      <TEMPO");
-            attr(out, "Inizio", &format!("{:.3}", (first / 1000.0).max(0.0)));
-            attr(out, "Bpm", &format!("{bpm:.2}"));
-            attr(out, "Metro", "4/4");
-            attr(out, "Battito", "1");
-            out.push_str("/>\n    </TRACK>\n");
-        }
-        _ => out.push_str("/>\n"),
+    let tempo = match (t.first_beat_ms, t.bpm) {
+        (Some(first), Some(bpm)) => Some((first, bpm)),
+        _ => None,
+    };
+    if tempo.is_none() && t.cues.is_empty() {
+        out.push_str("/>\n");
+        return;
     }
+    out.push_str(">\n");
+    if let Some((first, bpm)) = tempo {
+        out.push_str("      <TEMPO");
+        attr(out, "Inizio", &format!("{:.3}", (first / 1000.0).max(0.0)));
+        attr(out, "Bpm", &format!("{bpm:.2}"));
+        attr(out, "Metro", "4/4");
+        attr(out, "Battito", "1");
+        out.push_str("/>\n");
+    }
+    for c in &t.cues {
+        out.push_str("      <POSITION_MARK");
+        attr(out, "Name", c.name.as_deref().unwrap_or_default());
+        attr(out, "Type", "0");
+        attr(
+            out,
+            "Start",
+            &format!("{:.3}", (c.start_ms as f64 / 1000.0).max(0.0)),
+        );
+        // Hot cues levam o número do slot (0–7) e a cor; memória usa -1.
+        attr(out, "Num", &c.slot.map_or(-1, i32::from).to_string());
+        if c.slot.is_some()
+            && let Some((r, g, b)) = c.color.as_deref().and_then(parse_rgb)
+        {
+            attr(out, "Red", &r.to_string());
+            attr(out, "Green", &g.to_string());
+            attr(out, "Blue", &b.to_string());
+        }
+        out.push_str("/>\n");
+    }
+    out.push_str("    </TRACK>\n");
 }
 
 fn write_node(out: &mut String, n: &Node, depth: usize) {
@@ -343,6 +393,39 @@ mod tests {
         );
         let (_, coll) = els.iter().find(|(n, _)| n == "COLLECTION").unwrap();
         assert_eq!(get(coll, "Entries"), Some("1"));
+    }
+
+    #[test]
+    fn cues_become_position_marks_with_slot_and_color() {
+        let mut t = track(1);
+        t.cues = vec![
+            CuePoint {
+                slot: Some(0),
+                start_ms: 12_345,
+                name: Some("Intro".into()),
+                color: Some("#FF4D5E".into()),
+            },
+            CuePoint {
+                slot: None,
+                start_ms: 60_000,
+                name: None,
+                color: None,
+            },
+        ];
+        let xml = write_xml(&[t], &[], "DJPro");
+        let els = well_formed(&xml);
+        let marks: Vec<_> = els.iter().filter(|(n, _)| n == "POSITION_MARK").collect();
+        assert_eq!(marks.len(), 2);
+        assert_eq!(get(&marks[0].1, "Start"), Some("12.345"));
+        assert_eq!(get(&marks[0].1, "Num"), Some("0"));
+        assert_eq!(get(&marks[0].1, "Name"), Some("Intro"));
+        assert_eq!(
+            (get(&marks[0].1, "Red"), get(&marks[0].1, "Blue")),
+            (Some("255"), Some("94"))
+        );
+        assert_eq!(get(&marks[1].1, "Num"), Some("-1"));
+        assert_eq!(get(&marks[1].1, "Red"), None);
+        assert!(!xml.contains("<TEMPO"), "sem beatgrid, só os cues");
     }
 
     #[test]
