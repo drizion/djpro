@@ -226,7 +226,7 @@ fn discover(
             format,
         });
         report.found += 1;
-        if report.found % 250 == 0 {
+        if report.found.is_multiple_of(250) {
             if cancel.is_canceled() {
                 report.canceled = true;
                 break;

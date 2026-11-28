@@ -23,7 +23,9 @@ let unlisten: (() => void) | null = null;
 async function ensureListening(): Promise<void> {
   if (unlisten) return;
   unlisten = await onScanEvents({
-    progress: (p) => (scan.progress = p),
+    progress: (p) => {
+      scan.progress = p;
+    },
     done: ({ report, stats }) => {
       scan.report = report;
       scan.stats = stats;

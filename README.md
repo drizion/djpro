@@ -6,7 +6,7 @@ Gerenciador de biblioteca de músicas para DJs: escaneia pastas, organiza metada
 
 ## Requisitos
 
-- Rust estável (1.85+)
+- Rust estável (1.90+)
 - Node 24+ e pnpm
 - Dependências do Tauri 2 para o seu sistema: <https://v2.tauri.app/start/prerequisites/>
 
