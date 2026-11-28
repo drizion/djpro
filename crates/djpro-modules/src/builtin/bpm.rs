@@ -1,0 +1,99 @@
+//! Módulo de BPM (spec §13.3): sugere o andamento a partir do áudio.
+//!
+//! A faixa de BPM aceita (padrão 75–165) é o que decide entre meio e dobro; gêneros rápidos,
+//! como drum & bass, pedem uma faixa própria (160–180).
+
+use djpro_analysis::bpm::{BPM_VERSION, BpmConfig, analyze};
+
+use crate::{Cost, Error, Field, Input, Manifest, Module, Suggestion, TrackView, Trigger, Value};
+
+/// Identificador estável: vai para o banco e para o histórico (`module:bpm`).
+pub const ID: &str = "bpm";
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BpmModule {
+    pub config: BpmConfig,
+}
+
+const MANIFEST: Manifest = Manifest {
+    id: ID,
+    version: BPM_VERSION,
+    produces: &[Field::Bpm],
+    requires: &[Input::PcmMono22k],
+    cost: Cost::Medium,
+    triggers: &[Trigger::OnDemand, Trigger::OnGarimpoOpen],
+    online: false,
+};
+
+impl Module for BpmModule {
+    fn manifest(&self) -> &Manifest {
+        &MANIFEST
+    }
+
+    fn analyze(&self, track: &TrackView<'_>) -> Result<Vec<Suggestion>, Error> {
+        let pcm = track.pcm_mono.ok_or(Error::MissingInput {
+            module: ID,
+            input: Input::PcmMono22k,
+        })?;
+        let r = analyze(pcm, track.sample_rate, &self.config)
+            .map_err(|e| Error::Other(e.to_string()))?;
+        Ok(vec![Suggestion {
+            field: Field::Bpm,
+            value: Value::Number(r.bpm),
+            confidence: r.confidence,
+            // Meio e dobro ficam como alternativas, para o DJ corrigir a oitava com um clique.
+            alternatives: [r.bpm / 2.0, r.bpm * 2.0]
+                .into_iter()
+                .filter(|b| (40.0..=300.0).contains(b))
+                .map(|b| {
+                    (
+                        Value::Number((b * 100.0).round() / 100.0),
+                        r.confidence * 0.5,
+                    )
+                })
+                .collect(),
+            details: Some(format!("{{\"first_beat_ms\":{:.1}}}", r.first_beat_ms)),
+        }])
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::cast_precision_loss)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requires_pcm() {
+        let r = BpmModule::default().analyze(&TrackView::default());
+        assert!(matches!(r, Err(Error::MissingInput { .. })));
+    }
+
+    #[test]
+    fn suggests_bpm_with_octave_alternatives() {
+        // Pulso de 120 BPM em 22,05 kHz.
+        let rate = 22_050u32;
+        let period = rate as usize / 2;
+        let pcm: Vec<f32> = (0..rate as usize * 20)
+            .map(|i| {
+                let p = i % period;
+                if p < 1500 {
+                    (p as f32 * 0.05).sin() * (-(p as f32) / 400.0).exp()
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let view = TrackView {
+            pcm_mono: Some(&pcm),
+            sample_rate: rate,
+            ..Default::default()
+        };
+        let s = BpmModule::default().analyze(&view).unwrap();
+        assert_eq!(s.len(), 1);
+        let Value::Number(bpm) = s[0].value else {
+            panic!("esperava número")
+        };
+        assert!((bpm - 120.0).abs() < 1.0, "{bpm}");
+        assert_eq!(s[0].alternatives.len(), 2);
+    }
+}

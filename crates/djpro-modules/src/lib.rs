@@ -85,6 +85,9 @@ pub struct Suggestion {
     /// 0.0 ..= 1.0
     pub confidence: f32,
     pub alternatives: Vec<(Value, f32)>,
+    /// Dados extras do módulo em JSON (ex.: o primeiro tempo do beatgrid), guardados como
+    /// artefato da análise.
+    pub details: Option<String>,
 }
 
 /// O que o módulo recebe sobre a faixa. Cresce conforme os módulos precisarem.
@@ -130,6 +133,7 @@ impl Registry {
     pub fn with_builtins() -> Self {
         let mut r = Self::default();
         r.register(Box::new(builtin::filename::FilenameParser));
+        r.register(Box::new(builtin::bpm::BpmModule::default()));
         r
     }
 

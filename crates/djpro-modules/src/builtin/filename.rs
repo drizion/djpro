@@ -59,6 +59,7 @@ impl Module for FilenameParser {
                     value,
                     confidence,
                     alternatives: Vec::new(),
+                    details: None,
                 })
             })
             .collect())

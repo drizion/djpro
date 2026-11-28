@@ -30,7 +30,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 | `djpro-scan` | Varredura de pastas, hash rápido e completo (`full_hash`), leitura de tags em paralelo, rescan incremental, ausentes | Pronto (§7.1–7.3) |
 | `djpro-audio` | Decodificar (symphonia), waveform em 3 bandas, assinatura de arquivo, conversão para MP3 320 (LAME); reprodução nativa virá depois | Decodificação, waveform (§10.7), MP3 (§8) |
 | `djpro-tags` | Ler/gravar tags (ID3v2 em WAV/AIFF), instantâneo das originais | Leitura e escrita (§10.6) |
-| `djpro-analysis` | DSP puro sobre PCM: assinatura (hash do áudio BLAKE3 + fingerprint Chromaprint) e comparação; BPM, tom e energia virão | Assinatura (§7.4) |
+| `djpro-analysis` | DSP puro sobre PCM: assinatura (hash do áudio BLAKE3 + fingerprint Chromaprint) e comparação; BPM (fluxo espectral + pente de batidas); tom e energia virão | Assinatura (§7.4), BPM (§13.3) |
 | `djpro-cli` | Binário `djpro`, acesso headless a tudo | `init`, `info`, `modules`, `scan` |
 | `djpro-app` | Tauri: comandos IPC, estado, eventos | Área de trabalho, fontes, escaneamento em segundo plano |
 
@@ -64,7 +64,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 - Operações longas recebem um `CancelToken` e um `&dyn ProgressSink`. Verificar cancelamento entre itens.
 
 ### Módulos de automação
-- Implementam `djpro_modules::Module`, produzem `Suggestion` com confiança. Nunca escrevem direto na faixa: quem decide aplicar é a política configurada + o usuário.
+- Implementam `djpro_modules::Module`, produzem `Suggestion` com confiança (e `details` em JSON, guardado como artefato). O BPM roda em segundo plano (`bpm_start`, eventos `bpm://*`), grava em `suggestion` (`djpro_db::suggestions`) e aceitar passa por `edit::apply_each` com origem `module:bpm`. Nunca escrevem direto na faixa: quem decide aplicar é a política configurada + o usuário.
 
 ### i18n
 - Nenhum texto visível fora de `locales/<idioma>/*.ftl`. Chaves em kebab-case `<tela>-<elemento>`.

@@ -11,6 +11,7 @@ import type {
   DupMember,
   Duplicates,
   GenreResult,
+  PendingSuggestion,
   ResolveReport,
   HistoryEntry,
   PreviewRow,
@@ -28,6 +29,8 @@ const GENRES: [string, string][] = [
   ['Funk', '#3DDC84'],
 ];
 const dupGone = new Set<string>();
+const bpmSuggestions: PendingSuggestion[] = [];
+let nextSuggestion = 1;
 const favorites = new Set([1, 2, 3, 4, 5]);
 const removedGenres = new Set<number>();
 const aliases = new Map<number, string[]>();
@@ -362,6 +365,44 @@ export const mockLibrary = {
     dupGone.add(key);
     const st = state(null, []);
     return { trashed: key.split(':')[1]?.split(',').length ? (key.split(':')[1] as string).split(',').length - 1 : 0, failed: [], can_undo: st.can_undo, can_redo: st.can_redo };
+  },
+
+  /** Sugestões de BPM simuladas para as faixas sem BPM (confiança variada). */
+  runBpm(): void {
+    const missing = tracks.filter((t) => t.bpm == null && t.status !== 'missing').slice(0, 120);
+    for (const t of missing) {
+      if (!bpmSuggestions.some((s) => s.track_id === t.id)) {
+        const conf = 0.5 + (t.id % 5) * 0.12;
+        bpmSuggestions.push({
+          id: nextSuggestion++,
+          track_id: t.id,
+          module: 'bpm',
+          field: 'bpm',
+          value_json: String(118 + (t.id % 20)),
+          confidence: Math.min(0.99, conf),
+          alternatives_json: JSON.stringify([[59 + (t.id % 10), 0.4], [236 + (t.id % 20), 0.4]]),
+        });
+      }
+    }
+  },
+  suggestions(): PendingSuggestion[] {
+    return bpmSuggestions.map((s) => ({ ...s }));
+  },
+  acceptSuggestions(ids: number[], value: string | null): ChangeResult {
+    const picked = bpmSuggestions.filter((s) => ids.includes(s.id));
+    const res = mockLibrary.applyEach(
+      picked.map((s): [number, Edit[]] => [s.track_id, [{ field: 'bpm', value: value ?? s.value_json }]]),
+      'history-suggestion',
+    );
+    for (const s of picked) bpmSuggestions.splice(bpmSuggestions.indexOf(s), 1);
+    return res;
+  },
+  rejectSuggestions(ids: number[]): null {
+    for (const id of ids) {
+      const i = bpmSuggestions.findIndex((s) => s.id === id);
+      if (i >= 0) bpmSuggestions.splice(i, 1);
+    }
+    return null;
   },
 
   pending(): number {

@@ -8,6 +8,7 @@ import {
   type ActionSummary,
   type ChangeResult,
   type GenreResult,
+  type PendingSuggestion,
   type Edit,
   type GenreCount,
   type LibraryStats,
@@ -41,6 +42,10 @@ export const lib = $state<{
   autoWrite: boolean;
   writing: boolean;
   loading: boolean;
+  /** Sugestões de BPM pendentes (qualquer confiança). */
+  suggestions: PendingSuggestion[];
+  /** Análise de BPM em andamento. */
+  bpmJob: { done: number; total: number } | null;
 }>({
   query: { view: 'all', genre: null, search: '', sort: 'artist', descending: false, offset: 0, limit: PAGE },
   total: 0,
@@ -55,6 +60,8 @@ export const lib = $state<{
   autoWrite: localStorage.getItem('djpro.autoWrite') === '1',
   writing: false,
   loading: false,
+  suggestions: [],
+  bpmJob: null,
 });
 
 /** Geração da consulta: respostas de consultas antigas são descartadas. */
@@ -103,17 +110,19 @@ export async function reload(): Promise<void> {
 
 export async function refreshSidebar(): Promise<void> {
   try {
-    const [genres, stats, hist, pending] = await Promise.all([
+    const [genres, stats, hist, pending, suggestions] = await Promise.all([
       ipc.genresList(),
       ipc.libraryStats(),
       ipc.historyState(),
       ipc.tagsPending(),
+      ipc.suggestionsList('bpm', 0),
     ]);
     lib.genres = genres;
     lib.stats = stats;
     lib.canUndo = hist.can_undo;
     lib.canRedo = hist.can_redo;
     lib.pending = pending;
+    lib.suggestions = suggestions;
   } catch (e) {
     fail(e);
   }
@@ -331,5 +340,69 @@ export async function genreOp(run: () => Promise<GenreResult>): Promise<boolean>
   } catch (e) {
     fail(e);
     return false;
+  }
+}
+
+// ---- Módulo de BPM: sugestões (spec §13) ----
+
+/** Confiança a partir da qual "aceitar sugestões" age em lote (spec §13.3). */
+export const BPM_BATCH_CONFIDENCE = 0.9;
+
+export const bpmRanges = {
+  default: { min_bpm: 75, max_bpm: 165 },
+  fast: { min_bpm: 160, max_bpm: 180 },
+  slow: { min_bpm: 60, max_bpm: 110 },
+} as const;
+export type BpmRange = keyof typeof bpmRanges;
+
+export const highConfidence = (): PendingSuggestion[] =>
+  lib.suggestions.filter((s) => s.confidence >= BPM_BATCH_CONFIDENCE);
+
+export const suggestionFor = (trackId: number): PendingSuggestion | undefined =>
+  lib.suggestions.find((s) => s.track_id === trackId);
+
+/** Analisa o BPM das faixas sem BPM (ou das selecionadas, reanalisando). */
+export async function analyzeBpm(range: BpmRange, ids?: number[]): Promise<void> {
+  try {
+    lib.bpmJob = { done: 0, total: 0 };
+    await ipc.bpmStart({ only_missing: !ids, ...bpmRanges[range], ids: ids ?? null });
+  } catch (e) {
+    lib.bpmJob = null;
+    fail(e);
+  }
+}
+
+export function onBpmProgress(done: number, total: number): void {
+  lib.bpmJob = { done, total };
+}
+
+export async function onBpmDone(analyzed: number, failed: number): Promise<void> {
+  lib.bpmJob = null;
+  await refreshSidebar();
+  toast(failed ? t('bpm-done-failed', { analyzed, failed }) : t('bpm-done', { analyzed }));
+}
+
+/** Aceita sugestões (aplica o valor) numa ação desfazível. `value` troca o valor sugerido. */
+export async function acceptSuggestions(ids: number[], value?: string): Promise<void> {
+  if (!ids.length) return;
+  try {
+    const res = await ipc.suggestionsAccept(ids, value);
+    if (res.action) {
+      afterChange(res);
+      toast(describe(res), 'info', { label: t('action-undo'), run: undo });
+    } else {
+      await refreshSidebar();
+    }
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export async function rejectSuggestions(ids: number[]): Promise<void> {
+  try {
+    await ipc.suggestionsReject(ids);
+    await refreshSidebar();
+  } catch (e) {
+    fail(e);
   }
 }

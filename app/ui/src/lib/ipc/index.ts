@@ -167,6 +167,19 @@ export type PreviewRow = {
   fields: { field: string; value: string }[];
 };
 
+/** Sugestões dos módulos de automação (spec §13). */
+export type PendingSuggestion = {
+  id: number;
+  track_id: number;
+  module: string;
+  field: string;
+  value_json: string;
+  confidence: number;
+  alternatives_json: string | null;
+};
+export type BpmOptions = { only_missing: boolean; min_bpm: number; max_bpm: number; ids: number[] | null };
+export type BpmDone = { analyzed: number; failed: number; canceled: boolean };
+
 /** Conversão para MP3 320 (spec §8). */
 export type ConvertOptions = { formats: string[]; ids: number[] | null };
 export type ConvertPreview = { tracks: number; bytes: number; estimated_bytes: number; already: number };
@@ -284,6 +297,13 @@ export const ipc = {
   convertPreview: (options: ConvertOptions) => invoke<ConvertPreview>('convert_preview', { options }),
   convertStart: (options: ConvertOptions) => invoke<void>('convert_start', { options }),
   convertCancel: () => invoke<void>('convert_cancel'),
+  bpmStart: (options: BpmOptions) => invoke<void>('bpm_start', { options }),
+  bpmCancel: () => invoke<void>('bpm_cancel'),
+  suggestionsList: (field: Field, minConfidence: number, ids?: number[]) =>
+    invoke<PendingSuggestion[]>('suggestions_list', { field, minConfidence, ids: ids ?? null }),
+  suggestionsAccept: (ids: number[], value?: string) =>
+    invoke<ChangeResult>('suggestions_accept', { ids, value: value ?? null }),
+  suggestionsReject: (ids: number[]) => invoke<void>('suggestions_reject', { ids }),
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),
@@ -315,6 +335,19 @@ export async function onConvertEvents(handlers: {
     listen<JobProgress>('convert://progress', (e) => handlers.progress(e.payload)),
     listen<ConvertDone>('convert://done', (e) => handlers.done(e.payload)),
     listen<IpcError>('convert://failed', (e) => handlers.failed(e.payload)),
+  ]);
+  return () => offs.forEach((off) => off());
+}
+
+export async function onBpmEvents(handlers: {
+  progress: (p: JobProgress) => void;
+  done: (d: BpmDone) => void;
+  failed: (e: IpcError) => void;
+}): Promise<UnlistenFn> {
+  const offs = await Promise.all([
+    listen<JobProgress>('bpm://progress', (e) => handlers.progress(e.payload)),
+    listen<BpmDone>('bpm://done', (e) => handlers.done(e.payload)),
+    listen<IpcError>('bpm://failed', (e) => handlers.failed(e.payload)),
   ]);
   return () => offs.forEach((off) => off());
 }

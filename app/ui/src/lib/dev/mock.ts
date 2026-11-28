@@ -105,6 +105,16 @@ async function fakeConvert(): Promise<void> {
   });
 }
 
+async function fakeBpm(): Promise<void> {
+  const total = 120;
+  for (let done = 0; done <= total; done += 12) {
+    await emit('bpm://progress', { done, total, stage_key: 'job-bpm' });
+    await new Promise((r) => setTimeout(r, 90));
+  }
+  mockLibrary.runBpm();
+  await emit('bpm://done', { analyzed: total, failed: 0, canceled: false });
+}
+
 export function installMockBackend(): void {
   mockWindows('main');
   mockIPC(
@@ -215,6 +225,17 @@ export function installMockBackend(): void {
           return null;
         case 'convert_cancel':
           return null;
+        case 'bpm_start':
+          void fakeBpm();
+          return null;
+        case 'bpm_cancel':
+          return null;
+        case 'suggestions_list':
+          return mockLibrary.suggestions();
+        case 'suggestions_accept':
+          return mockLibrary.acceptSuggestions(a.ids as number[], a.value as string | null);
+        case 'suggestions_reject':
+          return mockLibrary.rejectSuggestions(a.ids as number[]);
         case 'tags_pending':
           return mockLibrary.pending();
         case 'tags_write':

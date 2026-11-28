@@ -12,10 +12,18 @@
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import { fmt, t } from '../i18n';
+  import { ipc, onBpmEvents } from '../ipc';
   import type { TrackRow } from '../ipc';
   import {
+    acceptSuggestions,
+    analyzeBpm,
     applyEdits,
     AUTO_WRITE_SECONDS,
+    bpmRanges,
+    highConfidence,
+    onBpmDone,
+    onBpmProgress,
+    type BpmRange,
     initLibrary,
     lib,
     redo,
@@ -36,8 +44,17 @@
   const selectedCount = $derived(Object.keys(lib.selected).length);
   const single = $derived(selectedCount === 1 ? selectedRows()[0] : undefined);
 
+  let bpmRange = $state<BpmRange>('default');
+
   onMount(() => {
     void initLibrary();
+    let off: (() => void) | undefined;
+    void onBpmEvents({
+      progress: (p) => onBpmProgress(p.done, p.total ?? 0),
+      done: (d) => void onBpmDone(d.analyzed, d.failed),
+      failed: () => void onBpmDone(0, 0),
+    }).then((u) => (off = u));
+    return () => off?.();
   });
 
   function inField(e: KeyboardEvent): boolean {
@@ -89,6 +106,22 @@
             oninput={(e) => setSearch(e.currentTarget.value)}
           />
         </label>
+        <div class="bpm">
+          {#if lib.bpmJob}
+            <span class="muted num">{t('bpm-running', lib.bpmJob)}</span>
+            <Button kind="ghost" onclick={() => ipc.bpmCancel()}>{t('dup-sig-cancel')}</Button>
+          {:else}
+            <select bind:value={bpmRange} aria-label={t('bpm-range')} title={t('bpm-range')}>
+              {#each Object.keys(bpmRanges) as r (r)}<option value={r}>{t(`bpm-range-${r}`)}</option>{/each}
+            </select>
+            <Button kind="ghost" icon="waveform" onclick={() => analyzeBpm(bpmRange)}>{t('bpm-analyze')}</Button>
+          {/if}
+          {#if highConfidence().length}
+            <Button kind="outline" icon="sparkle" onclick={() => acceptSuggestions(highConfidence().map((s) => s.id))}>
+              {t('bpm-accept-all', { count: highConfidence().length })}
+            </Button>
+          {/if}
+        </div>
         <div class="write">
           <Button kind="ghost" icon="file" disabled={selectedCount === 0} onclick={() => (filenameOpen = true)}>
             {t('filename-open')}
@@ -175,6 +208,29 @@
   }
   .write :global(button) {
     white-space: nowrap;
+  }
+  .bpm {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .bpm select {
+    height: 28px;
+    padding: 0 6px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 12px;
+  }
+  .bpm :global(button) {
+    white-space: nowrap;
+  }
+  .muted {
+    color: var(--text-muted);
+    font-size: 12px;
   }
   .write {
     display: flex;

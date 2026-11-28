@@ -19,6 +19,7 @@ djpro-i18n = { path = "crates/djpro-i18n" }
 djpro-audio = { path = "crates/djpro-audio" }
 mp3lame-encoder = "0.3"
 rusty-chromaprint = "0.3"
+rustfft = "6"
 blake3 = { version = "1", features = ["pure"] }
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "alac", "flac", "isomp4", "ogg", "vorbis", "wav", "pcm", "aiff"] }
 djpro-tags = { path = "crates/djpro-tags" }

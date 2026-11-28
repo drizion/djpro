@@ -5,7 +5,14 @@
   import Icon from '../ui/Icon.svelte';
   import { t } from '../../i18n';
   import type { Field, TrackRow } from '../../ipc';
-  import { applyEdits, lib, selectedRows } from '../../stores/library.svelte';
+  import {
+    acceptSuggestions,
+    applyEdits,
+    lib,
+    rejectSuggestions,
+    selectedRows,
+    suggestionFor,
+  } from '../../stores/library.svelte';
 
   let { onhistory }: { onhistory: (row: TrackRow) => void } = $props();
 
@@ -47,6 +54,12 @@
     { f: 'version' },
     { f: 'album' },
   ];
+  /** Sugestão de BPM do módulo para a faixa (só com uma faixa selecionada). */
+  const sug = $derived(single ? suggestionFor(single.id) : undefined);
+  const sugValue = $derived(sug ? Number(sug.value_json) : 0);
+  const sugAlternatives = $derived(
+    sug?.alternatives_json ? (JSON.parse(sug.alternatives_json) as [number, number][]).map(([v]) => v) : [],
+  );
   const ratingCommon = $derived(rows.length ? common('rating') : undefined);
 </script>
 
@@ -104,6 +117,23 @@
           </label>
         {/each}
       </div>
+
+      {#if sug}
+        <div class="sug">
+          <span class="spark"><Icon name="sparkle" size={14} /></span>
+          <span class="val num">{sugValue.toFixed(2)}</span>
+          <span class="conf num">{Math.round(sug.confidence * 100)}%</span>
+          <button class="ok" onclick={() => acceptSuggestions([sug.id])}>{t('bpm-accept')}</button>
+          {#each sugAlternatives as alt (alt)}
+            <button title={t('bpm-use-alternative')} onclick={() => acceptSuggestions([sug.id], alt.toFixed(2))}>
+              {alt.toFixed(0)}
+            </button>
+          {/each}
+          <button class="x" aria-label={t('bpm-reject')} title={t('bpm-reject')} onclick={() => rejectSuggestions([sug.id])}>
+            <Icon name="x" size={12} />
+          </button>
+        </div>
+      {/if}
 
       <div class="rating">
         <span>{t('field-rating')}</span>
@@ -216,6 +246,47 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
+  }
+  .sug {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: -4px 0 12px;
+    padding: 5px 8px;
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    border: 1px dashed color-mix(in srgb, var(--accent) 50%, transparent);
+    border-radius: var(--radius-md);
+    font-size: 12px;
+  }
+  .sug .spark {
+    display: flex;
+    color: var(--accent);
+  }
+  .sug .conf {
+    color: var(--text-muted);
+  }
+  .sug button {
+    padding: 1px 7px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .sug button:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .sug .ok {
+    margin-left: auto;
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .sug .x {
+    display: flex;
+    padding: 2px;
   }
   .rating em {
     font-size: 11px;

@@ -11,6 +11,7 @@ publish.workspace = true
 djpro-core.workspace = true
 blake3.workspace = true
 rusty-chromaprint.workspace = true
+rustfft.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

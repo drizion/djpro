@@ -20,6 +20,8 @@ pub(crate) struct AppState {
     pub signature: Mutex<Option<CancelToken>>,
     /// Conversão em andamento, se houver.
     pub conversion: Mutex<Option<CancelToken>>,
+    /// Análise de BPM em andamento, se houver.
+    pub bpm: Mutex<Option<CancelToken>>,
 }
 
 /// Mutex envenenado não deve derrubar o app: recupera o valor interno.

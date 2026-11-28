@@ -4,6 +4,7 @@
 //! Funções puras sobre PCM: sem I/O, sem banco. Os módulos em `djpro-modules` chamam estas
 //! funções e transformam o resultado em sugestões.
 
+pub mod bpm;
 pub mod signature;
 
 /// Erros de análise.

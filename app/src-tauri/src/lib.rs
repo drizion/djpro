@@ -5,6 +5,7 @@
 //! - nenhuma regra de negócio aqui (ela mora em `djpro-core` e crates de domínio);
 //! - erros chegam à UI como [`error::IpcError`] com um `code` estável, traduzido pelo i18n.
 
+mod bpm;
 mod commands;
 mod conversion;
 mod duplicates;
@@ -70,6 +71,11 @@ pub fn run() {
             conversion::convert_preview,
             conversion::convert_start,
             conversion::convert_cancel,
+            bpm::bpm_start,
+            bpm::bpm_cancel,
+            bpm::suggestions_list,
+            bpm::suggestions_accept,
+            bpm::suggestions_reject,
             tags::tags_pending,
             tags::tags_write,
         ])

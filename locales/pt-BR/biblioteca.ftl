@@ -235,3 +235,24 @@ history-convert = Convertidas para MP3: { $count ->
     [one] 1 faixa
    *[other] { $count } faixas
 }
+
+## Módulo de BPM (spec §13)
+bpm-analyze = Analisar BPM
+bpm-range = Faixa de BPM esperada
+bpm-range-default = 75–165 BPM
+bpm-range-fast = 160–180 (drum & bass)
+bpm-range-slow = 60–110 (lento)
+bpm-running = Analisando BPM… { $done } de { $total }
+bpm-accept-all = Aceitar sugestões ≥ 90% ({ $count })
+bpm-accept = Aceitar
+bpm-reject = Recusar sugestão
+bpm-use-alternative = Usar este valor (outra oitava)
+bpm-done = { $analyzed ->
+    [one] BPM sugerido para 1 faixa
+   *[other] BPM sugerido para { $analyzed } faixas
+}
+bpm-done-failed = BPM sugerido para { $analyzed }; { $failed } não puderam ser analisadas
+history-suggestion = Sugestões aceitas: { $fields } em { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}

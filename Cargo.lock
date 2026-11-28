@@ -829,6 +829,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "djpro-core",
+ "rustfft",
  "rusty-chromaprint",
  "thiserror 2.0.21",
  "tracing",
@@ -942,6 +943,7 @@ dependencies = [
 name = "djpro-modules"
 version = "0.1.0"
 dependencies = [
+ "djpro-analysis",
  "djpro-core",
  "serde",
  "thiserror 2.0.21",
