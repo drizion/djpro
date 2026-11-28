@@ -520,18 +520,38 @@ pub fn record_trashed(
     Ok(Some(action))
 }
 
-/// Arquivos movidos para a lixeira por uma ação, com a faixa de cada um. As linhas de
-/// `file_op` e as alterações de status são gravadas na mesma ordem, então casam por posição.
-pub fn action_files(conn: &Connection, action: ActionId) -> Result<Vec<(TrackId, PathBuf)>> {
+/// Operação de arquivo registrada numa ação: a faixa, o caminho e o tipo (`trash` = foi para a
+/// lixeira; `create` = arquivo criado pelo app, como um MP3 convertido).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileOp {
+    pub track: TrackId,
+    pub path: PathBuf,
+    pub op: String,
+}
+
+/// Arquivos de uma ação de arquivos. As linhas de `file_op` e as alterações de status são
+/// gravadas na mesma ordem, então casam por posição.
+pub fn action_files(conn: &Connection, action: ActionId) -> Result<Vec<FileOp>> {
     let tracks: Vec<TrackId> = conn
         .prepare("SELECT entity_id FROM change_log WHERE action_id = ?1 AND field = 'status' ORDER BY id")?
         .query_map([action.0], |r| Ok(TrackId(r.get(0)?)))?
         .collect::<Result<_, _>>()?;
-    let paths: Vec<PathBuf> = conn
-        .prepare("SELECT src_path FROM file_op WHERE action_id = ?1 AND op = 'trash' ORDER BY id")?
-        .query_map([action.0], |r| Ok(PathBuf::from(r.get::<_, String>(0)?)))?
+    let ops: Vec<(String, PathBuf)> = conn
+        .prepare(
+            "SELECT op, coalesce(src_path, dst_path) FROM file_op WHERE action_id = ?1 ORDER BY id",
+        )?
+        .query_map([action.0], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                PathBuf::from(r.get::<_, String>(1)?),
+            ))
+        })?
         .collect::<Result<_, _>>()?;
-    Ok(tracks.into_iter().zip(paths).collect())
+    Ok(tracks
+        .into_iter()
+        .zip(ops)
+        .map(|(track, (op, path))| FileOp { track, path, op })
+        .collect())
 }
 
 /// Id da ação de arquivos mais recente ainda ativa (`undone = false`) ou a próxima a refazer.
@@ -551,12 +571,14 @@ pub fn next_file_action(conn: &Connection, redo: bool) -> Result<Option<ActionId
     Ok(conn.query_row(sql, [], |r| Ok(ActionId(r.get(0)?))).ok())
 }
 
-/// Dá baixa no desfazer (`restored = true`: arquivos de volta) ou no refazer (de novo na
-/// lixeira) de uma ação de arquivos. Devolve as faixas afetadas.
-pub fn set_trash_state(
+/// Dá baixa no desfazer/refazer de uma ação de arquivos. `undone` diz se a ação ficou
+/// desfeita; `present` diz se os arquivos da ação existem agora (um desfazer de lixeira os
+/// traz de volta; um desfazer de criação os remove). Devolve as faixas afetadas.
+pub fn set_files_state(
     conn: &mut Connection,
     action: ActionId,
-    restored: bool,
+    undone: bool,
+    present: bool,
     now: i64,
 ) -> Result<Vec<TrackId>> {
     let tx = conn.transaction()?;
@@ -567,19 +589,28 @@ pub fn set_trash_state(
     for t in &tracks {
         tx.execute(
             "UPDATE track SET status = ?2, updated_at = ?3 WHERE id = ?1",
-            params![t.0, if restored { "ok" } else { "missing" }, now],
+            params![t.0, if present { "ok" } else { "missing" }, now],
         )?;
     }
     tx.execute(
         "UPDATE file_op SET state = ?2 WHERE action_id = ?1",
-        params![action.0, if restored { "reverted" } else { "done" }],
+        params![action.0, if undone { "reverted" } else { "done" }],
     )?;
     tx.execute(
         "UPDATE history_action SET undone_at = ?2 WHERE id = ?1",
-        params![action.0, if restored { Some(now) } else { None }],
+        params![action.0, if undone { Some(now) } else { None }],
     )?;
     tx.commit()?;
     Ok(tracks)
+}
+
+/// Chave e argumentos da descrição de uma ação (para o aviso "Desfeito: …").
+pub fn action_description(conn: &Connection, action: ActionId) -> Result<(String, Option<String>)> {
+    Ok(conn.query_row(
+        "SELECT description_key, description_args_json FROM history_action WHERE id = ?1",
+        [action.0],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?)
 }
 
 #[cfg(test)]
@@ -839,6 +870,7 @@ mod tests {
                 .all(|x| x.level != Level::Identical)
         );
         assert_eq!(action_files(&conn, action).unwrap().len(), 1);
+        assert_eq!(action_files(&conn, action).unwrap()[0].op, "trash");
 
         // O desfazer comum recusa: só o app sabe restaurar da lixeira.
         assert_eq!(
@@ -848,7 +880,7 @@ mod tests {
         assert!(edit::undo(&mut conn, 11).is_err());
         assert_eq!(next_file_action(&conn, false).unwrap(), Some(action));
 
-        set_trash_state(&mut conn, action, true, 12).unwrap();
+        set_files_state(&mut conn, action, true, true, 12).unwrap();
         assert!(
             find_groups(&conn, &no_fp)
                 .unwrap()
@@ -858,7 +890,7 @@ mod tests {
         assert_eq!(next_file_action(&conn, true).unwrap(), Some(action));
         assert!(next_file_action(&conn, false).unwrap().is_none());
 
-        set_trash_state(&mut conn, action, false, 13).unwrap();
+        set_files_state(&mut conn, action, false, false, 13).unwrap();
         assert!(
             find_groups(&conn, &no_fp)
                 .unwrap()

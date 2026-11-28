@@ -192,3 +192,46 @@ dup-sig-explain = Analisar o áudio permite achar a mesma música em outros form
 dup-sig-start = Analisar áudio
 dup-sig-running = Analisando…
 dup-sig-cancel = Parar
+
+## Conversão (spec §8)
+conv-title = Conversão
+conv-tracks = { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+conv-target = MP3 320 kbps
+conv-saving = ~{ $size } economizados
+conv-source = Origem
+conv-preset = Preset
+conv-preset-xdj = Compatível XDJ — MP3 320 kbps CBR, 44,1 kHz, estéreo, ID3v2.3
+conv-where = Onde salvar
+conv-where-beside = Ao lado do original
+conv-where-beside-example = Musica.wav → Musica.mp3
+conv-original = Original
+conv-original-keep = Manter o arquivo original
+conv-already = { $count ->
+    [one] 1 faixa já tem versão MP3 e não entra
+   *[other] { $count } faixas já têm versão MP3 e não entram
+}
+conv-none = Nenhuma faixa para converter com esta origem
+conv-start = Converter { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+conv-running = Convertendo… { $done } de { $total }
+conv-cancel = Parar
+conv-done = { $count ->
+    [one] 1 faixa convertida
+   *[other] { $count } faixas convertidas
+}
+conv-failed = { $count ->
+    [one] 1 não pôde ser convertida
+   *[other] { $count } não puderam ser convertidas
+}
+conv-undo-hint = Ctrl+Z manda os MP3 criados para a lixeira.
+conv-retry = Tentar novamente
+conv-reason-exists = já existe um arquivo com o nome do MP3
+history-convert = Convertidas para MP3: { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}

@@ -268,6 +268,28 @@ pub fn preview_folder(root: &Path, recursive: bool) -> FolderPreview {
     p
 }
 
+/// Lê um arquivo que o app acabou de criar (ex.: um MP3 convertido) como se o escaneamento o
+/// tivesse encontrado dentro de `root`. `None` se não for um formato de áudio conhecido.
+pub fn scan_file(root: &Path, abs: &Path) -> Option<ScannedTrack> {
+    let format = abs
+        .extension()
+        .and_then(|x| x.to_str())
+        .and_then(AudioFormat::from_extension)?;
+    let meta = std::fs::metadata(abs).ok()?;
+    let rel = normalize(abs.strip_prefix(root).ok()?);
+    Some(read_candidate(&Candidate {
+        abs: abs.to_path_buf(),
+        rel,
+        size: i64::try_from(meta.len()).unwrap_or(i64::MAX),
+        mtime: meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0)),
+        format,
+    }))
+}
+
 fn read_candidate(c: &Candidate) -> ScannedTrack {
     let mut t = ScannedTrack {
         rel_path: c.rel.clone(),

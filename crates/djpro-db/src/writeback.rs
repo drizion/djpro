@@ -35,16 +35,29 @@ pub struct PendingTags {
 
 /// Faixas com `dirty = 1` e arquivo presente. `ids = None` pega todas.
 pub fn pending_tags(conn: &Connection, ids: Option<&[TrackId]>) -> Result<Vec<PendingTags>> {
+    load_tags(conn, true, ids)
+}
+
+/// Valores atuais das faixas (pendentes ou não), para copiar metadados para outro arquivo.
+pub fn tags_for(conn: &Connection, ids: &[TrackId]) -> Result<Vec<PendingTags>> {
+    load_tags(conn, false, Some(ids))
+}
+
+fn load_tags(
+    conn: &Connection,
+    dirty_only: bool,
+    ids: Option<&[TrackId]>,
+) -> Result<Vec<PendingTags>> {
     let mut stmt = conn.prepare(
         "SELECT t.id, s.root_path, t.rel_path, t.title, t.artist, t.album, t.version, g.name,
             t.comment, t.year, t.bpm, t.musical_key, t.rating
          FROM track t
          JOIN source s ON s.id = t.source_id
          LEFT JOIN genre g ON g.id = t.genre_id
-         WHERE t.dirty = 1 AND t.status = 'ok'
+         WHERE (t.dirty = 1 OR ?1 = 0) AND t.status = 'ok'
          ORDER BY t.id",
     )?;
-    let rows = stmt.query_map([], |r| {
+    let rows = stmt.query_map([i32::from(dirty_only)], |r| {
         let root: String = r.get(1)?;
         let rel: String = r.get(2)?;
         Ok(PendingTags {

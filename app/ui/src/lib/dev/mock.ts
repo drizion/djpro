@@ -89,6 +89,22 @@ async function fakeSignature(): Promise<void> {
   await emit('signature://done', { computed: SIG_TOTAL - 1200, failed: 0, canceled: false });
 }
 
+async function fakeConvert(): Promise<void> {
+  const total = 312;
+  for (let done = 0; done < total; done += 24) {
+    await emit('convert://progress', { done, total, stage_key: 'job-convert' });
+    await new Promise((r) => setTimeout(r, 90));
+  }
+  await emit('convert://done', {
+    converted: total - 2,
+    failed: [{ id: 5, code: 'exists' }, { id: 9, code: 'decode' }],
+    canceled: false,
+    bytes_in: (total - 2) * 52_000_000,
+    bytes_out: (total - 2) * 18_000_000,
+    can_undo: true,
+  });
+}
+
 export function installMockBackend(): void {
   mockWindows('main');
   mockIPC(
@@ -188,6 +204,16 @@ export function installMockBackend(): void {
           void fakeSignature();
           return null;
         case 'signature_cancel':
+          return null;
+        case 'convert_preview': {
+          const o = a.options as { formats: string[] };
+          const n = o.formats.includes('wav') ? 312 : 0;
+          return { tracks: n, bytes: n * 52_000_000, estimated_bytes: n * 18_000_000, already: 4 };
+        }
+        case 'convert_start':
+          void fakeConvert();
+          return null;
+        case 'convert_cancel':
           return null;
         case 'tags_pending':
           return mockLibrary.pending();

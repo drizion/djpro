@@ -6,6 +6,7 @@
 //! - erros chegam à UI como [`error::IpcError`] com um `code` estável, traduzido pelo i18n.
 
 mod commands;
+mod conversion;
 mod duplicates;
 mod error;
 mod filename;
@@ -66,6 +67,9 @@ pub fn run() {
             signature::signature_start,
             signature::signature_cancel,
             signature::signature_status,
+            conversion::convert_preview,
+            conversion::convert_start,
+            conversion::convert_cancel,
             tags::tags_pending,
             tags::tags_write,
         ])

@@ -11,6 +11,7 @@ publish.workspace = true
 djpro-core.workspace = true
 djpro-analysis.workspace = true
 symphonia.workspace = true
+mp3lame-encoder.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

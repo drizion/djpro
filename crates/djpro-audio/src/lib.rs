@@ -5,9 +5,10 @@
 //! compartilhado por todos os módulos (spec §13.2).
 
 mod decode;
+pub mod mp3;
 pub mod waveform;
 
-pub use decode::decode_mono;
+pub use decode::{decode_interleaved, decode_mono};
 
 /// Erros de áudio.
 #[derive(Debug, thiserror::Error)]

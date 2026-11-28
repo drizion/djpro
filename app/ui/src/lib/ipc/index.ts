@@ -167,6 +167,18 @@ export type PreviewRow = {
   fields: { field: string; value: string }[];
 };
 
+/** Conversão para MP3 320 (spec §8). */
+export type ConvertOptions = { formats: string[]; ids: number[] | null };
+export type ConvertPreview = { tracks: number; bytes: number; estimated_bytes: number; already: number };
+export type ConvertDone = {
+  converted: number;
+  failed: { id: number; code: string }[];
+  canceled: boolean;
+  bytes_in: number;
+  bytes_out: number;
+  can_undo: boolean;
+};
+
 /** Central de duplicatas (spec §7.5). */
 export type DupLevel = 'identical' | 'same-audio' | 'same-song' | 'version';
 
@@ -269,6 +281,9 @@ export const ipc = {
   signatureStatus: () => invoke<SignatureStatus>('signature_status'),
   signatureStart: () => invoke<void>('signature_start'),
   signatureCancel: () => invoke<void>('signature_cancel'),
+  convertPreview: (options: ConvertOptions) => invoke<ConvertPreview>('convert_preview', { options }),
+  convertStart: (options: ConvertOptions) => invoke<void>('convert_start', { options }),
+  convertCancel: () => invoke<void>('convert_cancel'),
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),
@@ -287,6 +302,19 @@ export async function onSignatureEvents(handlers: {
     listen<JobProgress>('signature://progress', (e) => handlers.progress(e.payload)),
     listen<SignatureDone>('signature://done', (e) => handlers.done(e.payload)),
     listen<IpcError>('signature://failed', (e) => handlers.failed(e.payload)),
+  ]);
+  return () => offs.forEach((off) => off());
+}
+
+export async function onConvertEvents(handlers: {
+  progress: (p: JobProgress) => void;
+  done: (d: ConvertDone) => void;
+  failed: (e: IpcError) => void;
+}): Promise<UnlistenFn> {
+  const offs = await Promise.all([
+    listen<JobProgress>('convert://progress', (e) => handlers.progress(e.payload)),
+    listen<ConvertDone>('convert://done', (e) => handlers.done(e.payload)),
+    listen<IpcError>('convert://failed', (e) => handlers.failed(e.payload)),
   ]);
   return () => offs.forEach((off) => off());
 }

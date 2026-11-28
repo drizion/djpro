@@ -21,6 +21,24 @@ use crate::{Error, Result};
 /// # Errors
 /// Formato desconhecido, arquivo ilegível ou sem faixa de áudio.
 pub fn decode_mono(path: &Path, mut sink: impl FnMut(&[f32], u32)) -> Result<u32> {
+    let mut mono: Vec<f32> = Vec::new();
+    decode_interleaved(path, |samples, channels, rate| {
+        mono.clear();
+        mono.extend(
+            samples
+                .chunks_exact(channels)
+                .map(|f| f.iter().sum::<f32>() / channels as f32),
+        );
+        sink(&mono, rate);
+    })
+}
+
+/// Decodifica o arquivo inteiro entregando blocos **intercalados** (L R L R…) com a contagem de
+/// canais e a taxa de amostragem. Devolve a taxa de amostragem.
+///
+/// # Errors
+/// Formato desconhecido, arquivo ilegível ou sem faixa de áudio.
+pub fn decode_interleaved(path: &Path, mut sink: impl FnMut(&[f32], usize, u32)) -> Result<u32> {
     let file = File::open(path)?;
     let stream = MediaSourceStream::new(
         Box::new(file),
@@ -49,8 +67,6 @@ pub fn decode_mono(path: &Path, mut sink: impl FnMut(&[f32], u32)) -> Result<u32
 
     let mut rate = track.codec_params.sample_rate.unwrap_or(0);
     let mut samples: Option<SampleBuffer<f32>> = None;
-    let mut mono: Vec<f32> = Vec::new();
-
     loop {
         let packet = match format.next_packet() {
             Ok(p) => p,
@@ -75,13 +91,7 @@ pub fn decode_mono(path: &Path, mut sink: impl FnMut(&[f32], u32)) -> Result<u32
         let buf = samples.get_or_insert_with(|| SampleBuffer::new(block.capacity() as u64, spec));
         buf.copy_interleaved_ref(block);
 
-        mono.clear();
-        mono.extend(
-            buf.samples()
-                .chunks_exact(channels)
-                .map(|f| f.iter().sum::<f32>() / channels as f32),
-        );
-        sink(&mono, rate);
+        sink(buf.samples(), channels, rate);
     }
     if rate == 0 {
         return Err(Error::Decode("taxa de amostragem desconhecida".into()));

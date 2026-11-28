@@ -270,6 +270,19 @@ fn star(n: u8) -> Option<StarRating> {
 /// # Errors
 /// Arquivo ilegível, somente leitura ou em formato sem suporte a tags.
 pub fn write(path: &Path, w: &TagWrite) -> Result<bool, Error> {
+    write_with(path, w, WriteOptions::default())
+}
+
+/// Como [`write`], mas em ID3v2.3 (a versão que CDJs e XDJ antigos leem). Só afeta formatos
+/// que usam ID3.
+///
+/// # Errors
+/// Os mesmos de [`write`].
+pub fn write_id3v23(path: &Path, w: &TagWrite) -> Result<bool, Error> {
+    write_with(path, w, WriteOptions::new().use_id3v23(true))
+}
+
+fn write_with(path: &Path, w: &TagWrite, options: WriteOptions) -> Result<bool, Error> {
     let name = path.display().to_string();
     let mut tagged = lofty::read_from_path(path).map_err(|source| Error::Read {
         path: name.clone(),
@@ -292,7 +305,7 @@ pub fn write(path: &Path, w: &TagWrite) -> Result<bool, Error> {
         source,
     };
     std::fs::copy(path, &tmp).map_err(io)?;
-    let saved = tagged.save_to_path(&tmp, WriteOptions::default());
+    let saved = tagged.save_to_path(&tmp, options);
     if let Err(source) = saved {
         let _ = std::fs::remove_file(&tmp);
         return Err(Error::Write { path: name, source });

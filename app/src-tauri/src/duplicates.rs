@@ -186,18 +186,23 @@ fn delete_all(paths: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
-/// Desfaz (`redo = false`) ou refaz uma resolução de duplicatas: mexe nos arquivos e depois
-/// no banco. Devolve `None` se a próxima ação da pilha não é de arquivos.
+/// Desfaz (`redo = false`) ou refaz uma ação de arquivos da pilha do Ctrl+Z: mexe nos arquivos
+/// (pela lixeira do SO) e só depois no banco. Serve a ações de lixeira (duplicatas) e de criação
+/// (conversão): desfazer uma lixeira restaura os arquivos; desfazer uma criação os remove.
+/// Devolve `None` se a próxima ação da pilha não é de arquivos.
 pub(crate) fn file_history_step(state: &AppState, redo: bool) -> IpcResult<Option<ChangeResult>> {
     let Some(action) = state.with_db(|c| duplicates::next_file_action(c, redo))? else {
         return Ok(None);
     };
     let files = state.with_db(|c| duplicates::action_files(c, action))?;
-    let paths: Vec<PathBuf> = files.iter().map(|(_, p)| p.clone()).collect();
-    let moved = if redo {
-        delete_all(&paths)
-    } else {
+    let paths: Vec<PathBuf> = files.iter().map(|f| f.path.clone()).collect();
+    let trashed_op = files.first().is_some_and(|f| f.op == "trash");
+    // Desfazer lixeira = arquivos voltam; refazer criação = voltam; os outros dois somem.
+    let present_after = trashed_op != redo;
+    let moved = if present_after {
         restore(&paths)
+    } else {
+        delete_all(&paths)
     };
     if let Err(e) = moved {
         tracing::error!(erro = %e, "falha ao mexer nos arquivos da lixeira");
@@ -208,13 +213,14 @@ pub(crate) fn file_history_step(state: &AppState, redo: bool) -> IpcResult<Optio
     }
     state
         .with_db(|c| {
-            let tracks = duplicates::set_trash_state(c, action, !redo, now())?;
+            let tracks = duplicates::set_files_state(c, action, !redo, present_after, now())?;
+            let (key, args) = duplicates::action_description(c, action)?;
             let mut res = change_result(c, None)?;
             res.rows = query::tracks_by_ids(c, &tracks)?;
             res.action = Some(edit::ActionSummary {
                 id: action,
-                description_key: "history-dup-resolve".into(),
-                args_json: Some(format!(r#"{{"count":{}}}"#, tracks.len())),
+                description_key: key,
+                args_json: args,
                 tracks,
             });
             Ok(res)

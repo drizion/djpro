@@ -1,6 +1,7 @@
 <script lang="ts">
   import Toasts from './lib/components/Toasts.svelte';
   import Home from './lib/screens/Home.svelte';
+  import Conversion from './lib/screens/Conversion.svelte';
   import Duplicates from './lib/screens/Duplicates.svelte';
   import Library from './lib/screens/Library.svelte';
   import WizardFolder from './lib/screens/WizardFolder.svelte';
@@ -16,6 +17,8 @@
   <WizardScan />
 {:else if router.screen === 'wizard-result'}
   <WizardResult />
+{:else if router.screen === 'conversion' && workspace.current}
+  <Conversion />
 {:else if router.screen === 'duplicates' && workspace.current}
   <Duplicates />
 {:else if router.screen === 'library' && workspace.current}

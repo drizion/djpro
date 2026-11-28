@@ -9,6 +9,7 @@
 //! Repositórios (faixas, gêneros, histórico...) entram como módulos deste crate,
 //! recebendo `&Connection`/`&Transaction` — nada de SQL espalhado em outros crates.
 
+pub mod conversion;
 pub mod duplicates;
 pub mod edit;
 pub mod genres;
