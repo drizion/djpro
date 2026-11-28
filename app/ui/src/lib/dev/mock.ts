@@ -5,7 +5,8 @@
  */
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
-import type { FolderPreview, LibraryStats, WorkspaceDto } from '../ipc';
+import type { Edit, FolderPreview, LibraryStats, TrackQuery, WorkspaceDto } from '../ipc';
+import { mockLibrary } from './mockLibrary';
 
 const stats: LibraryStats = {
   total: 2847,
@@ -88,6 +89,13 @@ export function installMockBackend(): void {
         case 'workspace_create':
         case 'workspace_open':
           ws = workspace('Sets 2026', String(a.file));
+          if (cmd === 'workspace_open') ws.config.sources.push({
+            path: 'Musicas',
+            absolute_hint: 'D:/Musicas',
+            recursive: true,
+            include: ['wav', 'mp3', 'flac', 'aiff'],
+            exclude_globs: [],
+          });
           return ws;
         case 'workspace_current':
           return ws;
@@ -117,6 +125,20 @@ export function installMockBackend(): void {
           return stats;
         case 'app_info':
           return { version: 'dev', locale: 'pt-BR' };
+        case 'library_query':
+          return mockLibrary.query(a.query as TrackQuery);
+        case 'genres_list':
+          return mockLibrary.genres();
+        case 'tracks_update':
+          return mockLibrary.update(a.ids as number[], a.edits as Edit[]);
+        case 'history_undo':
+          return mockLibrary.undo();
+        case 'history_redo':
+          return mockLibrary.redo();
+        case 'history_state':
+          return mockLibrary.state();
+        case 'track_history':
+          return mockLibrary.history(Number(a.id));
         default:
           console.warn('[mock] comando sem simulação:', cmd, args);
           return null;

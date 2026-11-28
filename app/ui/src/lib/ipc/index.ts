@@ -67,6 +67,102 @@ export type LibraryStats = {
 
 export type ScanDone = { report: ScanReport; stats: LibraryStats };
 
+// ---- Biblioteca (spec §10) ----
+
+export type View = 'all' | 'no-genre' | 'no-bpm' | 'unreadable' | 'missing' | 'dirty';
+export type SortColumn =
+  | 'artist'
+  | 'title'
+  | 'genre'
+  | 'bpm'
+  | 'key'
+  | 'rating'
+  | 'duration'
+  | 'format'
+  | 'added';
+
+export type TrackQuery = {
+  view: View;
+  genre: number | null;
+  search: string;
+  sort: SortColumn;
+  descending: boolean;
+  offset: number;
+  limit: number;
+};
+
+export type TrackRow = {
+  id: number;
+  rel_path: string;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  version: string | null;
+  genre_id: number | null;
+  genre: string | null;
+  genre_color: string | null;
+  rating: number;
+  bpm: number | null;
+  key: string | null;
+  year: number | null;
+  comment: string | null;
+  duration_ms: number | null;
+  format: string;
+  bitrate: number | null;
+  status: 'ok' | 'missing' | 'corrupt' | 'to_review';
+  dirty: boolean;
+};
+
+export type TrackPage = { rows: TrackRow[]; total: number };
+
+export type GenreCount = {
+  id: number;
+  name: string;
+  parent: number | null;
+  color: string;
+  favorite: boolean;
+  sort_order: number;
+  tracks: number;
+};
+
+export type Field =
+  | 'title'
+  | 'artist'
+  | 'album'
+  | 'version'
+  | 'genre'
+  | 'rating'
+  | 'bpm'
+  | 'key'
+  | 'year'
+  | 'comment';
+
+export type Edit = { field: Field; value: string | null };
+
+export type ActionSummary = {
+  id: number;
+  description_key: string;
+  args_json: string | null;
+  tracks: number[];
+};
+
+export type ChangeResult = {
+  action: ActionSummary | null;
+  rows: TrackRow[];
+  can_undo: boolean;
+  can_redo: boolean;
+};
+
+export type HistoryEntry = {
+  action: number;
+  at_unix: number;
+  origin: string;
+  field: string;
+  old_value: string | null;
+  new_value: string | null;
+  undone: boolean;
+};
+
 export function isIpcError(e: unknown): e is IpcError {
   return typeof e === 'object' && e !== null && 'code' in e;
 }
@@ -86,6 +182,14 @@ export const ipc = {
   scanStart: () => invoke<void>('scan_start'),
   scanCancel: () => invoke<void>('scan_cancel'),
   libraryStats: () => invoke<LibraryStats>('library_stats'),
+  libraryQuery: (query: TrackQuery) => invoke<TrackPage>('library_query', { query }),
+  genresList: () => invoke<GenreCount[]>('genres_list'),
+  tracksUpdate: (ids: number[], edits: Edit[], origin?: 'garimpo', screen?: string) =>
+    invoke<ChangeResult>('tracks_update', { ids, edits, origin, screen }),
+  historyUndo: () => invoke<ChangeResult>('history_undo'),
+  historyRedo: () => invoke<ChangeResult>('history_redo'),
+  historyState: () => invoke<{ can_undo: boolean; can_redo: boolean }>('history_state'),
+  trackHistory: (id: number) => invoke<HistoryEntry[]>('track_history', { id }),
 };
 
 /** Eventos do escaneamento. Devolve uma função que remove todos os ouvintes. */

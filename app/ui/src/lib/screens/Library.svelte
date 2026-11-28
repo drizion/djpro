@@ -1,0 +1,149 @@
+<!-- Biblioteca (spec §10, protótipo 04). O painel de waveform entra com a análise de áudio. -->
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import AppShell from '../components/AppShell.svelte';
+  import HistoryDialog from '../components/library/HistoryDialog.svelte';
+  import Inspector from '../components/library/Inspector.svelte';
+  import Sidebar from '../components/library/Sidebar.svelte';
+  import TrackTable from '../components/library/TrackTable.svelte';
+  import Icon from '../components/ui/Icon.svelte';
+  import { fmt, t } from '../i18n';
+  import type { TrackRow } from '../ipc';
+  import {
+    applyEdits,
+    initLibrary,
+    lib,
+    redo,
+    rowAt,
+    select,
+    selectAllLoaded,
+    setSearch,
+    undo,
+  } from '../stores/library.svelte';
+
+  let table = $state<ReturnType<typeof TrackTable>>();
+  let historyRow = $state<TrackRow | null>(null);
+  const selectedCount = $derived(Object.keys(lib.selected).length);
+
+  onMount(() => {
+    void initLibrary();
+  });
+
+  function inField(e: KeyboardEvent): boolean {
+    const el = e.target as HTMLElement | null;
+    return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+  }
+
+  /** Atalhos da biblioteca (spec §10.2). Dentro de campos de texto, o navegador cuida. */
+  function onkeydown(e: KeyboardEvent): void {
+    const mod = e.ctrlKey || e.metaKey;
+    if (inField(e) || historyRow) return;
+    if (mod && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      void (e.shiftKey ? redo() : undo());
+    } else if (mod && e.key.toLowerCase() === 'y') {
+      e.preventDefault();
+      void redo();
+    } else if (mod && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      selectAllLoaded();
+    } else if (!mod && /^[0-5]$/.test(e.key) && selectedCount) {
+      void applyEdits([{ field: 'rating', value: e.key }]);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const cur = lib.anchor ?? -1;
+      const next = Math.max(0, Math.min(lib.total - 1, cur + (e.key === 'ArrowDown' ? 1 : -1)));
+      if (rowAt(next)) {
+        select(next, { range: e.shiftKey });
+        if (!e.shiftKey) lib.anchor = next;
+        table?.reveal(next);
+      }
+    }
+  }
+</script>
+
+<svelte:window {onkeydown} />
+
+<AppShell active="library">
+  <div class="layout">
+    <Sidebar />
+    <section class="main">
+      <div class="toolbar">
+        <label class="search">
+          <Icon name="search" />
+          <input
+            type="search"
+            value={lib.query.search}
+            placeholder={t('lib-search-placeholder')}
+            oninput={(e) => setSearch(e.currentTarget.value)}
+          />
+        </label>
+        <span class="count">
+          {#if selectedCount}{t('lib-selected', { count: selectedCount })} · {/if}
+          {t('lib-count', { shown: fmt.number(lib.total), total: fmt.number(lib.stats?.total ?? lib.total) })}
+        </span>
+      </div>
+      <TrackTable bind:this={table} />
+    </section>
+    <Inspector onhistory={(row) => (historyRow = row)} />
+  </div>
+
+  {#snippet status()}
+    {#if lib.stats}
+      <span>{t('home-tracks', { count: lib.stats.total })} · {fmt.bytes(lib.stats.total_bytes)}</span>
+    {/if}
+  {/snippet}
+</AppShell>
+
+{#if historyRow}
+  <HistoryDialog row={historyRow} onclose={() => (historyRow = null)} />
+{/if}
+
+<style>
+  .layout {
+    display: grid;
+    grid-template-columns: 216px 1fr 316px;
+    height: 100%;
+  }
+  .main {
+    display: grid;
+    grid-template-rows: 50px 1fr;
+    min-width: 0;
+    min-height: 0;
+  }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px;
+  }
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 420px;
+    height: 30px;
+    padding: 0 10px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text-dim);
+  }
+  .search:focus-within {
+    border-color: var(--accent);
+  }
+  .search input {
+    flex: 1;
+    background: none;
+    border: 0;
+    outline: none;
+    color: var(--text);
+    font: 12px var(--font-mono);
+    user-select: text;
+  }
+  .count {
+    margin-left: auto;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+</style>

@@ -1,0 +1,158 @@
+<!-- Moldura das telas principais: barra superior com abas, conteúdo e barra de status
+     (protótipo 04). Abas de funções ainda não implementadas aparecem desabilitadas. -->
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import Icon, { type IconName } from './ui/Icon.svelte';
+  import Logo from './Logo.svelte';
+  import { t } from '../i18n';
+  import { workspace } from '../stores/workspace.svelte';
+  import { lib, redo, undo } from '../stores/library.svelte';
+
+  let { active, children, status }: { active: string; children: Snippet; status?: Snippet } = $props();
+
+  const tabs: { id: string; key: string; icon: IconName; ready: boolean }[] = [
+    { id: 'library', key: 'nav-library', icon: 'list', ready: true },
+    { id: 'garimpo', key: 'nav-garimpo', icon: 'headphones', ready: false },
+    { id: 'conversion', key: 'nav-conversion', icon: 'convert', ready: false },
+    { id: 'export', key: 'nav-export', icon: 'export', ready: false },
+    { id: 'duplicates', key: 'nav-duplicates', icon: 'dup', ready: false },
+    { id: 'integrations', key: 'nav-integrations', icon: 'plug', ready: false },
+  ];
+</script>
+
+<div class="shell">
+  <header class="top">
+    <Logo size={24} />
+    <strong>{t('app-name')}</strong>
+    <span class="sep"></span>
+    <Icon name="file" />
+    <span class="file">{workspace.current?.config.workspace.name}.djpro</span>
+
+    <nav>
+      {#each tabs as tab (tab.id)}
+        <button class:on={tab.id === active} disabled={!tab.ready} title={tab.ready ? '' : t('soon')}>
+          <Icon name={tab.icon} />
+          {t(tab.key)}
+        </button>
+      {/each}
+    </nav>
+
+    <div class="right">
+      <button class="icon" disabled={!lib.canUndo} title="{t('action-undo')} (Ctrl+Z)" onclick={undo}>
+        <Icon name="undo" />
+      </button>
+      <button class="icon" disabled={!lib.canRedo} title="{t('action-redo')} (Ctrl+Shift+Z)" onclick={redo}>
+        <Icon name="redo" />
+      </button>
+    </div>
+  </header>
+
+  <div class="content">{@render children()}</div>
+
+  <footer class="status">
+    {#if status}{@render status()}{/if}
+    <span class="hint">Ctrl+Z {t('action-undo').toLowerCase()} · Ctrl+Shift+Z {t('action-redo').toLowerCase()}</span>
+  </footer>
+</div>
+
+<style>
+  .shell {
+    display: grid;
+    grid-template-rows: 48px 1fr 28px;
+    height: 100%;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 16px;
+    background: var(--surface-1);
+    border-bottom: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+  .top strong {
+    color: var(--text);
+    font-size: 15px;
+  }
+  .sep {
+    width: 1px;
+    height: 20px;
+    margin: 0 4px;
+    background: var(--border);
+  }
+  .file {
+    color: var(--text);
+  }
+  nav {
+    display: flex;
+    gap: 4px;
+    margin-left: 80px;
+  }
+  nav button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 12px;
+    background: none;
+    border: 0;
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  nav button.on {
+    background: var(--surface-3);
+    color: var(--text);
+    font-weight: 600;
+  }
+  nav button.on :global(svg) {
+    color: var(--accent);
+  }
+  nav button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .right {
+    display: flex;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .icon {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    background: none;
+    border: 0;
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .icon:hover:not(:disabled) {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+  .icon:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .content {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 14px;
+    background: var(--surface-1);
+    border-top: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 11.5px;
+  }
+  .hint {
+    margin-left: auto;
+    color: var(--text-dim);
+  }
+</style>

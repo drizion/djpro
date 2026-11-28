@@ -1,0 +1,513 @@
+//! Consultas da biblioteca (spec §10.1): visões da navegação lateral, busca com sintaxe
+//! simples, ordenação e paginação para a tabela virtualizada.
+//!
+//! Sintaxe da busca (tudo opcional, combinável):
+//! - palavras soltas → busca textual em título, artista, álbum e comentário (prefixo);
+//! - `bpm:124-128` ou `bpm:125` (±0,5);
+//! - `genero:house` (nome ou apelido; aceita `genre:`);
+//! - `nota>=4`, `nota<=2`, `nota:3` (aceita `rating`);
+//! - `formato:wav` (aceita `format:`);
+//! - `sem:genero`, `sem:bpm`, `sem:artista`, `sem:titulo`, `sem:nota`.
+
+use djpro_core::ids::{GenreId, TrackId};
+use rusqlite::{Connection, ToSql};
+
+use crate::Result;
+
+/// Visões fixas da navegação lateral.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum View {
+    #[default]
+    All,
+    NoGenre,
+    NoBpm,
+    Unreadable,
+    Missing,
+    /// Alterações ainda não gravadas nos arquivos.
+    Dirty,
+}
+
+/// Colunas ordenáveis. Lista fechada: nunca interpolar nome de coluna vindo da UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SortColumn {
+    #[default]
+    Artist,
+    Title,
+    Genre,
+    Bpm,
+    Key,
+    Rating,
+    Duration,
+    Format,
+    Added,
+}
+
+impl SortColumn {
+    fn sql(self) -> &'static str {
+        match self {
+            Self::Artist => "t.artist COLLATE NOCASE",
+            Self::Title => "t.title COLLATE NOCASE",
+            Self::Genre => "g.name COLLATE NOCASE",
+            Self::Bpm => "t.bpm",
+            Self::Key => "t.musical_key",
+            Self::Rating => "t.rating",
+            Self::Duration => "t.duration_ms",
+            Self::Format => "t.format",
+            Self::Added => "t.created_at",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct TrackQuery {
+    pub view: View,
+    pub genre: Option<GenreId>,
+    pub search: String,
+    pub sort: SortColumn,
+    pub descending: bool,
+    pub offset: u32,
+    pub limit: u32,
+}
+
+/// Linha da tabela da biblioteca.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TrackRow {
+    pub id: TrackId,
+    pub rel_path: String,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub version: Option<String>,
+    pub genre_id: Option<GenreId>,
+    pub genre: Option<String>,
+    pub genre_color: Option<String>,
+    pub rating: u8,
+    pub bpm: Option<f64>,
+    pub key: Option<String>,
+    pub year: Option<i32>,
+    pub comment: Option<String>,
+    pub duration_ms: Option<i64>,
+    pub format: String,
+    pub bitrate: Option<u32>,
+    pub status: String,
+    pub dirty: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TrackPage {
+    pub rows: Vec<TrackRow>,
+    /// Total de faixas que atendem ao filtro (para o tamanho da rolagem).
+    pub total: i64,
+}
+
+const SELECT: &str = "SELECT t.id, t.rel_path, t.title, t.artist, t.album, t.version, t.genre_id,
+        g.name, g.color, t.rating, t.bpm, t.musical_key, t.year, t.comment, t.duration_ms,
+        t.format, t.bitrate, t.status, t.dirty
+     FROM track t LEFT JOIN genre g ON g.id = t.genre_id";
+
+fn map_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TrackRow> {
+    Ok(TrackRow {
+        id: TrackId(r.get(0)?),
+        rel_path: r.get(1)?,
+        title: r.get(2)?,
+        artist: r.get(3)?,
+        album: r.get(4)?,
+        version: r.get(5)?,
+        genre_id: r.get::<_, Option<i64>>(6)?.map(GenreId),
+        genre: r.get(7)?,
+        genre_color: r.get(8)?,
+        rating: r.get(9)?,
+        bpm: r.get(10)?,
+        key: r.get(11)?,
+        year: r.get(12)?,
+        comment: r.get(13)?,
+        duration_ms: r.get(14)?,
+        format: r.get(15)?,
+        bitrate: r.get(16)?,
+        status: r.get(17)?,
+        dirty: r.get(18)?,
+    })
+}
+
+/// Monta o WHERE a partir da visão, do gênero e da busca.
+fn where_clause(q: &TrackQuery) -> (String, Vec<Box<dyn ToSql>>) {
+    let mut conds: Vec<String> = Vec::new();
+    let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+
+    conds.push(match q.view {
+        View::Missing => "t.status = 'missing'".into(),
+        View::Unreadable => "t.status = 'corrupt'".into(),
+        _ => "t.status != 'missing'".into(),
+    });
+    match q.view {
+        View::NoGenre => conds.push("t.genre_id IS NULL".into()),
+        View::NoBpm => conds.push("t.bpm IS NULL".into()),
+        View::Dirty => conds.push("t.dirty = 1".into()),
+        _ => {}
+    }
+    if let Some(g) = q.genre {
+        params.push(Box::new(g.0));
+        conds.push(format!(
+            "(t.genre_id = ?{0} OR t.genre_id IN (SELECT id FROM genre WHERE parent_id = ?{0}))",
+            params.len()
+        ));
+    }
+
+    let mut words: Vec<String> = Vec::new();
+    for token in q.search.split_whitespace() {
+        let lower = token.to_lowercase();
+        if let Some(v) = strip_any(&lower, &["bpm:"]) {
+            let (a, b) = if let Some((a, b)) = v.split_once('-') {
+                (a.parse::<f64>().ok(), b.parse::<f64>().ok())
+            } else {
+                let x = v.parse::<f64>().ok();
+                (x.map(|x| x - 0.5), x.map(|x| x + 0.5))
+            };
+            if let (Some(a), Some(b)) = (a, b) {
+                params.push(Box::new(a.min(b)));
+                params.push(Box::new(a.max(b)));
+                conds.push(format!(
+                    "t.bpm BETWEEN ?{} AND ?{}",
+                    params.len() - 1,
+                    params.len()
+                ));
+                continue;
+            }
+        } else if let Some(v) = strip_any(&lower, &["genero:", "gênero:", "genre:"]) {
+            params.push(Box::new(v.replace('_', " ")));
+            let n = params.len();
+            conds.push(format!(
+                "t.genre_id IN (SELECT id FROM genre WHERE name = ?{n} COLLATE NOCASE
+                  UNION SELECT genre_id FROM genre_alias WHERE alias = ?{n} COLLATE NOCASE)"
+            ));
+            continue;
+        } else if let Some((op, v)) = rating_filter(&lower) {
+            params.push(Box::new(v));
+            conds.push(format!("t.rating {op} ?{}", params.len()));
+            continue;
+        } else if let Some(v) = strip_any(&lower, &["formato:", "format:"]) {
+            params.push(Box::new(v.to_owned()));
+            conds.push(format!("t.format = ?{}", params.len()));
+            continue;
+        } else if let Some(v) = strip_any(&lower, &["sem:", "without:"]) {
+            let c = match v {
+                "genero" | "gênero" | "genre" => Some("t.genre_id IS NULL"),
+                "bpm" => Some("t.bpm IS NULL"),
+                "artista" | "artist" => Some("t.artist IS NULL"),
+                "titulo" | "título" | "title" => Some("t.title IS NULL"),
+                "nota" | "rating" => Some("t.rating = 0"),
+                _ => None,
+            };
+            if let Some(c) = c {
+                conds.push(c.into());
+                continue;
+            }
+        }
+        words.push(token.to_owned());
+    }
+    if !words.is_empty() {
+        // Cada palavra vira um termo de prefixo entre aspas (escapa a sintaxe do FTS5).
+        let fts = words
+            .iter()
+            .map(|w| format!("\"{}\"*", w.replace('"', "\"\"")))
+            .collect::<Vec<_>>()
+            .join(" ");
+        params.push(Box::new(fts));
+        conds.push(format!(
+            "t.id IN (SELECT rowid FROM track_fts WHERE track_fts MATCH ?{})",
+            params.len()
+        ));
+    }
+    (format!(" WHERE {}", conds.join(" AND ")), params)
+}
+
+fn strip_any<'a>(s: &'a str, prefixes: &[&str]) -> Option<&'a str> {
+    prefixes
+        .iter()
+        .find_map(|p| s.strip_prefix(p))
+        .filter(|v| !v.is_empty())
+}
+
+fn rating_filter(s: &str) -> Option<(&'static str, u8)> {
+    let rest = strip_any(s, &["nota", "rating"])?;
+    let (op, v) = if let Some(v) = rest.strip_prefix(">=") {
+        (">=", v)
+    } else if let Some(v) = rest.strip_prefix("<=") {
+        ("<=", v)
+    } else {
+        (
+            "=",
+            rest.strip_prefix(':').or_else(|| rest.strip_prefix('='))?,
+        )
+    };
+    v.parse::<u8>().ok().filter(|n| *n <= 5).map(|n| (op, n))
+}
+
+/// Página de faixas para a tabela.
+pub fn list_tracks(conn: &Connection, q: &TrackQuery) -> Result<TrackPage> {
+    let (where_sql, params) = where_clause(q);
+    let refs: Vec<&dyn ToSql> = params.iter().map(AsRef::as_ref).collect();
+
+    let total: i64 = conn.query_row(
+        &format!("SELECT count(*) FROM track t{where_sql}"),
+        refs.as_slice(),
+        |r| r.get(0),
+    )?;
+
+    let dir = if q.descending { "DESC" } else { "ASC" };
+    // Vazios sempre no fim, independente da direção.
+    let sql = format!(
+        "{SELECT}{where_sql} ORDER BY {col} IS NULL, {col} {dir}, t.title COLLATE NOCASE, t.id
+         LIMIT {limit} OFFSET {offset}",
+        col = q.sort.sql(),
+        limit = if q.limit == 0 { 200 } else { q.limit.min(2000) },
+        offset = q.offset,
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt
+        .query_map(refs.as_slice(), map_row)?
+        .collect::<Result<_, _>>()?;
+    Ok(TrackPage { rows, total })
+}
+
+/// Faixas por id (para atualizar linhas na tela após uma edição).
+pub fn tracks_by_ids(conn: &Connection, ids: &[TrackId]) -> Result<Vec<TrackRow>> {
+    let mut stmt = conn.prepare_cached(&format!("{SELECT} WHERE t.id = ?1"))?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(row) = stmt.query_map([id.0], map_row)?.next() {
+            out.push(row?);
+        }
+    }
+    Ok(out)
+}
+
+/// Gênero com contagem de faixas, para a navegação lateral e o gerenciador (spec §11).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct GenreCount {
+    pub id: GenreId,
+    pub name: String,
+    pub parent: Option<GenreId>,
+    pub color: String,
+    pub favorite: bool,
+    pub sort_order: i64,
+    pub tracks: i64,
+}
+
+pub fn genres_with_counts(conn: &Connection) -> Result<Vec<GenreCount>> {
+    let mut stmt = conn.prepare(
+        "SELECT g.id, g.name, g.parent_id, g.color, g.favorite, g.sort_order,
+            (SELECT count(*) FROM track t WHERE t.genre_id = g.id AND t.status != 'missing')
+         FROM genre g
+         ORDER BY g.favorite DESC, g.sort_order, g.name COLLATE NOCASE",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(GenreCount {
+            id: GenreId(r.get(0)?),
+            name: r.get(1)?,
+            parent: r.get::<_, Option<i64>>(2)?.map(GenreId),
+            color: r.get(3)?,
+            favorite: r.get(4)?,
+            sort_order: r.get(5)?,
+            tracks: r.get(6)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::library::{ScannedTrack, ensure_source, upsert_scanned};
+
+    fn seed() -> Connection {
+        let mut conn = crate::open_in_memory().unwrap();
+        let src = ensure_source(&conn, "/m", 0).unwrap();
+        let t = |rel: &str, title: &str, artist: &str, genre: Option<&str>, bpm: Option<f64>| {
+            ScannedTrack {
+                rel_path: rel.into(),
+                quick_hash: rel.into(),
+                format: rel.rsplit_once('.').map_or("mp3", |(_, e)| e).into(),
+                title: Some(title.into()),
+                artist: Some(artist.into()),
+                genre: genre.map(Into::into),
+                bpm,
+                ..Default::default()
+            }
+        };
+        let tx = conn.transaction().unwrap();
+        upsert_scanned(
+            &tx,
+            src,
+            &[
+                t(
+                    "a.wav",
+                    "Losing It",
+                    "Fisher",
+                    Some("Tech House"),
+                    Some(125.0),
+                ),
+                t(
+                    "b.mp3",
+                    "Jealous",
+                    "Mochakk",
+                    Some("Tech House"),
+                    Some(128.0),
+                ),
+                t(
+                    "c.mp3",
+                    "Hypnotized",
+                    "Purple Disco Machine",
+                    Some("House"),
+                    None,
+                ),
+                t("d.wav", "Afraid", "Black Coffee", None, Some(122.0)),
+            ],
+            0,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        conn.execute(
+            "UPDATE track SET rating = 4 WHERE rel_path IN ('a.wav', 'c.mp3')",
+            [],
+        )
+        .unwrap();
+        conn
+    }
+
+    fn titles(conn: &Connection, q: &TrackQuery) -> Vec<String> {
+        list_tracks(conn, q)
+            .unwrap()
+            .rows
+            .into_iter()
+            .filter_map(|r| r.title)
+            .collect()
+    }
+
+    fn search(conn: &Connection, s: &str) -> Vec<String> {
+        titles(
+            conn,
+            &TrackQuery {
+                search: s.into(),
+                sort: SortColumn::Title,
+                ..Default::default()
+            },
+        )
+    }
+
+    #[test]
+    fn views_and_sort() {
+        let conn = seed();
+        let all = list_tracks(&conn, &TrackQuery::default()).unwrap();
+        assert_eq!(all.total, 4);
+        assert_eq!(all.rows[0].artist.as_deref(), Some("Black Coffee"));
+        assert_eq!(
+            titles(
+                &conn,
+                &TrackQuery {
+                    view: View::NoGenre,
+                    ..Default::default()
+                }
+            ),
+            ["Afraid"]
+        );
+        assert_eq!(
+            titles(
+                &conn,
+                &TrackQuery {
+                    view: View::NoBpm,
+                    ..Default::default()
+                }
+            ),
+            ["Hypnotized"]
+        );
+        // BPM decrescente, vazio no fim.
+        let by_bpm = titles(
+            &conn,
+            &TrackQuery {
+                sort: SortColumn::Bpm,
+                descending: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(by_bpm, ["Jealous", "Losing It", "Afraid", "Hypnotized"]);
+    }
+
+    #[test]
+    fn search_syntax() {
+        let conn = seed();
+        assert_eq!(search(&conn, "fish"), ["Losing It"]);
+        assert_eq!(search(&conn, "purple disco"), ["Hypnotized"]);
+        assert_eq!(search(&conn, "bpm:124-128"), ["Jealous", "Losing It"]);
+        assert_eq!(search(&conn, "bpm:125"), ["Losing It"]);
+        assert_eq!(search(&conn, "genero:tech_house nota>=4"), ["Losing It"]);
+        assert_eq!(search(&conn, "sem:genero"), ["Afraid"]);
+        assert_eq!(search(&conn, "formato:wav"), ["Afraid", "Losing It"]);
+        // Aspas e operadores do FTS não quebram a consulta.
+        assert_eq!(search(&conn, "\"jeal OR"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn genre_counts() {
+        let conn = seed();
+        let g = genres_with_counts(&conn).unwrap();
+        let th = g.iter().find(|g| g.name == "Tech House").unwrap();
+        assert_eq!(th.tracks, 2);
+    }
+}
+
+/// Contrato com a UI: o JSON exatamente como `app/ui/src/lib/ipc` envia.
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod ipc_contract {
+    use super::*;
+
+    #[test]
+    fn deserializes_ui_query() {
+        let q: TrackQuery = serde_json::from_str(
+            r#"{"view":"no-genre","genre":3,"search":"bpm:120-128","sort":"bpm",
+                "descending":true,"offset":200,"limit":200}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (q.view, q.genre, q.sort),
+            (View::NoGenre, Some(GenreId(3)), SortColumn::Bpm)
+        );
+        let q: TrackQuery = serde_json::from_str(r#"{"view":"all","genre":null}"#).unwrap();
+        assert_eq!(q.limit, 0);
+    }
+
+    #[test]
+    fn serializes_row_fields_the_ui_reads() {
+        let row = TrackRow {
+            id: TrackId(1),
+            rel_path: "a.wav".into(),
+            title: None,
+            artist: None,
+            album: None,
+            version: None,
+            genre_id: Some(GenreId(2)),
+            genre: Some("House".into()),
+            genre_color: None,
+            rating: 3,
+            bpm: Some(125.0),
+            key: None,
+            year: None,
+            comment: None,
+            duration_ms: None,
+            format: "wav".into(),
+            bitrate: None,
+            status: "ok".into(),
+            dirty: true,
+        };
+        let v = serde_json::to_value(&row).unwrap();
+        assert_eq!(v["id"], 1);
+        assert_eq!(v["genre_id"], 2);
+        assert_eq!(v["dirty"], true);
+        assert_eq!(v["key"], serde_json::Value::Null);
+    }
+}

@@ -7,6 +7,7 @@
 
 mod commands;
 mod error;
+mod library;
 mod scan;
 mod state;
 
@@ -35,6 +36,13 @@ pub fn run() {
             scan::scan_start,
             scan::scan_cancel,
             scan::library_stats,
+            library::library_query,
+            library::genres_list,
+            library::tracks_update,
+            library::history_undo,
+            library::history_redo,
+            library::history_state,
+            library::track_history,
         ])
         .run(tauri::generate_context!());
 

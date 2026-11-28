@@ -1,0 +1,68 @@
+## Biblioteca (spec §10).
+
+lib-section-library = Biblioteca
+lib-section-genres = Gêneros
+lib-section-folders = Pastas
+lib-view-all = Todas
+lib-view-no-genre = Sem gênero
+lib-view-no-bpm = Sem BPM
+lib-view-unreadable = Ilegíveis
+lib-view-missing = Ausentes
+lib-view-dirty = Não gravadas
+lib-search-placeholder = Buscar…  ex.: bpm:124-128 genero:house nota>=3
+lib-count = { $shown } de { $total }
+lib-selected = { $count ->
+    [one] 1 selecionada
+   *[other] { $count } selecionadas
+}
+lib-empty = Nenhuma faixa aqui.
+lib-empty-scan = Escaneie uma pasta para começar.
+lib-rescan = Escanear de novo
+
+col-title = Título
+col-artist = Artista
+col-genre = Gênero
+col-bpm = BPM
+col-key = Tom
+col-rating = Nota
+col-duration = Tempo
+col-format = Formato
+
+## Campos (inspetor e histórico)
+field-title = Título
+field-artist = Artista
+field-album = Álbum
+field-version = Versão
+field-genre = Gênero
+field-rating = Nota
+field-bpm = BPM
+field-key = Tom
+field-year = Ano
+field-comment = Comentário
+
+inspector-batch = Edição em lote
+inspector-tracks = { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+inspector-various = ‹vários›
+inspector-empty = Selecione uma ou mais faixas
+inspector-file = Arquivo
+inspector-history = Histórico do arquivo
+inspector-not-written = Alteração ainda não gravada no arquivo
+
+## Histórico (spec §4.4)
+history-edit = { $fields } em { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+history-undone = Desfeito: { $what }
+history-redone = Refeito: { $what }
+history-nothing-undo = Nada para desfazer
+history-nothing-redo = Nada para refazer
+history-empty = Nenhuma alteração registrada
+history-origin-user = Você
+history-origin-garimpo = Garimpo
+history-origin-external = Fora do app
+history-undone-tag = desfeito
+history-close = Fechar

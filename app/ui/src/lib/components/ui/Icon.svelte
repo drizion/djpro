@@ -14,6 +14,18 @@
     dup: 'M5 3h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 9h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z',
     convert: 'M4 7h13l-3-3M20 17H7l3 3',
     chevron: 'M9 6l6 6-6 6',
+    down: 'M6 9l6 6 6-6',
+    list: 'M8 6h13M8 12h13M8 18h13M3 6h0M3 12h0M3 18h0',
+    headphones: 'M3 18v-6a9 9 0 0 1 18 0v6M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z',
+    export: 'M12 3v12M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
+    plug: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4',
+    settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1',
+    music: 'M9 18V5l12-2v13M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+    sparkle: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z',
+    trash: 'M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15',
+    undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
+    redo: 'M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3',
+    pencil: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
   } as const;
   export type IconName = keyof typeof icons;
 </script>

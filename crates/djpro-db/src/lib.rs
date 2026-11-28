@@ -9,8 +9,10 @@
 //! Repositórios (faixas, gêneros, histórico...) entram como módulos deste crate,
 //! recebendo `&Connection`/`&Transaction` — nada de SQL espalhado em outros crates.
 
+pub mod edit;
 pub mod history;
 pub mod library;
+pub mod query;
 
 use std::path::Path;
 
@@ -28,6 +30,18 @@ pub enum Error {
     Migration(#[from] rusqlite_migration::Error),
     #[error("falha de E/S: {0}")]
     Io(#[from] std::io::Error),
+    #[error("valor inválido para {field}: {value:?}")]
+    Invalid { field: &'static str, value: String },
+}
+
+impl Error {
+    /// Código estável para a UI (`erro-<código>` no i18n).
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Invalid { .. } => "invalid-value",
+            _ => "io",
+        }
+    }
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

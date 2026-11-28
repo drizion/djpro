@@ -6,6 +6,8 @@
   import { fmt, t } from '../i18n';
   import { go } from '../stores/router.svelte';
   import { scan } from '../stores/scan.svelte';
+  import { lib } from '../stores/library.svelte';
+  import type { View } from '../ipc';
 
   const stats = $derived(scan.stats);
   const total = $derived(stats?.total ?? 0);
@@ -20,18 +22,33 @@
   };
   const colorOf = (f: string) => formatColors[f] ?? 'var(--text-muted)';
 
-  type Health = { key: string; count: number; icon: IconName; tone: 'warning' | 'danger' | 'muted' };
+  type Health = {
+    key: string;
+    count: number;
+    icon: IconName;
+    tone: 'warning' | 'danger' | 'muted';
+    /** Abre a biblioteca já filtrada (spec §6.5). */
+    view?: View;
+    search?: string;
+  };
   const health = $derived<Health[]>(
     stats
       ? ([
-          { key: 'result-missing-artist', count: stats.missing_artist, icon: 'alert', tone: 'warning' },
-          { key: 'result-missing-genre', count: stats.missing_genre, icon: 'alert', tone: 'warning' },
-          { key: 'result-missing-bpm', count: stats.missing_bpm, icon: 'waveform', tone: 'muted' },
+          { key: 'result-missing-artist', count: stats.missing_artist, icon: 'alert', tone: 'warning', search: 'sem:artista' },
+          { key: 'result-missing-genre', count: stats.missing_genre, icon: 'alert', tone: 'warning', view: 'no-genre' },
+          { key: 'result-missing-bpm', count: stats.missing_bpm, icon: 'waveform', tone: 'muted', view: 'no-bpm' },
           { key: 'result-duplicates', count: stats.possible_duplicates, icon: 'dup', tone: 'danger' },
-          { key: 'result-unreadable', count: stats.corrupt, icon: 'x', tone: 'danger' },
+          { key: 'result-unreadable', count: stats.corrupt, icon: 'x', tone: 'danger', view: 'unreadable' },
         ] satisfies Health[]).filter((h) => h.count > 0)
       : [],
   );
+
+  function openFiltered(h: Health): void {
+    lib.query.view = h.view ?? 'all';
+    lib.query.genre = null;
+    lib.query.search = h.search ?? '';
+    go('library');
+  }
 
   let chosen = $state<'convert' | 'analyze' | 'classify' | null>(null);
   const action = $derived(chosen ?? (wavCount > 0 ? 'convert' : 'analyze'));
@@ -59,7 +76,7 @@
   {#if health.length}
     <div class="health">
       {#each health as h (h.key)}
-        <button class="chip {h.tone}" onclick={() => go('library')}>
+        <button class="chip {h.tone}" onclick={() => openFiltered(h)}>
           <Icon name={h.icon} />
           {t(h.key, { count: fmt.number(h.count) })}
           <Icon name="chevron" size={12} />

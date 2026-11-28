@@ -51,18 +51,16 @@ pub(crate) fn workspace_create(
     name: String,
 ) -> IpcResult<WorkspaceDto> {
     let ws = Workspace::create(&file, name)?;
-    djpro_db::open(&ws.cache_dir())?;
     let dto = WorkspaceDto::from(&ws);
-    *lock(&state) = Some(ws);
+    state.set_workspace(ws)?;
     Ok(dto)
 }
 
 #[tauri::command]
 pub(crate) fn workspace_open(state: State<'_, AppState>, file: PathBuf) -> IpcResult<WorkspaceDto> {
     let ws = Workspace::open(&file)?;
-    djpro_db::open(&ws.cache_dir())?;
     let dto = WorkspaceDto::from(&ws);
-    *lock(&state) = Some(ws);
+    state.set_workspace(ws)?;
     Ok(dto)
 }
 

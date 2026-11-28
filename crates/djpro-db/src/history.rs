@@ -21,13 +21,25 @@ pub struct NewAction<'a> {
     pub at_unix: i64,
 }
 
-/// Registra uma ação e suas alterações de forma atômica.
+/// Registra uma ação e suas alterações de forma atômica (transação própria).
 pub fn record(
     conn: &mut Connection,
     action: &NewAction<'_>,
     changes: &[Change],
 ) -> Result<ActionId> {
     let tx = conn.transaction()?;
+    let id = record_in(&tx, action, changes)?;
+    tx.commit()?;
+    Ok(id)
+}
+
+/// Registra dentro de uma transação já aberta: use junto com a mudança que a ação descreve,
+/// para que dado e histórico sejam gravados juntos ou nenhum dos dois.
+pub fn record_in(
+    tx: &rusqlite::Transaction<'_>,
+    action: &NewAction<'_>,
+    changes: &[Change],
+) -> Result<ActionId> {
     tx.execute(
         "INSERT INTO history_action (at, kind, description_key, description_args_json, origin, screen)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -57,12 +69,11 @@ pub fn record(
             ])?;
         }
     }
-    tx.commit()?;
     Ok(id)
 }
 
 /// Linha do histórico de uma entidade (ex.: uma faixa), da mais recente para a mais antiga.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct EntityHistoryEntry {
     pub action: ActionId,
     pub at_unix: i64,

@@ -36,9 +36,9 @@ impl From<djpro_core::Error> for IpcError {
 
 impl From<djpro_db::Error> for IpcError {
     fn from(e: djpro_db::Error) -> Self {
-        tracing::error!(error = %e, "erro de banco");
+        tracing::warn!(error = %e, "erro de banco");
         Self {
-            code: "io",
+            code: e.code(),
             detail: e.to_string(),
         }
     }

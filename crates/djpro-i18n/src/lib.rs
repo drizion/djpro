@@ -22,6 +22,10 @@ const LOCALES: &[(&str, &[(&str, &str)])] = &[(
             include_str!("../../../locales/pt-BR/inicio.ftl"),
         ),
         (
+            "biblioteca.ftl",
+            include_str!("../../../locales/pt-BR/biblioteca.ftl"),
+        ),
+        (
             "erros.ftl",
             include_str!("../../../locales/pt-BR/erros.ftl"),
         ),

@@ -9,4 +9,5 @@ erro-invalid-rating = A nota deve ser de 0 a 5 estrelas.
 erro-no-workspace = Nenhuma área de trabalho aberta.
 erro-scan-running = Já existe um escaneamento em andamento.
 erro-invalid-exclude = Um padrão de exclusão de pastas é inválido.
+erro-invalid-value = Valor inválido para este campo.
 erro-desconhecido = Algo deu errado.

@@ -1,0 +1,226 @@
+/**
+ * Biblioteca simulada para o modo `?mock`: faixas geradas, consulta com filtros parecidos com os
+ * do backend e edição com desfazer/refazer em memória. Só para desenvolvimento.
+ */
+import type {
+  ActionSummary,
+  ChangeResult,
+  Edit,
+  GenreCount,
+  HistoryEntry,
+  TrackPage,
+  TrackQuery,
+  TrackRow,
+} from '../ipc';
+
+const GENRES: [string, string][] = [
+  ['House', '#7C5CFF'],
+  ['Tech House', '#00C2A8'],
+  ['Techno', '#FF4D5E'],
+  ['Afro House', '#F2A93B'],
+  ['Deep House', '#2E7CF6'],
+  ['Funk', '#3DDC84'],
+];
+const SONGS: [string, string][] = [
+  ['Hypnotized', 'Purple Disco Machine'],
+  ['Losing It', 'Fisher'],
+  ['Jealous', 'Mochakk'],
+  ['Sweet Disposition', 'John Summit'],
+  ['Rumble', 'Skrillex, Fred again..'],
+  ['Body Language', 'MK'],
+  ['Cola', 'CamelPhat'],
+  ['Move Your Body', 'Öwnboss, Sevek'],
+  ['Drugs From Amsterdam', 'Mau P'],
+  ['On My Knees', 'RÜFÜS DU SOL'],
+  ['Pump The Brakes', 'Dom Dolla'],
+  ['Lose Control', 'Meduza, Becky Hill'],
+  ['Afraid', 'Black Coffee'],
+  ['Tangerine', 'Rampa'],
+  ['Groove Jet', 'Gorgon City'],
+  ['Nightmoves', 'Rossi.'],
+  ['Sorry', 'Joel Corry'],
+  ['Hungry', 'Patrick Topping'],
+];
+const KEYS = ['1A', '2A', '3A', '4A', '5A', '6A', '7A', '8A', '9A', '10A', '11B', '6B', '8B'];
+const FORMATS = ['mp3', 'wav', 'flac', 'aiff'];
+
+function rand(seed: number): () => number {
+  let s = seed;
+  return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+}
+
+const rnd = rand(42);
+const tracks: TrackRow[] = Array.from({ length: 2847 }, (_, i) => {
+  const [title, artist] = SONGS[i % SONGS.length] as [string, string];
+  const g = rnd() < 0.32 ? null : (GENRES[Math.floor(rnd() * GENRES.length)] as [string, string]);
+  const format = FORMATS[Math.floor(rnd() * FORMATS.length)] as string;
+  return {
+    id: i + 1,
+    rel_path: `${g?.[0] ?? 'Sem gênero'}/${artist} - ${title} ${i}.${format}`,
+    title: i < SONGS.length ? title : `${title} ${i}`,
+    artist: rnd() < 0.02 ? null : artist,
+    album: null,
+    version: rnd() < 0.3 ? 'Extended Mix' : null,
+    genre_id: g ? GENRES.indexOf(g) + 1 : null,
+    genre: g?.[0] ?? null,
+    genre_color: g?.[1] ?? null,
+    rating: rnd() < 0.4 ? 0 : Math.ceil(rnd() * 5),
+    bpm: rnd() < 0.7 ? null : 118 + Math.round(rnd() * 12),
+    key: KEYS[Math.floor(rnd() * KEYS.length)] ?? null,
+    year: 2015 + Math.floor(rnd() * 11),
+    comment: null,
+    duration_ms: 240_000 + Math.floor(rnd() * 200_000),
+    format,
+    bitrate: format === 'mp3' ? (rnd() < 0.1 ? 192 : 320) : 1411,
+    status: 'ok',
+    dirty: false,
+  };
+});
+
+type Change = { id: number; field: Edit['field']; old: string | null; neu: string | null };
+type Action = ActionSummary & { changes: Change[]; undone: boolean; at: number };
+const actions: Action[] = [];
+
+function get(t: TrackRow, f: Edit['field']): string | null {
+  const v = { genre: t.genre, key: t.key }[f as 'genre' | 'key'] ?? (t as Record<string, unknown>)[f];
+  return v == null ? (f === 'rating' ? '0' : null) : String(v);
+}
+
+function set(t: TrackRow, f: Edit['field'], v: string | null): void {
+  t.dirty = true;
+  if (f === 'genre') {
+    const idx = GENRES.findIndex(([n]) => n.toLowerCase() === v?.toLowerCase());
+    if (v && idx < 0) GENRES.push([v, '#8A90A0']);
+    const g = v ? GENRES[idx < 0 ? GENRES.length - 1 : idx] : undefined;
+    t.genre = g?.[0] ?? null;
+    t.genre_color = g?.[1] ?? null;
+    t.genre_id = g ? GENRES.indexOf(g) + 1 : null;
+  } else if (f === 'rating') t.rating = Number(v ?? 0);
+  else if (f === 'bpm' || f === 'year') (t as Record<string, unknown>)[f] = v == null ? null : Number(v);
+  else (t as Record<string, unknown>)[f] = v;
+}
+
+function state(action: ActionSummary | null, ids: number[]): ChangeResult {
+  const active = actions.filter((a) => !a.undone);
+  const lastActive = active.at(-1)?.id ?? 0;
+  return {
+    action,
+    rows: tracks.filter((t) => ids.includes(t.id)).map((t) => ({ ...t })),
+    can_undo: active.length > 0,
+    can_redo: actions.some((a) => a.undone && a.id > lastActive),
+  };
+}
+
+export const mockLibrary = {
+  query(q: TrackQuery): TrackPage {
+    let list = tracks.filter((t) => (q.view === 'missing' ? t.status === 'missing' : t.status !== 'missing'));
+    if (q.view === 'no-genre') list = list.filter((t) => !t.genre);
+    if (q.view === 'no-bpm') list = list.filter((t) => t.bpm == null);
+    if (q.view === 'dirty') list = list.filter((t) => t.dirty);
+    if (q.genre != null) list = list.filter((t) => t.genre_id === q.genre);
+    for (const w of q.search.toLowerCase().split(/\s+/).filter(Boolean)) {
+      const bpm = /^bpm:(\d+)-(\d+)$/.exec(w);
+      if (bpm) list = list.filter((t) => t.bpm != null && t.bpm >= Number(bpm[1]) && t.bpm <= Number(bpm[2]));
+      else if (w === 'sem:genero') list = list.filter((t) => !t.genre);
+      else list = list.filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(w));
+    }
+    const key = (t: TrackRow): string | number | null =>
+      ({
+        artist: t.artist?.toLowerCase(),
+        title: t.title?.toLowerCase(),
+        genre: t.genre?.toLowerCase(),
+        bpm: t.bpm,
+        key: t.key,
+        rating: t.rating,
+        duration: t.duration_ms,
+        format: t.format,
+        added: t.id,
+      })[q.sort] ?? null;
+    list = [...list].sort((a, b) => {
+      const [x, y] = [key(a), key(b)];
+      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+      const c = x < y ? -1 : x > y ? 1 : 0;
+      return q.descending ? -c : c;
+    });
+    return { total: list.length, rows: list.slice(q.offset, q.offset + (q.limit || 200)).map((t) => ({ ...t })) };
+  },
+
+  genres(): GenreCount[] {
+    return GENRES.map(([name, color], i) => ({
+      id: i + 1,
+      name,
+      color,
+      parent: null,
+      favorite: i < 5,
+      sort_order: i,
+      tracks: tracks.filter((t) => t.genre_id === i + 1).length,
+    }));
+  },
+
+  update(ids: number[], edits: Edit[]): ChangeResult {
+    const changes: Change[] = [];
+    for (const t of tracks.filter((t) => ids.includes(t.id))) {
+      for (const e of edits) {
+        const neu = e.value?.trim() ? e.value.trim() : e.field === 'rating' ? '0' : null;
+        const old = get(t, e.field);
+        if (old === neu) continue;
+        set(t, e.field, neu);
+        changes.push({ id: t.id, field: e.field, old, neu });
+      }
+    }
+    if (!changes.length) return state(null, []);
+    // Ação nova descarta o "refazer".
+    for (let i = actions.length - 1; i >= 0; i--) if (actions[i]?.undone) actions.splice(i, 1);
+    const touched = [...new Set(changes.map((c) => c.id))];
+    const a: Action = {
+      id: (actions.at(-1)?.id ?? 0) + 1,
+      description_key: 'history-edit',
+      args_json: JSON.stringify({ count: touched.length, fields: edits.map((e) => e.field) }),
+      tracks: touched,
+      changes,
+      undone: false,
+      at: Math.floor(Date.now() / 1000),
+    };
+    actions.push(a);
+    return state(a, touched);
+  },
+
+  undo(): ChangeResult {
+    const a = actions.filter((x) => !x.undone).at(-1);
+    if (!a) return state(null, []);
+    for (const c of [...a.changes].reverse()) set(tracks[c.id - 1] as TrackRow, c.field, c.old);
+    a.undone = true;
+    return state(a, a.tracks);
+  },
+
+  redo(): ChangeResult {
+    const a = actions.find((x) => x.undone);
+    if (!a) return state(null, []);
+    for (const c of a.changes) set(tracks[c.id - 1] as TrackRow, c.field, c.neu);
+    a.undone = false;
+    return state(a, a.tracks);
+  },
+
+  history(id: number): HistoryEntry[] {
+    return actions
+      .flatMap((a) =>
+        a.changes
+          .filter((c) => c.id === id)
+          .map((c) => ({
+            action: a.id,
+            at_unix: a.at,
+            origin: 'user',
+            field: c.field,
+            old_value: c.old,
+            new_value: c.neu,
+            undone: a.undone,
+          })),
+      )
+      .reverse();
+  },
+
+  state: () => {
+    const s = state(null, []);
+    return { can_undo: s.can_undo, can_redo: s.can_redo };
+  },
+};

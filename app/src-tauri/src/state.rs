@@ -1,13 +1,44 @@
 //! Estado global do app (gerenciado pelo Tauri).
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use djpro_core::{jobs::CancelToken, workspace::Workspace};
+use rusqlite::Connection;
+
+use crate::error::{IpcError, IpcResult};
 
 #[derive(Debug, Default)]
 pub(crate) struct AppState {
     /// Área de trabalho aberta (por enquanto uma por processo).
     pub workspace: Mutex<Option<Workspace>>,
+    /// Conexão da UI com o banco da área aberta. Jobs em segundo plano abrem a sua própria
+    /// (o SQLite em modo WAL permite leitura e escrita concorrentes).
+    pub db: Mutex<Option<Connection>>,
     /// Escaneamento em andamento, se houver.
     pub scan: Mutex<Option<CancelToken>>,
+}
+
+/// Mutex envenenado não deve derrubar o app: recupera o valor interno.
+pub(crate) fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl AppState {
+    /// Abre a área de trabalho: guarda o arquivo e a conexão com o banco.
+    pub(crate) fn set_workspace(&self, ws: Workspace) -> IpcResult<()> {
+        let conn = djpro_db::open(&ws.cache_dir())?;
+        *guard(&self.db) = Some(conn);
+        *guard(&self.workspace) = Some(ws);
+        Ok(())
+    }
+
+    /// Executa `f` com a conexão do banco da área aberta.
+    pub(crate) fn with_db<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, djpro_db::Error>,
+    ) -> IpcResult<T> {
+        let mut g = guard(&self.db);
+        let conn = g.as_mut().ok_or_else(IpcError::no_workspace)?;
+        Ok(f(conn)?)
+    }
 }

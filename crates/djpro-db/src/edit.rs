@@ -1,0 +1,566 @@
+//! Edição de metadados com histórico (spec §4.4, §10.2–10.3).
+//!
+//! Toda edição vira **uma ação** no histórico, com uma alteração por faixa e campo, na mesma
+//! transação. Desfazer aplica os valores antigos; refazer, os novos. Refazer só é possível
+//! enquanto nenhuma ação nova foi registrada depois do desfazer (pilha clássica).
+//!
+//! As edições ficam no banco com `dirty = 1` até serem gravadas nos arquivos (spec §10.6).
+
+use djpro_core::{
+    history::{ActionKind, Change, Entity, Origin},
+    ids::{ActionId, TrackId},
+};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+
+use crate::{Error, Result, library::genre_get_or_create};
+
+/// Campos editáveis de uma faixa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Field {
+    Title,
+    Artist,
+    Album,
+    Version,
+    Genre,
+    Rating,
+    Bpm,
+    Key,
+    Year,
+    Comment,
+}
+
+impl Field {
+    pub const ALL: [Self; 10] = [
+        Self::Title,
+        Self::Artist,
+        Self::Album,
+        Self::Version,
+        Self::Genre,
+        Self::Rating,
+        Self::Bpm,
+        Self::Key,
+        Self::Year,
+        Self::Comment,
+    ];
+
+    /// Nome estável (histórico, IPC, i18n `field-<chave>`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Title => "title",
+            Self::Artist => "artist",
+            Self::Album => "album",
+            Self::Version => "version",
+            Self::Genre => "genre",
+            Self::Rating => "rating",
+            Self::Bpm => "bpm",
+            Self::Key => "key",
+            Self::Year => "year",
+            Self::Comment => "comment",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.key() == k)
+    }
+
+    /// Expressão SQL que lê o valor atual como texto (gênero pelo nome).
+    fn read_sql(self) -> &'static str {
+        match self {
+            Self::Title => "title",
+            Self::Artist => "artist",
+            Self::Album => "album",
+            Self::Version => "version",
+            Self::Genre => "(SELECT name FROM genre WHERE id = track.genre_id)",
+            Self::Rating => "CAST(rating AS TEXT)",
+            Self::Bpm => "bpm",
+            Self::Key => "musical_key",
+            Self::Year => "CAST(year AS TEXT)",
+            Self::Comment => "comment",
+        }
+    }
+}
+
+/// Uma alteração pedida pela UI: campo + novo valor (texto; `None` apaga).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct Edit {
+    pub field: Field,
+    pub value: Option<String>,
+}
+
+/// Normaliza e valida o valor. Texto vazio vira `None`.
+fn normalize(field: Field, value: Option<&str>) -> Result<Option<String>> {
+    let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(match field {
+            Field::Rating => Some("0".into()),
+            _ => None,
+        });
+    };
+    let invalid = || Error::Invalid {
+        field: field.key(),
+        value: v.to_owned(),
+    };
+    Ok(Some(match field {
+        Field::Rating => {
+            let n: u8 = v.parse().map_err(|_| invalid())?;
+            if n > 5 {
+                return Err(invalid());
+            }
+            n.to_string()
+        }
+        Field::Bpm => {
+            let n: f64 = v.replace(',', ".").parse().map_err(|_| invalid())?;
+            if !(40.0..=300.0).contains(&n) {
+                return Err(invalid());
+            }
+            format!("{n:.2}")
+        }
+        Field::Year => {
+            let n: i32 = v.parse().map_err(|_| invalid())?;
+            if !(1900..=2100).contains(&n) {
+                return Err(invalid());
+            }
+            n.to_string()
+        }
+        _ => v.to_owned(),
+    }))
+}
+
+/// Grava um valor (já normalizado) no campo da faixa.
+fn write(
+    tx: &Transaction<'_>,
+    id: TrackId,
+    field: Field,
+    value: Option<&str>,
+    now: i64,
+) -> Result<()> {
+    let sql = match field {
+        Field::Genre => {
+            let gid = value
+                .map(|name| genre_get_or_create(tx, name))
+                .transpose()?;
+            tx.execute(
+                "UPDATE track SET genre_id = ?1, dirty = 1, updated_at = ?2 WHERE id = ?3",
+                params![gid.map(|g| g.0), now, id.0],
+            )?;
+            return Ok(());
+        }
+        Field::Title => "title",
+        Field::Artist => "artist",
+        Field::Album => "album",
+        Field::Version => "version",
+        Field::Rating => "rating",
+        Field::Bpm => "bpm",
+        Field::Key => "musical_key",
+        Field::Year => "year",
+        Field::Comment => "comment",
+    };
+    tx.execute(
+        &format!("UPDATE track SET {sql} = ?1, dirty = 1, updated_at = ?2 WHERE id = ?3"),
+        params![value, now, id.0],
+    )?;
+    Ok(())
+}
+
+fn read(tx: &Transaction<'_>, id: TrackId, field: Field) -> Result<Option<String>> {
+    let v: Option<Option<String>> = tx
+        .query_row(
+            &format!("SELECT {} FROM track WHERE id = ?1", field.read_sql()),
+            [id.0],
+            |r| {
+                // BPM é REAL: formata como os valores novos para comparar texto com texto.
+                if field == Field::Bpm {
+                    Ok(r.get::<_, Option<f64>>(0)?.map(|n| format!("{n:.2}")))
+                } else {
+                    r.get(0)
+                }
+            },
+        )
+        .optional()?;
+    Ok(v.flatten())
+}
+
+/// Resumo de uma ação, para a notificação "Desfeito: …" e o painel de histórico.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ActionSummary {
+    pub id: ActionId,
+    pub description_key: String,
+    pub args_json: Option<String>,
+    pub tracks: Vec<TrackId>,
+}
+
+/// Aplica as edições em todas as faixas, registrando uma ação. Campos que já têm o valor pedido
+/// são ignorados; se nada mudar, nenhuma ação é criada (`Ok(None)`).
+pub fn apply(
+    conn: &mut Connection,
+    ids: &[TrackId],
+    edits: &[Edit],
+    origin: &Origin,
+    screen: Option<&str>,
+    now: i64,
+) -> Result<Option<ActionSummary>> {
+    let normalized: Vec<(Field, Option<String>)> = edits
+        .iter()
+        .map(|e| Ok((e.field, normalize(e.field, e.value.as_deref())?)))
+        .collect::<Result<_>>()?;
+
+    let tx = conn.transaction()?;
+    let mut changes = Vec::new();
+    for &id in ids {
+        for (field, new) in &normalized {
+            let old = read(&tx, id, *field)?;
+            // Gênero compara sem caixa: "house" e "House" são o mesmo gênero.
+            let same = if *field == Field::Genre {
+                old.as_deref().map(str::to_lowercase) == new.as_deref().map(str::to_lowercase)
+            } else {
+                old == *new
+            };
+            if same {
+                continue;
+            }
+            write(&tx, id, *field, new.as_deref(), now)?;
+            changes.push(Change {
+                entity: Entity::Track,
+                entity_id: id.0,
+                field: field.key().to_owned(),
+                old_value: old,
+                new_value: new.clone(),
+            });
+        }
+    }
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    let fields: Vec<&str> = normalized.iter().map(|(f, _)| f.key()).collect();
+    let mut touched: Vec<TrackId> = changes.iter().map(|c| TrackId(c.entity_id)).collect();
+    touched.dedup();
+    let args = format!(
+        "{{\"count\":{},\"fields\":[{}]}}",
+        touched.len(),
+        fields
+            .iter()
+            .map(|f| format!("\"{f}\""))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let id = crate::history::record_in(
+        &tx,
+        &crate::history::NewAction {
+            kind: ActionKind::Metadata,
+            origin,
+            description_key: "history-edit",
+            description_args_json: Some(&args),
+            screen,
+            at_unix: now,
+        },
+        &changes,
+    )?;
+    tx.commit()?;
+    Ok(Some(ActionSummary {
+        id,
+        description_key: "history-edit".into(),
+        args_json: Some(args),
+        tracks: touched,
+    }))
+}
+
+/// Desfaz a ação mais recente ainda ativa. `Ok(None)` se não há o que desfazer.
+pub fn undo(conn: &mut Connection, now: i64) -> Result<Option<ActionSummary>> {
+    let tx = conn.transaction()?;
+    let target: Option<(i64, String, Option<String>)> = tx
+        .query_row(
+            "SELECT id, description_key, description_args_json FROM history_action
+             WHERE undone_at IS NULL AND kind = 'metadata' ORDER BY id DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((id, key, args)) = target else {
+        return Ok(None);
+    };
+    let tracks = replay(&tx, id, true, now)?;
+    tx.execute(
+        "UPDATE history_action SET undone_at = ?1 WHERE id = ?2",
+        params![now, id],
+    )?;
+    tx.commit()?;
+    Ok(Some(ActionSummary {
+        id: ActionId(id),
+        description_key: key,
+        args_json: args,
+        tracks,
+    }))
+}
+
+/// Refaz a última ação desfeita, se nenhuma ação nova foi registrada depois dela.
+pub fn redo(conn: &mut Connection, now: i64) -> Result<Option<ActionSummary>> {
+    let tx = conn.transaction()?;
+    let target: Option<(i64, String, Option<String>)> = tx
+        .query_row(
+            "SELECT id, description_key, description_args_json FROM history_action
+             WHERE undone_at IS NOT NULL AND kind = 'metadata'
+               AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL), 0)
+             ORDER BY undone_at DESC, id ASC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((id, key, args)) = target else {
+        return Ok(None);
+    };
+    let tracks = replay(&tx, id, false, now)?;
+    tx.execute(
+        "UPDATE history_action SET undone_at = NULL WHERE id = ?1",
+        [id],
+    )?;
+    tx.commit()?;
+    Ok(Some(ActionSummary {
+        id: ActionId(id),
+        description_key: key,
+        args_json: args,
+        tracks,
+    }))
+}
+
+/// Reaplica as alterações de uma ação: valores antigos (`back = true`) ou novos.
+fn replay(tx: &Transaction<'_>, action: i64, back: bool, now: i64) -> Result<Vec<TrackId>> {
+    let order = if back { "DESC" } else { "ASC" };
+    let mut stmt = tx.prepare(&format!(
+        "SELECT entity_id, field, old_value, new_value FROM change_log
+         WHERE action_id = ?1 AND entity = 'track' ORDER BY id {order}"
+    ))?;
+    let rows: Vec<(i64, String, Option<String>, Option<String>)> = stmt
+        .query_map([action], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    let mut tracks = Vec::new();
+    for (id, field, old, new) in rows {
+        let Some(f) = Field::from_key(&field) else {
+            continue;
+        };
+        let value = if back { old } else { new };
+        write(tx, TrackId(id), f, value.as_deref(), now)?;
+        if tracks.last() != Some(&TrackId(id)) {
+            tracks.push(TrackId(id));
+        }
+    }
+    tracks.sort_unstable();
+    tracks.dedup();
+    Ok(tracks)
+}
+
+/// Há algo para desfazer/refazer? (estado dos botões e atalhos)
+pub fn can_undo_redo(conn: &Connection) -> Result<(bool, bool)> {
+    let undo: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NULL AND kind = 'metadata')",
+        [],
+        |r| r.get(0),
+    )?;
+    let redo: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NOT NULL AND kind = 'metadata'
+            AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL), 0))",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok((undo, redo))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::{
+        library::{ScannedTrack, ensure_source, upsert_scanned},
+        query::{TrackQuery, list_tracks, tracks_by_ids},
+    };
+
+    fn seed() -> (Connection, Vec<TrackId>) {
+        let mut conn = crate::open_in_memory().unwrap();
+        let src = ensure_source(&conn, "/m", 0).unwrap();
+        let tx = conn.transaction().unwrap();
+        let mk = |rel: &str, title: &str| ScannedTrack {
+            rel_path: rel.into(),
+            quick_hash: rel.into(),
+            format: "wav".into(),
+            title: Some(title.into()),
+            genre: Some("House".into()),
+            ..Default::default()
+        };
+        upsert_scanned(&tx, src, &[mk("a.wav", "A"), mk("b.wav", "B")], 0).unwrap();
+        tx.commit().unwrap();
+        let ids = list_tracks(&conn, &TrackQuery::default())
+            .unwrap()
+            .rows
+            .iter()
+            .map(|r| r.id)
+            .collect();
+        (conn, ids)
+    }
+
+    fn edit(field: Field, v: &str) -> Edit {
+        Edit {
+            field,
+            value: Some(v.into()),
+        }
+    }
+
+    #[test]
+    fn batch_edit_undo_redo() {
+        let (mut conn, ids) = seed();
+        let user = Origin::User;
+        let a = apply(
+            &mut conn,
+            &ids,
+            &[edit(Field::Genre, "Tech House"), edit(Field::Rating, "4")],
+            &user,
+            None,
+            10,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(a.tracks.len(), 2);
+        let rows = tracks_by_ids(&conn, &ids).unwrap();
+        assert!(
+            rows.iter()
+                .all(|r| r.genre.as_deref() == Some("Tech House") && r.rating == 4 && r.dirty)
+        );
+
+        // Histórico por faixa registra antes → depois.
+        let h = crate::history::for_entity(&conn, Entity::Track, ids[0].0).unwrap();
+        let g = h.iter().find(|e| e.field == "genre").unwrap();
+        assert_eq!(
+            (g.old_value.as_deref(), g.new_value.as_deref()),
+            (Some("House"), Some("Tech House"))
+        );
+
+        assert_eq!(can_undo_redo(&conn).unwrap(), (true, false));
+        undo(&mut conn, 11).unwrap().unwrap();
+        let rows = tracks_by_ids(&conn, &ids).unwrap();
+        assert!(
+            rows.iter()
+                .all(|r| r.genre.as_deref() == Some("House") && r.rating == 0)
+        );
+        assert_eq!(can_undo_redo(&conn).unwrap(), (false, true));
+
+        redo(&mut conn, 12).unwrap().unwrap();
+        let rows = tracks_by_ids(&conn, &ids).unwrap();
+        assert!(
+            rows.iter()
+                .all(|r| r.genre.as_deref() == Some("Tech House") && r.rating == 4)
+        );
+    }
+
+    #[test]
+    fn new_action_clears_redo() {
+        let (mut conn, ids) = seed();
+        let user = Origin::User;
+        apply(
+            &mut conn,
+            &ids[..1],
+            &[edit(Field::Title, "X")],
+            &user,
+            None,
+            1,
+        )
+        .unwrap();
+        undo(&mut conn, 2).unwrap();
+        apply(
+            &mut conn,
+            &ids[..1],
+            &[edit(Field::Artist, "Y")],
+            &user,
+            None,
+            3,
+        )
+        .unwrap();
+        assert!(redo(&mut conn, 4).unwrap().is_none());
+    }
+
+    #[test]
+    fn multiple_undos_redo_in_order() {
+        let (mut conn, ids) = seed();
+        let user = Origin::User;
+        let one = &ids[..1];
+        apply(&mut conn, one, &[edit(Field::Title, "1")], &user, None, 1).unwrap();
+        apply(&mut conn, one, &[edit(Field::Title, "2")], &user, None, 2).unwrap();
+        undo(&mut conn, 3).unwrap();
+        undo(&mut conn, 3).unwrap();
+        let title = |c: &Connection| tracks_by_ids(c, one).unwrap()[0].title.clone();
+        assert_eq!(title(&conn).as_deref(), Some("A"));
+        redo(&mut conn, 4).unwrap();
+        assert_eq!(title(&conn).as_deref(), Some("1"));
+        redo(&mut conn, 5).unwrap();
+        assert_eq!(title(&conn).as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn no_op_and_validation() {
+        let (mut conn, ids) = seed();
+        let user = Origin::User;
+        assert!(
+            apply(
+                &mut conn,
+                &ids,
+                &[edit(Field::Genre, "House")],
+                &user,
+                None,
+                1
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert!(matches!(
+            apply(&mut conn, &ids, &[edit(Field::Rating, "9")], &user, None, 1),
+            Err(Error::Invalid {
+                field: "rating",
+                ..
+            })
+        ));
+        assert!(matches!(
+            apply(&mut conn, &ids, &[edit(Field::Bpm, "abc")], &user, None, 1),
+            Err(Error::Invalid { field: "bpm", .. })
+        ));
+        let a = apply(
+            &mut conn,
+            &ids[..1],
+            &[edit(Field::Bpm, "125,5")],
+            &user,
+            None,
+            1,
+        )
+        .unwrap();
+        assert!(a.is_some());
+        assert_eq!(tracks_by_ids(&conn, &ids[..1]).unwrap()[0].bpm, Some(125.5));
+        // Apagar texto com campo vazio.
+        apply(
+            &mut conn,
+            &ids[..1],
+            &[Edit {
+                field: Field::Title,
+                value: Some("  ".into()),
+            }],
+            &user,
+            None,
+            2,
+        )
+        .unwrap();
+        assert_eq!(tracks_by_ids(&conn, &ids[..1]).unwrap()[0].title, None);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod ipc_contract {
+    use super::*;
+
+    #[test]
+    fn field_names_match_ui() {
+        for f in Field::ALL {
+            let json = serde_json::to_string(&f).unwrap();
+            assert_eq!(json, format!("\"{}\"", f.key()), "Field::{f:?}");
+        }
+        let e: Field = serde_json::from_str("\"genre\"").unwrap();
+        assert_eq!(e, Field::Genre);
+    }
+}

@@ -23,7 +23,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 | Crate | Responsabilidade | Status |
 |---|---|---|
 | `djpro-core` | Tipos de domínio, ids tipados, área de trabalho (`.djpro`), contratos de jobs e histórico | Base pronta |
-| `djpro-db` | SQLite: esquema, migrações, repositórios | Esquema v1 + histórico |
+| `djpro-db` | SQLite: esquema, migrações, repositórios | Esquema v1; consultas da biblioteca (`query`), edição em lote com desfazer/refazer (`edit`), histórico |
 | `djpro-i18n` | Fluent; carrega os mesmos `.ftl` da UI | Pronto |
 | `djpro-modules` | Trait `Module`, registro, módulos embutidos | Contrato + parser de nome de arquivo |
 | `djpro-integrations` | Trait `DjSoftware`; Rekordbox + "em breve" | Contrato |
@@ -50,7 +50,12 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 - O banco é cache reconstruível, com duas exceções: histórico e edições ainda não gravadas nos arquivos.
 
 ### Histórico e desfazer
-- Toda mutação de estado registra uma ação (`djpro_db::history::record`) com a lista de alterações, na mesma transação da mudança. Sem isso, não entra.
+- Toda mutação de estado registra uma ação (`djpro_db::history::record_in`) com a lista de alterações, **na mesma transação** da mudança. Sem isso, não entra.
+- Edição de metadados passa por `djpro_db::edit::apply`, que já registra a ação. Desfazer/refazer (`edit::undo`/`redo`) reaplicam os valores antigos/novos; uma ação nova descarta o "refazer".
+- Edições ficam no banco com `dirty = 1` até a gravação nas tags (spec §10.6).
+
+### Contrato IPC
+- Tipos que cruzam a fronteira com a UI derivam `serde` no crate de origem e têm espelho em `app/ui/src/lib/ipc`. Testes `ipc_contract` (em `djpro-db`) desserializam o JSON exatamente como a UI envia — atualize-os junto com os tipos TS.
 
 ### Jobs
 - Operações longas recebem um `CancelToken` e um `&dyn ProgressSink`. Verificar cancelamento entre itens.
