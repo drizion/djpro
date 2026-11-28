@@ -295,6 +295,8 @@ pub struct GenreCount {
     pub favorite: bool,
     pub sort_order: i64,
     pub tracks: i64,
+    /// Outros nomes que levam a este gênero ("Tech-House", "tech house"...).
+    pub aliases: Vec<String>,
 }
 
 pub fn genres_with_counts(conn: &Connection) -> Result<Vec<GenreCount>> {
@@ -313,9 +315,21 @@ pub fn genres_with_counts(conn: &Connection) -> Result<Vec<GenreCount>> {
             favorite: r.get(4)?,
             sort_order: r.get(5)?,
             tracks: r.get(6)?,
+            aliases: Vec::new(),
         })
     })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    let mut genres: Vec<GenreCount> = rows.collect::<Result<_, _>>()?;
+    let mut alias_stmt =
+        conn.prepare("SELECT genre_id, alias FROM genre_alias ORDER BY alias COLLATE NOCASE")?;
+    let aliases =
+        alias_stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    for a in aliases {
+        let (gid, alias) = a?;
+        if let Some(g) = genres.iter_mut().find(|g| g.id.0 == gid) {
+            g.aliases.push(alias);
+        }
+    }
+    Ok(genres)
 }
 
 /// Onde está o arquivo de uma faixa e o que identifica a versão dele (para chaves de cache).

@@ -10,6 +10,7 @@
 //! recebendo `&Connection`/`&Transaction` — nada de SQL espalhado em outros crates.
 
 pub mod edit;
+pub mod genres;
 pub mod history;
 pub mod library;
 pub mod query;

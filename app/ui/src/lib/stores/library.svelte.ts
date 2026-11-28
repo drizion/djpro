@@ -5,7 +5,9 @@
 import {
   ipc,
   isIpcError,
+  type ActionSummary,
   type ChangeResult,
+  type GenreResult,
   type Edit,
   type GenreCount,
   type LibraryStats,
@@ -203,11 +205,14 @@ function patchRows(rows: TrackRow[]): void {
   for (const r of rows) if (r.id in lib.selected) lib.selected[r.id] = r;
 }
 
-function describe(res: ChangeResult): string {
+function describe(res: { action: ActionSummary | null }): string {
   if (!res.action) return '';
-  const args = JSON.parse(res.action.args_json ?? '{}') as { count?: number; fields?: string[] };
+  const args = JSON.parse(res.action.args_json ?? '{}') as Record<string, unknown> & {
+    count?: number;
+    fields?: string[];
+  };
   const fields = (args.fields ?? []).map((f) => t(`field-${f}`)).join(', ');
-  return t(res.action.description_key, { count: args.count ?? 0, fields });
+  return t(res.action.description_key, { ...args, count: args.count ?? 0, fields });
 }
 
 let autoTimer: ReturnType<typeof setTimeout> | undefined;
@@ -306,5 +311,23 @@ export async function extractFromFilename(
     toast(describe(res), 'info', { label: t('action-undo'), run: undo });
   } catch (e) {
     fail(e);
+  }
+}
+
+// ---- Gerenciador de gêneros (spec §11) ----
+
+/** Roda uma operação de gênero: recarrega tabela e navegação e avisa com Desfazer. */
+export async function genreOp(run: () => Promise<GenreResult>): Promise<boolean> {
+  try {
+    const res = await run();
+    lib.canUndo = res.can_undo;
+    lib.canRedo = res.can_redo;
+    if (lib.query.genre !== null && !lib.genres.some((g) => g.id === lib.query.genre)) lib.query.genre = null;
+    await Promise.all([reload(), refreshSidebar()]);
+    if (res.action) toast(describe(res), 'info', { label: t('action-undo'), run: undo });
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
   }
 }

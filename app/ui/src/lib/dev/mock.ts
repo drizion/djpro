@@ -146,6 +146,18 @@ export function installMockBackend(): void {
             a.fields as string[],
             a.overwrite as boolean,
           );
+        case 'genre_create':
+          return mockLibrary.genreOp('create', a);
+        case 'genre_rename':
+          return mockLibrary.genreOp('rename', a);
+        case 'genre_set_color':
+          return mockLibrary.genreOp('set_color', a);
+        case 'genre_set_favorite':
+          return mockLibrary.genreOp('set_favorite', a);
+        case 'genre_merge':
+          return mockLibrary.genreOp('merge', a);
+        case 'genre_delete':
+          return mockLibrary.genreOp('delete', a);
         case 'tags_pending':
           return mockLibrary.pending();
         case 'tags_write':

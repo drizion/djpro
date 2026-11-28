@@ -115,3 +115,30 @@ history-filename = Extraído do nome do arquivo: { $fields } em { $count ->
     [one] 1 faixa
    *[other] { $count } faixas
 }
+
+## Gerenciador de gêneros (spec §11)
+genres-manage = Gerenciar gêneros
+genres-title = Gêneros
+genres-new = Novo gênero
+genres-new-placeholder = Nome do novo gênero
+genres-add = Adicionar
+genres-tracks = Faixas
+genres-aliases = Apelidos
+genres-none = Nenhum gênero ainda
+genres-favorite = Favorito
+genres-color = Cor
+genres-merge = Mesclar em…
+genres-delete = Excluir
+genres-merge-into = Mesclar em
+genres-delete-to = Mover as faixas para
+genres-no-genre = Deixar sem gênero
+genres-confirm = Confirmar
+genres-cancel = Cancelar
+genres-hint = Mesclar guarda o nome antigo como apelido: novos arquivos com esse nome caem no gênero certo.
+history-genre-create = Gênero criado: { $name }
+history-genre-rename = Gênero renomeado: { $from } → { $to }
+history-genre-color = Cor alterada: { $name }
+history-genre-favorite = Favorito alterado: { $name }
+history-genre-merge = Gêneros mesclados: { $from } em { $into }
+history-genre-delete = Gênero excluído: { $name }
+history-genre-delete-to = Gênero excluído: { $name } (faixas movidas para { $into })

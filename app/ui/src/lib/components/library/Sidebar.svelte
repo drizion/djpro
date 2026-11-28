@@ -1,5 +1,7 @@
 <!-- Navegação lateral da biblioteca (protótipo 04): visões, gêneros e pastas. -->
 <script lang="ts">
+  let { onmanage }: { onmanage: () => void } = $props();
+
   import Icon, { type IconName } from '../ui/Icon.svelte';
   import { fmt, t } from '../../i18n';
   import type { View } from '../../ipc';
@@ -34,7 +36,12 @@
   {/each}
 
   {#if lib.genres.length}
-    <h3>{t('lib-section-genres')}</h3>
+    <h3 class="with-action">
+      {t('lib-section-genres')}
+      <button class="manage" aria-label={t('genres-manage')} title={t('genres-manage')} onclick={onmanage}>
+        <Icon name="settings" size={13} />
+      </button>
+    </h3>
     {#each lib.genres as g (g.id)}
       <button class:on={lib.query.genre === g.id} onclick={() => setView('all', g.id)}>
         <span class="dot" style:background={g.color}></span>
@@ -67,6 +74,22 @@
     letter-spacing: 1px;
     text-transform: uppercase;
     color: var(--text-dim);
+  }
+  h3.with-action {
+    display: flex;
+    align-items: center;
+  }
+  h3 .manage {
+    width: auto;
+    margin-left: auto;
+    height: auto;
+    padding: 2px;
+    background: none;
+    color: var(--text-dim);
+  }
+  h3 .manage:hover {
+    color: var(--accent);
+    background: none;
   }
   button,
   .folder {

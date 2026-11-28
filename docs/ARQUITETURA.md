@@ -23,7 +23,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 | Crate | Responsabilidade | Status |
 |---|---|---|
 | `djpro-core` | Tipos de domínio, ids tipados, área de trabalho (`.djpro`), contratos de jobs e histórico | Base pronta |
-| `djpro-db` | SQLite: esquema, migrações, repositórios | Esquema v1; consultas da biblioteca (`query`), edição em lote com desfazer/refazer (`edit`), histórico |
+| `djpro-db` | SQLite: esquema, migrações, repositórios | Esquema v1; consultas (`query`), edição em lote com desfazer/refazer (`edit`), gêneros (`genres`), gravação de tags (`writeback`), histórico |
 | `djpro-i18n` | Fluent; carrega os mesmos `.ftl` da UI | Pronto |
 | `djpro-modules` | Trait `Module`, registro, módulos embutidos | Contrato + motor de padrões de nome de arquivo (§10.4) |
 | `djpro-integrations` | Trait `DjSoftware`; Rekordbox + "em breve" | Contrato |
@@ -51,7 +51,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 
 ### Histórico e desfazer
 - Toda mutação de estado registra uma ação (`djpro_db::history::record_in`) com a lista de alterações, **na mesma transação** da mudança. Sem isso, não entra.
-- Edição de metadados passa por `djpro_db::edit::apply`, que já registra a ação. Desfazer/refazer (`edit::undo`/`redo`) reaplicam os valores antigos/novos; uma ação nova descarta o "refazer".
+- Edição de metadados passa por `djpro_db::edit::apply` (ou `apply_each`, com valores por faixa), que já registra a ação. Operações de gênero (`djpro_db::genres`) também. Desfazer/refazer (`edit::undo`/`redo`) reaplicam os valores antigos/novos de faixas e gêneros (ações `metadata` e `genre`); uma ação nova descarta o "refazer".
 - Edições ficam no banco com `dirty = 1` até a gravação nas tags (spec §10.6). Gravar passa por `djpro_db::writeback` (pendências, backup em `original_tags`, baixa + ação `tag_write` na mesma transação) e `djpro_tags::write` (copia, grava na cópia, troca atômica). A ação `tag_write` fica fora da pilha de desfazer; desfazer uma edição já gravada volta a marcar a faixa como pendente.
 
 ### Contrato IPC

@@ -127,7 +127,7 @@ fn normalize(field: Field, value: Option<&str>) -> Result<Option<String>> {
 }
 
 /// Grava um valor (já normalizado) no campo da faixa.
-fn write(
+pub(crate) fn write_field(
     tx: &Transaction<'_>,
     id: TrackId,
     field: Field,
@@ -162,7 +162,7 @@ fn write(
     Ok(())
 }
 
-fn read(tx: &Transaction<'_>, id: TrackId, field: Field) -> Result<Option<String>> {
+fn read_field(tx: &Transaction<'_>, id: TrackId, field: Field) -> Result<Option<String>> {
     let v: Option<Option<String>> = tx
         .query_row(
             &format!("SELECT {} FROM track WHERE id = ?1", field.read_sql()),
@@ -230,7 +230,7 @@ pub fn apply_each(
     let mut changes = Vec::new();
     for (id, normalized) in &normalized_items {
         for (field, new) in normalized {
-            let old = read(&tx, *id, *field)?;
+            let old = read_field(&tx, *id, *field)?;
             // Gênero compara sem caixa: "house" e "House" são o mesmo gênero.
             let same = if *field == Field::Genre {
                 old.as_deref().map(str::to_lowercase) == new.as_deref().map(str::to_lowercase)
@@ -240,7 +240,7 @@ pub fn apply_each(
             if same {
                 continue;
             }
-            write(&tx, *id, *field, new.as_deref(), now)?;
+            write_field(&tx, *id, *field, new.as_deref(), now)?;
             changes.push(Change {
                 entity: Entity::Track,
                 entity_id: id.0,
@@ -291,7 +291,7 @@ pub fn undo(conn: &mut Connection, now: i64) -> Result<Option<ActionSummary>> {
     let target: Option<(i64, String, Option<String>)> = tx
         .query_row(
             "SELECT id, description_key, description_args_json FROM history_action
-             WHERE undone_at IS NULL AND kind = 'metadata' ORDER BY id DESC LIMIT 1",
+             WHERE undone_at IS NULL AND kind IN ('metadata', 'genre') ORDER BY id DESC LIMIT 1",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
@@ -319,8 +319,8 @@ pub fn redo(conn: &mut Connection, now: i64) -> Result<Option<ActionSummary>> {
     let target: Option<(i64, String, Option<String>)> = tx
         .query_row(
             "SELECT id, description_key, description_args_json FROM history_action
-             WHERE undone_at IS NOT NULL AND kind = 'metadata'
-               AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind = 'metadata'), 0)
+             WHERE undone_at IS NOT NULL AND kind IN ('metadata', 'genre')
+               AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre')), 0)
              ORDER BY undone_at DESC, id ASC LIMIT 1",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -343,28 +343,41 @@ pub fn redo(conn: &mut Connection, now: i64) -> Result<Option<ActionSummary>> {
     }))
 }
 
+type ChangeRow = (String, i64, String, Option<String>, Option<String>);
+
 /// Reaplica as alterações de uma ação: valores antigos (`back = true`) ou novos.
+/// Cobre faixas (campos de metadado) e gêneros (spec §11). Devolve as faixas a recarregar.
 fn replay(tx: &Transaction<'_>, action: i64, back: bool, now: i64) -> Result<Vec<TrackId>> {
     let order = if back { "DESC" } else { "ASC" };
     let mut stmt = tx.prepare(&format!(
-        "SELECT entity_id, field, old_value, new_value FROM change_log
-         WHERE action_id = ?1 AND entity = 'track' ORDER BY id {order}"
+        "SELECT entity, entity_id, field, old_value, new_value FROM change_log
+         WHERE action_id = ?1 AND entity IN ('track', 'genre') ORDER BY id {order}"
     ))?;
-    let rows: Vec<(i64, String, Option<String>, Option<String>)> = stmt
+    let rows: Vec<ChangeRow> = stmt
         .query_map([action], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
         })?
         .collect::<Result<_, _>>()?;
     let mut tracks = Vec::new();
-    for (id, field, old, new) in rows {
+    for (entity, id, field, old, new) in rows {
+        if entity == "genre" {
+            tracks.extend(crate::genres::replay_change(
+                tx,
+                id,
+                &field,
+                old.as_deref(),
+                new.as_deref(),
+                back,
+                now,
+            )?);
+            continue;
+        }
         let Some(f) = Field::from_key(&field) else {
             continue;
         };
         let value = if back { old } else { new };
-        write(tx, TrackId(id), f, value.as_deref(), now)?;
-        if tracks.last() != Some(&TrackId(id)) {
-            tracks.push(TrackId(id));
-        }
+        write_field(tx, TrackId(id), f, value.as_deref(), now)?;
+        tracks.push(TrackId(id));
     }
     tracks.sort_unstable();
     tracks.dedup();
@@ -374,13 +387,13 @@ fn replay(tx: &Transaction<'_>, action: i64, back: bool, now: i64) -> Result<Vec
 /// Há algo para desfazer/refazer? (estado dos botões e atalhos)
 pub fn can_undo_redo(conn: &Connection) -> Result<(bool, bool)> {
     let undo: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NULL AND kind = 'metadata')",
+        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre'))",
         [],
         |r| r.get(0),
     )?;
     let redo: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NOT NULL AND kind = 'metadata'
-            AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind = 'metadata'), 0))",
+        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NOT NULL AND kind IN ('metadata', 'genre')
+            AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre')), 0))",
         [],
         |r| r.get(0),
     )?;

@@ -7,6 +7,7 @@ import type {
   ChangeResult,
   Edit,
   GenreCount,
+  GenreResult,
   HistoryEntry,
   PreviewRow,
   TrackPage,
@@ -22,6 +23,9 @@ const GENRES: [string, string][] = [
   ['Deep House', '#2E7CF6'],
   ['Funk', '#3DDC84'],
 ];
+const favorites = new Set([1, 2, 3, 4, 5]);
+const removedGenres = new Set<number>();
+const aliases = new Map<number, string[]>();
 const SONGS: [string, string][] = [
   ['Hypnotized', 'Purple Disco Machine'],
   ['Losing It', 'Fisher'],
@@ -147,15 +151,75 @@ export const mockLibrary = {
   },
 
   genres(): GenreCount[] {
-    return GENRES.map(([name, color], i) => ({
-      id: i + 1,
-      name,
-      color,
-      parent: null,
-      favorite: i < 5,
-      sort_order: i,
-      tracks: tracks.filter((t) => t.genre_id === i + 1).length,
-    }));
+    return GENRES.flatMap(([name, color], i) =>
+      removedGenres.has(i + 1)
+        ? []
+        : [
+            {
+              id: i + 1,
+              name,
+              color,
+              parent: null,
+              favorite: favorites.has(i + 1),
+              sort_order: i,
+              tracks: tracks.filter((t) => t.genre_id === i + 1).length,
+              aliases: aliases.get(i + 1) ?? [],
+            },
+          ],
+    );
+  },
+
+  /**
+   * Operações de gênero simuladas. Mexem em gêneros e faixas, mas **não** entram no desfazer
+   * (o backend real entra); servem para exercitar a tela.
+   */
+  genreOp(op: string, a: Record<string, unknown>): GenreResult {
+    const id = Number(a.id ?? a.from);
+    const name = String(a.name ?? '');
+    let key = 'history-genre-' + op;
+    let args: Record<string, string> = {};
+    const nameOf = (g: number) => GENRES[g - 1]?.[0] ?? '';
+    if (op === 'create') {
+      if (GENRES.some(([n]) => n.toLowerCase() === name.trim().toLowerCase())) throw { code: 'invalid-value', detail: name };
+      GENRES.push([name.trim(), String(a.color ?? '#8A90A0')]);
+      args = { name };
+    } else if (op === 'rename') {
+      const taken = GENRES.some(([n], i) => i + 1 !== id && !removedGenres.has(i + 1) && n.toLowerCase() === name.trim().toLowerCase());
+      if (taken) throw { code: 'invalid-value', detail: name };
+      args = { from: nameOf(id), to: name };
+      (GENRES[id - 1] as [string, string])[0] = name.trim();
+      for (const t of tracks) if (t.genre_id === id) ((t.genre = name.trim()), (t.dirty = true));
+    } else if (op === 'set_color') {
+      key = 'history-genre-color';
+      args = { name: nameOf(id) };
+      const c = String(a.color);
+      (GENRES[id - 1] as [string, string])[1] = c;
+      for (const t of tracks) if (t.genre_id === id) t.genre_color = c;
+    } else if (op === 'set_favorite') {
+      key = 'history-genre-favorite';
+      args = { name: nameOf(id) };
+      if (a.favorite) favorites.add(id);
+      else favorites.delete(id);
+    } else if (op === 'merge' || op === 'delete') {
+      const dest = op === 'merge' ? Number(a.into) : a.destination == null ? null : Number(a.destination);
+      key = op === 'merge' ? 'history-genre-merge' : dest ? 'history-genre-delete-to' : 'history-genre-delete';
+      args = op === 'merge' ? { from: nameOf(id), into: nameOf(dest as number) } : { name: nameOf(id), into: dest ? nameOf(dest) : '' };
+      for (const t of tracks) {
+        if (t.genre_id !== id) continue;
+        t.dirty = true;
+        t.genre_id = dest;
+        t.genre = dest ? nameOf(dest) : null;
+        t.genre_color = dest ? (GENRES[dest - 1]?.[1] ?? null) : null;
+      }
+      if (op === 'merge' && dest) aliases.set(dest, [...(aliases.get(dest) ?? []), nameOf(id)]);
+      removedGenres.add(id);
+    }
+    const act = state(null, []);
+    return {
+      action: { id: 0, description_key: key, args_json: JSON.stringify(args), tracks: [] },
+      can_undo: act.can_undo,
+      can_redo: act.can_redo,
+    };
   },
 
   update(ids: number[], edits: Edit[]): ChangeResult {

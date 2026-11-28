@@ -124,7 +124,11 @@ export type GenreCount = {
   favorite: boolean;
   sort_order: number;
   tracks: number;
+  aliases: string[];
 };
+
+/** Resultado de uma operação de gênero (a UI recarrega a tabela). */
+export type GenreResult = { action: ActionSummary | null; can_undo: boolean; can_redo: boolean };
 
 export type Field =
   | 'title'
@@ -213,6 +217,15 @@ export const ipc = {
     invoke<PreviewRow[]>('filename_preview', { ids, pattern }),
   filenameApply: (ids: number[], pattern: string | null, fields: string[], overwrite: boolean) =>
     invoke<ChangeResult>('filename_apply', { ids, pattern, fields, overwrite }),
+  genreCreate: (name: string, color?: string) =>
+    invoke<GenreResult>('genre_create', { name, color: color ?? null }),
+  genreRename: (id: number, name: string) => invoke<GenreResult>('genre_rename', { id, name }),
+  genreSetColor: (id: number, color: string) => invoke<GenreResult>('genre_set_color', { id, color }),
+  genreSetFavorite: (id: number, favorite: boolean) =>
+    invoke<GenreResult>('genre_set_favorite', { id, favorite }),
+  genreMerge: (from: number, into: number) => invoke<GenreResult>('genre_merge', { from, into }),
+  genreDelete: (id: number, destination: number | null) =>
+    invoke<GenreResult>('genre_delete', { id, destination }),
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),

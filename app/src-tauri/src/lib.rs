@@ -8,6 +8,7 @@
 mod commands;
 mod error;
 mod filename;
+mod genres;
 mod library;
 mod scan;
 mod state;
@@ -49,6 +50,12 @@ pub fn run() {
             waveform::track_waveform,
             filename::filename_preview,
             filename::filename_apply,
+            genres::genre_create,
+            genres::genre_rename,
+            genres::genre_set_color,
+            genres::genre_set_favorite,
+            genres::genre_merge,
+            genres::genre_delete,
             tags::tags_pending,
             tags::tags_write,
         ])
