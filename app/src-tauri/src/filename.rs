@@ -190,6 +190,7 @@ mod tests {
             bitrate: None,
             status: "ok".into(),
             dirty: false,
+            review: false,
         }
     }
 
