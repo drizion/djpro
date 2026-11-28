@@ -1,0 +1,16 @@
+[package]
+name = "djpro-analysis"
+description = "DSP: BPM, tom, energia, loudness, assinatura (spec §7.4, §13.3)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+djpro-core.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,75 @@
+/**
+ * Estado da área de trabalho aberta (Svelte 5 runes).
+ * Padrão de store: um objeto `$state` exportado + funções que fazem IPC e atualizam o estado.
+ */
+import { open, save } from '@tauri-apps/plugin-dialog';
+import { ipc, isIpcError, type FolderPreview, type WorkspaceDto } from '../ipc';
+import { tError } from '../i18n';
+import { go } from './router.svelte';
+
+export const workspace = $state<{
+  current: WorkspaceDto | null;
+  error: string | null;
+  /** Prévia por caminho absoluto da pasta; `null` enquanto conta. */
+  previews: Record<string, FolderPreview | null>;
+}>({ current: null, error: null, previews: {} });
+
+const FILTER = [{ name: 'DJPro', extensions: ['djpro'] }];
+
+function fail(e: unknown): void {
+  workspace.error = isIpcError(e) ? tError(e.code) : tError('desconhecido');
+  console.error(e);
+}
+
+async function run(action: () => Promise<WorkspaceDto>): Promise<boolean> {
+  try {
+    workspace.error = null;
+    workspace.current = await action();
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+}
+
+export async function createWorkspace(): Promise<void> {
+  const file = await save({ filters: FILTER, defaultPath: 'Minha área.djpro' });
+  if (!file) return;
+  const name = file.split(/[\\/]/).pop()?.replace(/\.djpro$/i, '') ?? 'DJPro';
+  if (await run(() => ipc.workspaceCreate(file, name))) go('wizard-folder');
+}
+
+export async function openWorkspace(): Promise<void> {
+  const file = await open({ filters: FILTER, multiple: false, directory: false });
+  if (typeof file !== 'string') return;
+  if (await run(() => ipc.workspaceOpen(file))) go('library');
+}
+
+/** Caminho absoluto de uma fonte (relativo ao .djpro quando não é absoluto). */
+export function sourceAbsolute(index: number): string {
+  const ws = workspace.current;
+  const src = ws?.config.sources[index];
+  if (!ws || !src) return '';
+  return src.absolute_hint ?? src.path;
+}
+
+export async function addSourceFromDialog(): Promise<void> {
+  const dir = await open({ directory: true, multiple: false });
+  if (typeof dir !== 'string') return;
+  await addSource(dir);
+}
+
+export async function addSource(dir: string): Promise<void> {
+  if (!(await run(() => ipc.workspaceAddSource(dir)))) return;
+  workspace.previews[dir] = null;
+  try {
+    workspace.previews[dir] = await ipc.folderPreview(dir, true);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export async function removeSource(index: number): Promise<void> {
+  const path = sourceAbsolute(index);
+  if (await run(() => ipc.workspaceRemoveSource(index))) delete workspace.previews[path];
+}

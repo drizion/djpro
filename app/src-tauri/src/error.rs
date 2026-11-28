@@ -1,0 +1,61 @@
+//! Erro serializável enviado à UI. A UI mostra `t("erro-" + code)`; `detail` vai só para o log.
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct IpcError {
+    pub code: &'static str,
+    pub detail: String,
+}
+
+impl IpcError {
+    pub(crate) fn no_workspace() -> Self {
+        Self {
+            code: "no-workspace",
+            detail: "nenhuma área de trabalho aberta".into(),
+        }
+    }
+
+    pub(crate) fn scan_running() -> Self {
+        Self {
+            code: "scan-running",
+            detail: "já existe um escaneamento em andamento".into(),
+        }
+    }
+}
+
+impl From<djpro_core::Error> for IpcError {
+    fn from(e: djpro_core::Error) -> Self {
+        tracing::warn!(error = %e, "erro do núcleo");
+        Self {
+            code: e.code(),
+            detail: e.to_string(),
+        }
+    }
+}
+
+impl From<djpro_db::Error> for IpcError {
+    fn from(e: djpro_db::Error) -> Self {
+        tracing::error!(error = %e, "erro de banco");
+        Self {
+            code: "io",
+            detail: e.to_string(),
+        }
+    }
+}
+
+impl From<djpro_scan::Error> for IpcError {
+    fn from(e: djpro_scan::Error) -> Self {
+        tracing::error!(error = %e, "erro no escaneamento");
+        let code = match e {
+            djpro_scan::Error::Glob { .. } => "invalid-exclude",
+            _ => "io",
+        };
+        Self {
+            code,
+            detail: e.to_string(),
+        }
+    }
+}
+
+pub(crate) type IpcResult<T> = Result<T, IpcError>;

@@ -1,0 +1,128 @@
+/**
+ * Backend simulado para desenvolver e revisar a UI no navegador, sem o Tauri.
+ * Ativo só em desenvolvimento, com `?mock` na URL (ver main.ts). Nunca entra no build.
+ * Os dados imitam o protótipo (Sets 2026, 2.847 faixas).
+ */
+import { emit } from '@tauri-apps/api/event';
+import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
+import type { FolderPreview, LibraryStats, WorkspaceDto } from '../ipc';
+
+const stats: LibraryStats = {
+  total: 2847,
+  total_bytes: 23.8 * 1024 ** 3,
+  by_format: [
+    ['mp3', 1390],
+    ['wav', 1204],
+    ['flac', 188],
+    ['aiff', 65],
+  ],
+  missing_artist: 37,
+  missing_title: 4,
+  missing_genre: 912,
+  missing_bpm: 2100,
+  low_bitrate: 41,
+  corrupt: 3,
+  missing_files: 0,
+  possible_duplicates: 14,
+};
+
+let ws: WorkspaceDto | null = null;
+
+function workspace(name: string, file: string): WorkspaceDto {
+  return {
+    file,
+    config: {
+      workspace: {
+        format_version: 1,
+        id: 'mock',
+        name,
+        created_at: new Date().toISOString(),
+        locale: 'pt-BR',
+        theme: 'estudio-escuro',
+      },
+      sources: [],
+      conversion: { preset: 'xdj-mp3-320', apply_to: ['wav'], keep_original: true },
+      genres: { favorites: [] },
+      modules: {},
+    },
+  };
+}
+
+async function fakeScan(): Promise<void> {
+  const total = stats.total;
+  for (let found = 250; found < total; found += 250) {
+    await emit('scan://progress', { done: found, total: null, stage_key: 'scan-stage-discover' });
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  for (let done = 0; done <= total; done += 256) {
+    await emit('scan://progress', { done, total, stage_key: 'scan-stage-read' });
+    await new Promise((r) => setTimeout(r, 90));
+  }
+  await emit('scan://done', {
+    report: {
+      found: total,
+      new_or_changed: total,
+      unchanged: 0,
+      missing: 0,
+      unreadable: 3,
+      unreachable_sources: [],
+      canceled: false,
+      elapsed_ms: 1800,
+    },
+    stats,
+  });
+}
+
+export function installMockBackend(): void {
+  mockWindows('main');
+  mockIPC(
+    (cmd, args) => {
+      const a = (args ?? {}) as Record<string, unknown>;
+      switch (cmd) {
+        case 'plugin:dialog|save':
+          return 'D:/DJ/Sets 2026.djpro';
+        case 'plugin:dialog|open':
+          return (a.options as { directory?: boolean } | undefined)?.directory
+            ? 'D:/Musicas'
+            : 'D:/DJ/Sets 2026.djpro';
+        case 'workspace_create':
+        case 'workspace_open':
+          ws = workspace('Sets 2026', String(a.file));
+          return ws;
+        case 'workspace_current':
+          return ws;
+        case 'workspace_add_source': {
+          if (!ws) throw { code: 'no-workspace', detail: '' };
+          const path = String(a.path);
+          ws.config.sources.push({
+            path,
+            absolute_hint: path,
+            recursive: true,
+            include: ['wav', 'aiff', 'flac', 'mp3', 'm4a', 'ogg'],
+            exclude_globs: [],
+          });
+          return structuredClone(ws);
+        }
+        case 'workspace_remove_source':
+          ws?.config.sources.splice(Number(a.index), 1);
+          return structuredClone(ws);
+        case 'folder_preview':
+          return { audio_files: 2900, bytes: 23.8 * 1024 ** 3 } satisfies FolderPreview;
+        case 'scan_start':
+          void fakeScan();
+          return null;
+        case 'scan_cancel':
+          return null;
+        case 'library_stats':
+          return stats;
+        case 'app_info':
+          return { version: 'dev', locale: 'pt-BR' };
+        default:
+          console.warn('[mock] comando sem simulação:', cmd, args);
+          return null;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+  console.info('[mock] backend simulado ativo');
+}

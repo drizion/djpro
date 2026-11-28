@@ -1,0 +1,27 @@
+[package]
+name = "djpro-cli"
+description = "CLI headless do DJPro: tudo que o núcleo faz, sem interface."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+djpro-core.workspace = true
+djpro-db.workspace = true
+djpro-i18n.workspace = true
+djpro-modules.workspace = true
+djpro-integrations.workspace = true
+djpro-scan.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "djpro"
+path = "src/main.rs"

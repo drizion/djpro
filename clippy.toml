@@ -1,0 +1,2 @@
+# Nomes próprios que podem aparecer em docs sem crase.
+doc-valid-idents = ["DJPro", "Rekordbox", "VirtualDJ", "WebGL", "SQLite", ".."]

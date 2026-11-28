@@ -1,0 +1,74 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "app/src-tauri"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "UNLICENSED"
+repository = "https://example.invalid/djpro"
+publish = false
+
+[workspace.dependencies]
+# Crates internos
+djpro-core = { path = "crates/djpro-core" }
+djpro-db = { path = "crates/djpro-db" }
+djpro-i18n = { path = "crates/djpro-i18n" }
+djpro-audio = { path = "crates/djpro-audio" }
+djpro-tags = { path = "crates/djpro-tags" }
+djpro-analysis = { path = "crates/djpro-analysis" }
+djpro-modules = { path = "crates/djpro-modules" }
+djpro-integrations = { path = "crates/djpro-integrations" }
+djpro-scan = { path = "crates/djpro-scan" }
+
+# Externos (versões centralizadas aqui; crates usam `workspace = true`)
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+fluent-bundle = "0.16"
+fluent-syntax = "0.12"
+globset = "0.4"
+jiff = { version = "1", features = ["serde"] }
+lofty = "0.25"
+rayon = "1"
+walkdir = "2"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite_migration = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+toml = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ts-rs = "12"
+unic-langid = { version = "0.9", features = ["macros"] }
+uuid = { version = "1", features = ["v7", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+todo = "warn"
+
+[profile.dev.package."*"]
+# Dependências otimizadas mesmo em debug: DSP e SQLite ficam lentos sem isso.
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

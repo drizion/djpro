@@ -1,0 +1,45 @@
+//! Camada do aplicativo: liga o núcleo à UI.
+//!
+//! Regras desta camada:
+//! - comandos IPC são **finos**: validam entrada, chamam o núcleo, convertem o erro;
+//! - nenhuma regra de negócio aqui (ela mora em `djpro-core` e crates de domínio);
+//! - erros chegam à UI como [`error::IpcError`] com um `code` estável, traduzido pelo i18n.
+
+mod commands;
+mod error;
+mod scan;
+mod state;
+
+use tauri::Manager;
+
+pub fn run() {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    tracing_subscriber::fmt().with_env_filter(filter).init();
+
+    let result = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            app.manage(state::AppState::default());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::app_info,
+            commands::workspace_create,
+            commands::workspace_open,
+            commands::workspace_current,
+            commands::workspace_add_source,
+            commands::workspace_remove_source,
+            commands::folder_preview,
+            commands::integrations_list,
+            scan::scan_start,
+            scan::scan_cancel,
+            scan::library_stats,
+        ])
+        .run(tauri::generate_context!());
+
+    if let Err(e) = result {
+        tracing::error!(error = %e, "falha ao iniciar o aplicativo");
+        std::process::exit(1);
+    }
+}

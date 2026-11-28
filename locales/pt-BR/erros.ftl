@@ -1,0 +1,12 @@
+## Mensagens de erro. A chave é `erro-` + o código estável devolvido pelo núcleo (`Error::code`).
+
+erro-io = Não foi possível ler ou gravar o arquivo.
+erro-workspace-parse = O arquivo da área de trabalho está corrompido ou não é válido.
+erro-workspace-serialize = Não foi possível salvar a área de trabalho.
+erro-workspace-format = Esta área de trabalho foi criada por uma versão mais nova do DJPro.
+erro-workspace-extension = Escolha um arquivo .djpro.
+erro-invalid-rating = A nota deve ser de 0 a 5 estrelas.
+erro-no-workspace = Nenhuma área de trabalho aberta.
+erro-scan-running = Já existe um escaneamento em andamento.
+erro-invalid-exclude = Um padrão de exclusão de pastas é inválido.
+erro-desconhecido = Algo deu errado.

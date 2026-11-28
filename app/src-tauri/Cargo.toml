@@ -1,0 +1,31 @@
+[package]
+name = "djpro-app"
+description = "Aplicativo DJPro (Tauri 2): comandos IPC, eventos e janela."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "djpro_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+djpro-core.workspace = true
+djpro-db.workspace = true
+djpro-integrations.workspace = true
+djpro-scan.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
+[lints]
+workspace = true

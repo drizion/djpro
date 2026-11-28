@@ -1,0 +1,17 @@
+[package]
+name = "djpro-integrations"
+description = "Integrações com softwares de DJ: Rekordbox primeiro, demais em breve (spec §14)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+djpro-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,86 @@
+# Arquitetura do DJPro
+
+Documento vivo. A especificação do produto está em [ESPECIFICACAO.md](ESPECIFICACAO.md); este arquivo descreve **como o código está organizado e por quê**.
+
+## Visão geral
+
+```
+app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
+                                                   │
+             ┌───────────────┬──────────────┬──────┴───────┬──────────────────┐
+             ▼               ▼              ▼              ▼                  ▼
+        djpro-db       djpro-modules   djpro-integrations  djpro-audio …   djpro-i18n
+             │               │              │              │
+             └───────────────┴──────┬───────┴──────────────┘
+                                    ▼
+                               djpro-core   (domínio puro, sem I/O de áudio/banco/UI)
+```
+
+**Regra de dependência:** as setas só apontam para baixo. `djpro-core` não depende de nenhum crate interno. Nenhum crate de domínio depende de `djpro-app` ou do Tauri. Isso mantém o núcleo testável e reutilizável pela CLI.
+
+## Crates
+
+| Crate | Responsabilidade | Status |
+|---|---|---|
+| `djpro-core` | Tipos de domínio, ids tipados, área de trabalho (`.djpro`), contratos de jobs e histórico | Base pronta |
+| `djpro-db` | SQLite: esquema, migrações, repositórios | Esquema v1 + histórico |
+| `djpro-i18n` | Fluent; carrega os mesmos `.ftl` da UI | Pronto |
+| `djpro-modules` | Trait `Module`, registro, módulos embutidos | Contrato + parser de nome de arquivo |
+| `djpro-integrations` | Trait `DjSoftware`; Rekordbox + "em breve" | Contrato |
+| `djpro-scan` | Varredura de pastas, hash rápido, leitura de tags em paralelo, rescan incremental, ausentes | Pronto (§7.1–7.3) |
+| `djpro-audio` | Decodificar, reproduzir, waveform, converter | Esqueleto |
+| `djpro-tags` | Ler/gravar tags, backup das originais | Leitura pronta; escrita pendente |
+| `djpro-analysis` | DSP: BPM, tom, energia, assinatura | Esqueleto |
+| `djpro-cli` | Binário `djpro`, acesso headless a tudo | `init`, `info`, `modules`, `scan` |
+| `djpro-app` | Tauri: comandos IPC, estado, eventos | Área de trabalho, fontes, escaneamento em segundo plano |
+
+## Padrões
+
+### Erros
+- Cada crate de biblioteca tem seu `Error` com `thiserror`. `anyhow` só em binários (CLI).
+- Erros que chegam à UI viram `IpcError { code, detail }`. O `code` é estável e a UI mostra `t("erro-" + code)`. O `detail` vai para o log, nunca para a tela.
+
+### Ids
+- Nada de `i64`/`String` cru entre camadas: `TrackId`, `RecordingId`, `GenreId`… (`djpro_core::ids`).
+- Ids de banco são o rowid; o que cruza máquinas (área de trabalho) usa UUID v7.
+
+### Banco
+- Todo SQL mora em `djpro-db`, em repositórios (funções livres que recebem `&Connection`).
+- Migrações em `crates/djpro-db/migrations/NNN_nome.sql`. **Nunca editar uma migração publicada**; criar outra.
+- O banco é cache reconstruível, com duas exceções: histórico e edições ainda não gravadas nos arquivos.
+
+### Histórico e desfazer
+- Toda mutação de estado registra uma ação (`djpro_db::history::record`) com a lista de alterações, na mesma transação da mudança. Sem isso, não entra.
+
+### Jobs
+- Operações longas recebem um `CancelToken` e um `&dyn ProgressSink`. Verificar cancelamento entre itens.
+
+### Módulos de automação
+- Implementam `djpro_modules::Module`, produzem `Suggestion` com confiança. Nunca escrevem direto na faixa: quem decide aplicar é a política configurada + o usuário.
+
+### i18n
+- Nenhum texto visível fora de `locales/<idioma>/*.ftl`. Chaves em kebab-case `<tela>-<elemento>`.
+- `pnpm lint:i18n` e o teste `locales_have_same_keys` falham se faltar chave.
+
+### UI
+- Svelte 5 com runes. Estado em `lib/stores/*.svelte.ts` (objeto `$state` + funções). Navegação em `stores/router.svelte.ts`.
+- `invoke`/`listen` só em `lib/ipc`. Componentes não chamam o Tauri direto.
+- Operações longas: o comando retorna na hora e o resultado chega por eventos (`scan://progress`, `scan://done`, `scan://failed`).
+- **Modo simulado:** `pnpm --dir app/ui dev` e abrir `http://localhost:1420/?mock` roda a UI no navegador com um backend falso (`lib/dev/mock.ts`). Serve para trabalhar no visual sem compilar o Rust. Todo comando IPC novo ganha uma simulação lá.
+- Cores, raios e fontes só por variáveis CSS do tema (`var(--accent)`). Nada de cor fixa em componente.
+- Ícones em `components/ui/Icon.svelte`; ilustrações em `lib/illustrations/`.
+
+### Qualidade
+- `cargo fmt`, `cargo clippy` (pedantic, sem warnings), `cargo test`, `svelte-check`, `vitest`, lint de i18n e `cargo deny` rodam no CI (`.github/workflows/ci.yml`).
+- `unsafe` proibido no workspace.
+
+## Decisões
+
+| Decisão | Motivo |
+|---|---|
+| Tauri 2 (não 3-alpha) | Estável; migrar quando o 3 sair do alpha |
+| Svelte 5 + Vite (sem SvelteKit) | App desktop não precisa de roteamento de servidor; menos camadas |
+| TypeScript 6 | `svelte-check` ainda não suporta o TypeScript 7 |
+| `rusqlite` com SQLite embutido | Mesmo SQLite (com FTS5) em todos os SOs |
+| Tipos TS escritos à mão por ora | Geração via `ts-rs` (feature `ts` do core) entra quando a superfície de IPC crescer |
+| Inter Tight + JetBrains Mono, empacotadas | Funciona offline; mesma tipografia do protótipo |

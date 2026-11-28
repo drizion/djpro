@@ -1,0 +1,28 @@
+[package]
+name = "djpro-scan"
+description = "Escaneamento da biblioteca: varredura de pastas, hash rápido, leitura de tags, rescan incremental (spec §7)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+djpro-core.workspace = true
+djpro-db.workspace = true
+djpro-tags.workspace = true
+globset.workspace = true
+jiff.workspace = true
+rayon.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+walkdir.workspace = true
+xxhash-rust.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
