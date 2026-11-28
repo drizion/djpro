@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 djpro-core.workspace = true
+djpro-analysis.workspace = true
 symphonia.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

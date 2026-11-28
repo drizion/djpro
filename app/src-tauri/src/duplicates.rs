@@ -20,6 +20,24 @@ use crate::{
     state::AppState,
 };
 
+/// Comparação de fingerprints usada na detecção de "mesma música".
+const SIMILAR: fn(&[u32], &[u32]) -> f32 = djpro_analysis::signature::coverage;
+
+/// Identidade usada para reconferir um arquivo antes de movê-lo: o hash do arquivo nas
+/// idênticas e o hash do áudio decodificado nas de mesmo áudio. Outros níveis são escolha do
+/// usuário e não têm o que reconferir.
+fn identity(level: Level, path: &Path) -> Option<Result<String, String>> {
+    match level {
+        Level::Identical => Some(djpro_scan::full_hash(path).map_err(|e| e.to_string())),
+        Level::SameAudio => Some(
+            djpro_audio::signature_of_file(path)
+                .map(|s| s.audio_hash)
+                .map_err(|e| e.to_string()),
+        ),
+        Level::SameSong | Level::Version => None,
+    }
+}
+
 fn now() -> i64 {
     jiff::Timestamp::now().as_second()
 }
@@ -39,7 +57,7 @@ pub(crate) async fn duplicates_list(app: AppHandle) -> IpcResult<DuplicatesDto> 
         let state = app.state::<AppState>();
         state.with_db(|c| {
             duplicates::ensure_file_hashes(c, now(), &djpro_scan::full_hash)?;
-            let groups = duplicates::find_groups(c)?;
+            let groups = duplicates::find_groups(c, &SIMILAR)?;
             Ok(DuplicatesDto {
                 files: groups.iter().map(|g| g.members.len()).sum(),
                 recoverable_bytes: groups.iter().map(|g| g.recoverable_bytes).sum(),
@@ -93,7 +111,7 @@ pub(crate) async fn duplicates_resolve(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let group = state
-            .with_db(|c| duplicates::find_groups(c))?
+            .with_db(|c| duplicates::find_groups(c, &SIMILAR))?
             .into_iter()
             .find(|g| g.key == key)
             .ok_or_else(|| IpcError::not_found("grupo não encontrado"))?;
@@ -102,28 +120,25 @@ pub(crate) async fn duplicates_resolve(
             .iter()
             .find(|m| m.id == keep)
             .ok_or_else(|| IpcError::not_found("faixa mantida fora do grupo"))?;
-        let kept_hash = (group.level == Level::Identical)
-            .then(|| djpro_scan::full_hash(&kept.path))
+        let kept_id = identity(group.level, &kept.path)
             .transpose()
-            .map_err(|e| IpcError {
-                code: "io",
-                detail: e.to_string(),
-            })?;
+            .map_err(|detail| IpcError { code: "io", detail })?;
 
         let mut trashed: Vec<(TrackId, PathBuf)> = Vec::new();
         let mut failed = Vec::new();
         for m in group.members.iter().filter(|m| m.id != keep) {
-            if let Some(h) = &kept_hash {
-                match djpro_scan::full_hash(&m.path) {
-                    Ok(x) if &x == h => {}
-                    Ok(_) => {
+            if let Some(h) = &kept_id {
+                match identity(group.level, &m.path) {
+                    Some(Ok(x)) if &x == h => {}
+                    Some(Ok(_)) => {
                         failed.push(fail(m.id, "changed", &"conteúdo diferente"));
                         continue;
                     }
-                    Err(e) => {
+                    Some(Err(e)) => {
                         failed.push(fail(m.id, "io", &e));
                         continue;
                     }
+                    None => {}
                 }
             }
             match trash::delete(&m.path) {

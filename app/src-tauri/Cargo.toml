@@ -16,6 +16,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 djpro-audio.workspace = true
+djpro-analysis.workspace = true
+rayon.workspace = true
 djpro-core.workspace = true
 djpro-db.workspace = true
 djpro-integrations.workspace = true

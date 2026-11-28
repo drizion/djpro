@@ -12,6 +12,7 @@ mod filename;
 mod genres;
 mod library;
 mod scan;
+mod signature;
 mod state;
 mod tags;
 mod waveform;
@@ -62,6 +63,9 @@ pub fn run() {
             duplicates::duplicates_ignore,
             duplicates::duplicates_unignore,
             duplicates::duplicates_resolve,
+            signature::signature_start,
+            signature::signature_cancel,
+            signature::signature_status,
             tags::tags_pending,
             tags::tags_write,
         ])

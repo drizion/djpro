@@ -16,6 +16,8 @@ pub(crate) struct AppState {
     pub db: Mutex<Option<Connection>>,
     /// Escaneamento em andamento, se houver.
     pub scan: Mutex<Option<CancelToken>>,
+    /// Cálculo de assinaturas em andamento, se houver.
+    pub signature: Mutex<Option<CancelToken>>,
 }
 
 /// Mutex envenenado não deve derrubar o app: recupera o valor interno.

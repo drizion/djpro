@@ -168,7 +168,11 @@ export type PreviewRow = {
 };
 
 /** Central de duplicatas (spec §7.5). */
-export type DupLevel = 'identical' | 'version';
+export type DupLevel = 'identical' | 'same-audio' | 'same-song' | 'version';
+
+/** Andamento do cálculo de assinaturas (hash do áudio + fingerprint, spec §7.4). */
+export type SignatureStatus = { done: number; total: number; running: boolean };
+export type SignatureDone = { computed: number; failed: number; canceled: boolean };
 export type DupMember = {
   id: number;
   rel_path: string;
@@ -262,6 +266,9 @@ export const ipc = {
   duplicatesUnignore: (key: string) => invoke<void>('duplicates_unignore', { key }),
   duplicatesResolve: (key: string, keep: number) =>
     invoke<ResolveReport>('duplicates_resolve', { key, keep }),
+  signatureStatus: () => invoke<SignatureStatus>('signature_status'),
+  signatureStart: () => invoke<void>('signature_start'),
+  signatureCancel: () => invoke<void>('signature_cancel'),
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),
@@ -271,6 +278,19 @@ export const ipc = {
 };
 
 /** Eventos do escaneamento. Devolve uma função que remove todos os ouvintes. */
+export async function onSignatureEvents(handlers: {
+  progress: (p: JobProgress) => void;
+  done: (d: SignatureDone) => void;
+  failed: (e: IpcError) => void;
+}): Promise<UnlistenFn> {
+  const offs = await Promise.all([
+    listen<JobProgress>('signature://progress', (e) => handlers.progress(e.payload)),
+    listen<SignatureDone>('signature://done', (e) => handlers.done(e.payload)),
+    listen<IpcError>('signature://failed', (e) => handlers.failed(e.payload)),
+  ]);
+  return () => offs.forEach((off) => off());
+}
+
 export async function onScanEvents(handlers: {
   progress: (p: JobProgress) => void;
   done: (d: ScanDone) => void;

@@ -28,13 +28,12 @@ use crate::{
     history::{NewAction, record_in},
 };
 
-/// Versão do algoritmo do hash de arquivo guardado em `track_signature`.
-pub const FILE_HASH_VERSION: &str = "file-xxh3-1";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Level {
     Identical,
+    SameAudio,
+    SameSong,
     Version,
 }
 
@@ -42,6 +41,8 @@ impl Level {
     fn key(self) -> &'static str {
         match self {
             Self::Identical => "identical",
+            Self::SameAudio => "same_audio",
+            Self::SameSong => "same_song",
             Self::Version => "version",
         }
     }
@@ -70,6 +71,10 @@ pub struct Member {
     created_at: i64,
     #[serde(skip)]
     file_hash: Option<String>,
+    #[serde(skip)]
+    audio_hash: Option<String>,
+    #[serde(skip)]
+    fingerprint: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -93,28 +98,26 @@ pub fn ensure_file_hashes(
         "SELECT t.id, s.root_path, t.rel_path
          FROM track t
          JOIN source s ON s.id = t.source_id
-         LEFT JOIN track_signature g ON g.track_id = t.id AND g.module_version = ?1
+         LEFT JOIN track_signature g ON g.track_id = t.id
          WHERE t.status != 'missing' AND t.quick_hash IS NOT NULL
-           AND (g.file_hash IS NULL OR g.computed_at < coalesce(t.mtime, 0))
+           AND (g.file_hash IS NULL OR coalesce(g.file_hash_at, 0) < coalesce(t.mtime, 0))
            AND EXISTS (SELECT 1 FROM track o
                        WHERE o.id != t.id AND o.status != 'missing'
                          AND o.quick_hash = t.quick_hash AND o.file_size = t.file_size)",
     )?;
     let todo: Vec<(i64, String, String)> = stmt
-        .query_map([FILE_HASH_VERSION], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<_, _>>()?;
     let mut done = 0;
     for (id, root, rel) in todo {
         match hasher(&Path::new(&root).join(&rel)) {
             Ok(hash) => {
                 conn.execute(
-                    "INSERT INTO track_signature (track_id, module_version, file_hash, computed_at)
-                     VALUES (?1, ?2, ?3, ?4)
-                     ON CONFLICT (track_id) DO UPDATE SET module_version = excluded.module_version,
-                        file_hash = excluded.file_hash, computed_at = excluded.computed_at",
-                    params![id, FILE_HASH_VERSION, hash, now],
+                    "INSERT INTO track_signature (track_id, module_version, file_hash, file_hash_at, computed_at)
+                     VALUES (?1, 'none', ?2, ?3, ?3)
+                     ON CONFLICT (track_id) DO UPDATE SET file_hash = excluded.file_hash,
+                        file_hash_at = excluded.file_hash_at",
+                    params![id, hash, now],
                 )?;
                 done += 1;
             }
@@ -171,18 +174,19 @@ fn finish(level: Level, mut members: Vec<Member>) -> Group {
 fn load_members(conn: &Connection) -> Result<Vec<Member>> {
     let mut stmt = conn.prepare(
         "SELECT t.id, s.root_path, t.rel_path, t.format, t.bitrate, coalesce(t.file_size, 0),
-            t.rating, g.name, t.title, t.artist, t.created_at, sig.file_hash,
+            t.rating, g.name, t.title, t.artist, t.created_at, sig.file_hash, sig.audio_hash,
+            sig.fingerprint,
             (t.title IS NOT NULL) + (t.artist IS NOT NULL) + (t.album IS NOT NULL)
               + (t.genre_id IS NOT NULL) + (t.bpm IS NOT NULL) + (t.musical_key IS NOT NULL)
               + (t.year IS NOT NULL)
          FROM track t
          JOIN source s ON s.id = t.source_id
          LEFT JOIN genre g ON g.id = t.genre_id
-         LEFT JOIN track_signature sig ON sig.track_id = t.id AND sig.module_version = ?1
+         LEFT JOIN track_signature sig ON sig.track_id = t.id
          WHERE t.status != 'missing'
          ORDER BY t.id",
     )?;
-    let rows = stmt.query_map([FILE_HASH_VERSION], |r| {
+    let rows = stmt.query_map([], |r| {
         let root: String = r.get(1)?;
         let rel: String = r.get(2)?;
         Ok(Member {
@@ -199,19 +203,166 @@ fn load_members(conn: &Connection) -> Result<Vec<Member>> {
             artist: r.get(9)?,
             created_at: r.get(10)?,
             file_hash: r.get(11)?,
-            filled: r.get(12)?,
+            audio_hash: r.get(12)?,
+            fingerprint: r
+                .get::<_, Option<Vec<u8>>>(13)?
+                .map_or_else(Vec::new, |b| decode_fp(&b)),
+            filled: r.get(14)?,
             keep: false,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Fingerprint em bytes (u32 little-endian) → itens.
+#[must_use]
+pub fn decode_fp(b: &[u8]) -> Vec<u32> {
+    b.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| u32::from_le_bytes(*c))
+        .collect()
+}
+
+/// Itens → bytes para guardar no banco.
+#[must_use]
+pub fn encode_fp(fp: &[u32]) -> Vec<u8> {
+    fp.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+/// Fração mínima da faixa que precisa coincidir para ser "a mesma música" (spec §7.5).
+pub const SAME_SONG_COVERAGE: f32 = 0.9;
+
+fn find_root(p: &mut [usize], x: usize) -> usize {
+    let mut r = x;
+    while p[r] != r {
+        r = p[r];
+    }
+    let mut c = x;
+    while p[c] != r {
+        let next = p[c];
+        p[c] = r;
+        c = next;
+    }
+    r
+}
+
+/// Agrupa por fingerprint: candidatos pelo prefixo de 16 bits dos itens (índice invertido, para
+/// não comparar todos com todos) e confirmação com `similar`. Devolve o grupo de cada membro.
+fn cluster_by_fingerprint(
+    all: &[Member],
+    similar: &dyn Fn(&[u32], &[u32]) -> f32,
+) -> Vec<Option<usize>> {
+    let with_fp: Vec<usize> = (0..all.len())
+        .filter(|&i| !all[i].fingerprint.is_empty())
+        .collect();
+    let keys: Vec<Vec<u16>> = with_fp
+        .iter()
+        .map(|&i| {
+            #[allow(clippy::cast_possible_truncation)]
+            let mut k: Vec<u16> = all[i]
+                .fingerprint
+                .iter()
+                .map(|&x| (x >> 16) as u16)
+                .collect();
+            k.sort_unstable();
+            k.dedup();
+            k
+        })
+        .collect();
+    let mut index: HashMap<u16, Vec<usize>> = HashMap::new();
+    for (n, ks) in keys.iter().enumerate() {
+        for &k in ks {
+            index.entry(k).or_default().push(n);
+        }
+    }
+
+    let mut parent: Vec<usize> = (0..with_fp.len()).collect();
+    for n in 0..with_fp.len() {
+        let mut hits: HashMap<usize, usize> = HashMap::new();
+        for k in &keys[n] {
+            // Prefixos que aparecem em muitas faixas (silêncio) não ajudam a achar candidatos.
+            let Some(list) = index.get(k).filter(|l| l.len() <= 200) else {
+                continue;
+            };
+            for &m in list.iter().filter(|&&m| m > n) {
+                *hits.entry(m).or_default() += 1;
+            }
+        }
+        for (m, h) in hits {
+            let shorter = keys[n].len().min(keys[m].len());
+            if h * 10 < shorter {
+                continue;
+            }
+            let (a, b) = (&all[with_fp[n]].fingerprint, &all[with_fp[m]].fingerprint);
+            if similar(a, b) >= SAME_SONG_COVERAGE {
+                let (ra, rb) = (find_root(&mut parent, n), find_root(&mut parent, m));
+                parent[ra] = rb;
+            }
+        }
+    }
+    let mut out = vec![None; all.len()];
+    for (n, &i) in with_fp.iter().enumerate() {
+        out[i] = Some(find_root(&mut parent, n));
+    }
+    out
+}
+
+/// Quantos valores distintos (não nulos) `f` extrai dos membros.
+fn distinct(members: &[&Member], f: impl Fn(&Member) -> Option<&String>) -> usize {
+    let mut seen: Vec<&String> = members.iter().filter_map(|m| f(m)).collect();
+    seen.sort_unstable();
+    seen.dedup();
+    seen.len()
+}
+
+/// Todos os membros têm o valor e é o mesmo.
+fn all_same(members: &[&Member], f: impl Fn(&Member) -> Option<&String> + Copy) -> bool {
+    members.iter().all(|m| f(m).is_some()) && distinct(members, f) == 1
+}
+
+fn rank(l: Level) -> u8 {
+    match l {
+        Level::Identical => 0,
+        Level::SameAudio => 1,
+        Level::SameSong => 2,
+        Level::Version => 3,
+    }
+}
+
+/// Um grupo cujos membros estão todos num grupo de nível mais amplo (ex.: as cópias idênticas
+/// dentro de um grupo de "mesma música") é omitido: o usuário decide uma vez só. Grupos de
+/// "versão?" são só um aviso e nunca escondem os demais.
+fn drop_nested(groups: &mut Vec<Group>) {
+    let sets: Vec<(Level, std::collections::HashSet<i64>)> = groups
+        .iter()
+        .map(|g| (g.level, g.members.iter().map(|m| m.id.0).collect()))
+        .collect();
+    let mut i = 0;
+    groups.retain(|_| {
+        let (level, ids) = &sets[i];
+        i += 1;
+        !sets.iter().any(|(other, o)| {
+            *other != Level::Version && rank(*other) > rank(*level) && ids.is_subset(o)
+        })
+    });
+}
+
 /// Grupos de duplicatas abertos (sem os ignorados), os que mais liberam espaço primeiro.
-/// Chame [`ensure_file_hashes`] antes para confirmar as idênticas.
-pub fn find_groups(conn: &Connection) -> Result<Vec<Group>> {
+///
+/// Chame [`ensure_file_hashes`] antes para confirmar as idênticas. `similar` compara duas
+/// fingerprints (0.0 a 1.0; ver `djpro_analysis::signature::coverage`).
+///
+/// Cada conjunto aparece só no nível mais específico: um grupo de nível menor que seria apenas
+/// cópias idênticas de um grupo maior é omitido.
+pub fn find_groups(
+    conn: &Connection,
+    similar: &dyn Fn(&[u32], &[u32]) -> f32,
+) -> Result<Vec<Group>> {
     let all = load_members(conn)?;
     let mut groups = Vec::new();
 
+    // 1. Idêntico: mesmo conteúdo.
     let mut by_hash: BTreeMap<&str, Vec<&Member>> = BTreeMap::new();
     for m in &all {
         if let Some(h) = &m.file_hash {
@@ -225,19 +376,59 @@ pub fn find_groups(conn: &Connection) -> Result<Vec<Group>> {
         ));
     }
 
-    let mut by_song: HashMap<(String, String), Vec<&Member>> = HashMap::new();
+    // 2. Mesmo áudio: mesmo PCM em arquivos diferentes (tags, capa, container).
+    let mut by_audio: BTreeMap<&str, Vec<&Member>> = BTreeMap::new();
     for m in &all {
+        if let Some(h) = &m.audio_hash {
+            by_audio.entry(h).or_default().push(m);
+        }
+    }
+    for members in by_audio.into_values().filter(|v| v.len() > 1) {
+        if !all_same(&members, |m| m.file_hash.as_ref()) {
+            groups.push(finish(
+                Level::SameAudio,
+                members.into_iter().cloned().collect(),
+            ));
+        }
+    }
+
+    // 3. Mesma música: fingerprints que coincidem em ≥ 90% da duração.
+    let cluster = cluster_by_fingerprint(&all, similar);
+    let mut by_cluster: BTreeMap<usize, Vec<&Member>> = BTreeMap::new();
+    for (i, c) in cluster.iter().enumerate() {
+        if let Some(c) = c {
+            by_cluster.entry(*c).or_default().push(&all[i]);
+        }
+    }
+    for members in by_cluster.into_values().filter(|v| v.len() > 1) {
+        // Só vale com áudios diferentes: o mesmo áudio já aparece nos níveis anteriores.
+        if distinct(&members, |m| m.audio_hash.as_ref()) > 1 {
+            groups.push(finish(
+                Level::SameSong,
+                members.into_iter().cloned().collect(),
+            ));
+        }
+    }
+
+    // 4. Possível versão: mesmo artista e título, sem relação de áudio.
+    let mut by_song: HashMap<(String, String), Vec<usize>> = HashMap::new();
+    for (i, m) in all.iter().enumerate() {
         if let (Some(a), Some(t)) = (&m.artist, &m.title) {
             let key = (norm(a), norm(t));
             if !key.0.is_empty() && !key.1.is_empty() {
-                by_song.entry(key).or_default().push(m);
+                by_song.entry(key).or_default().push(i);
             }
         }
     }
-    for members in by_song.into_values().filter(|v| v.len() > 1) {
-        // Cópias idênticas entre si já aparecem no grupo "Idêntico".
-        let first = members[0].file_hash.as_ref();
-        if first.is_some() && members.iter().all(|m| m.file_hash.as_ref() == first) {
+    for idx in by_song.into_values().filter(|v| v.len() > 1) {
+        let members: Vec<&Member> = idx.iter().map(|&i| &all[i]).collect();
+        let same_cluster = idx
+            .iter()
+            .all(|&i| cluster[i].is_some() && cluster[i] == cluster[idx[0]]);
+        if all_same(&members, |m| m.file_hash.as_ref())
+            || all_same(&members, |m| m.audio_hash.as_ref())
+            || same_cluster
+        {
             continue;
         }
         groups.push(finish(
@@ -245,6 +436,8 @@ pub fn find_groups(conn: &Connection) -> Result<Vec<Group>> {
             members.into_iter().cloned().collect(),
         ));
     }
+
+    drop_nested(&mut groups);
 
     let ignored: std::collections::HashSet<String> = conn
         .prepare("SELECT group_key FROM duplicate_ignored")?
@@ -475,6 +668,10 @@ mod tests {
         conn
     }
 
+    fn no_fp(_: &[u32], _: &[u32]) -> f32 {
+        0.0
+    }
+
     /// "Lê" os arquivos: o conteúdo depende só do nome, e `falso.wav` difere dos outros.
     #[allow(clippy::unnecessary_wraps)]
     fn fake_hash(p: &Path) -> std::io::Result<String> {
@@ -489,7 +686,7 @@ mod tests {
     fn identical_confirmed_by_full_hash_and_version_by_metadata() {
         let conn = seed();
         assert_eq!(ensure_file_hashes(&conn, 5, &fake_hash).unwrap(), 3);
-        let groups = find_groups(&conn).unwrap();
+        let groups = find_groups(&conn, &no_fp).unwrap();
 
         let ident: Vec<_> = groups
             .iter()
@@ -527,27 +724,99 @@ mod tests {
         assert_eq!(ensure_file_hashes(&conn, 7, &fake_hash).unwrap(), 1);
     }
 
+    /// Fingerprint de mentira: o conteúdo é decidido pelo primeiro item.
+    fn fp(tag: u32) -> Vec<u8> {
+        encode_fp(&vec![tag << 16; 60])
+    }
+
+    fn sim(a: &[u32], b: &[u32]) -> f32 {
+        if a[0] >> 16 == b[0] >> 16 { 1.0 } else { 0.0 }
+    }
+
+    fn set_sig(conn: &Connection, rel: &str, audio: &str, fingerprint: Option<&[u8]>) {
+        conn.execute(
+            "INSERT INTO track_signature (track_id, module_version, audio_hash, fingerprint, computed_at)
+             SELECT id, 'x', ?2, ?3, 1 FROM track WHERE rel_path = ?1
+             ON CONFLICT (track_id) DO UPDATE SET audio_hash = excluded.audio_hash,
+                fingerprint = excluded.fingerprint",
+            params![rel, audio, fingerprint],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn same_audio_and_same_song_levels_use_the_signature() {
+        let conn = seed();
+        ensure_file_hashes(&conn, 5, &fake_hash).unwrap();
+        // WAV e MP3 de Fisher: áudio diferente, mas a mesma música (fingerprint igual).
+        set_sig(&conn, "house/losing.wav", "A1", Some(&fp(7)));
+        set_sig(&conn, "fisher-losing.mp3", "A2", Some(&fp(7)));
+        // A cópia em outra pasta tem o mesmo áudio do WAV, mas bytes diferentes (tags).
+        conn.execute("UPDATE track_signature SET file_hash = 'OUTRO' WHERE track_id = (SELECT id FROM track WHERE rel_path = 'copia/losing.wav')", []).unwrap();
+        set_sig(&conn, "copia/losing.wav", "A1", Some(&fp(7)));
+        // Música sem relação.
+        set_sig(&conn, "solo.mp3", "B1", Some(&fp(9)));
+
+        let groups = find_groups(&conn, &sim).unwrap();
+        let level = |l: Level| groups.iter().filter(|g| g.level == l).collect::<Vec<_>>();
+
+        // O mesmo áudio está dentro da mesma música: uma decisão só.
+        assert!(level(Level::SameAudio).is_empty());
+
+        let same_song = level(Level::SameSong);
+        assert_eq!(same_song.len(), 1);
+        assert_eq!(same_song[0].members.len(), 3, "WAV, cópia e MP3");
+        // O mesmo artista/título já está coberto pelo grupo de mesma música.
+        assert!(level(Level::Version).iter().all(|g| g.members.len() < 3));
+        assert!(
+            groups
+                .iter()
+                .all(|g| g.members.iter().all(|m| m.rel_path != "solo.mp3"))
+        );
+
+        // Sem fingerprints (análise incompleta), o nível "mesmo áudio" aparece sozinho.
+        conn.execute("UPDATE track_signature SET fingerprint = NULL", [])
+            .unwrap();
+        let groups = find_groups(&conn, &sim).unwrap();
+        let same_audio: Vec<_> = groups
+            .iter()
+            .filter(|g| g.level == Level::SameAudio)
+            .collect();
+        assert_eq!(same_audio.len(), 1);
+        assert_eq!(same_audio[0].members.len(), 2);
+    }
+
     #[test]
     fn ignored_group_disappears_and_returns_if_it_changes() {
         let conn = seed();
         ensure_file_hashes(&conn, 5, &fake_hash).unwrap();
-        let key = find_groups(&conn)
+        let key = find_groups(&conn, &no_fp)
             .unwrap()
             .into_iter()
             .find(|g| g.level == Level::Identical)
             .unwrap()
             .key;
         ignore(&conn, &key, 6).unwrap();
-        assert!(find_groups(&conn).unwrap().iter().all(|g| g.key != key));
+        assert!(
+            find_groups(&conn, &no_fp)
+                .unwrap()
+                .iter()
+                .all(|g| g.key != key)
+        );
         unignore(&conn, &key).unwrap();
-        assert!(find_groups(&conn).unwrap().iter().any(|g| g.key == key));
+        assert!(
+            find_groups(&conn, &no_fp)
+                .unwrap()
+                .iter()
+                .any(|g| g.key == key)
+        );
     }
 
     #[test]
     fn trash_is_recorded_and_undoable_through_the_stack() {
         let mut conn = seed();
         ensure_file_hashes(&conn, 5, &fake_hash).unwrap();
-        let g = find_groups(&conn)
+        let g = find_groups(&conn, &no_fp)
             .unwrap()
             .into_iter()
             .find(|g| g.level == Level::Identical)
@@ -564,7 +833,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(
-            find_groups(&conn)
+            find_groups(&conn, &no_fp)
                 .unwrap()
                 .iter()
                 .all(|x| x.level != Level::Identical)
@@ -581,7 +850,7 @@ mod tests {
 
         set_trash_state(&mut conn, action, true, 12).unwrap();
         assert!(
-            find_groups(&conn)
+            find_groups(&conn, &no_fp)
                 .unwrap()
                 .iter()
                 .any(|x| x.level == Level::Identical)
@@ -591,7 +860,7 @@ mod tests {
 
         set_trash_state(&mut conn, action, false, 13).unwrap();
         assert!(
-            find_groups(&conn)
+            find_groups(&conn, &no_fp)
                 .unwrap()
                 .iter()
                 .all(|x| x.level != Level::Identical)

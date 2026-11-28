@@ -15,6 +15,7 @@ pub mod genres;
 pub mod history;
 pub mod library;
 pub mod query;
+pub mod signature;
 pub mod writeback;
 
 use std::path::Path;
@@ -54,6 +55,7 @@ fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(include_str!("../migrations/001_inicial.sql")),
         M::up(include_str!("../migrations/002_duplicatas.sql")),
+        M::up(include_str!("../migrations/003_assinatura.sql")),
     ])
 }
 

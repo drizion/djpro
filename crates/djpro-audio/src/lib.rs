@@ -35,3 +35,34 @@ impl Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// Assinatura de um arquivo (spec §7.4): decodifica **uma vez** e alimenta o hash do áudio e a
+/// fingerprint no mesmo passe.
+///
+/// # Errors
+/// Arquivo ilegível, formato não suportado ou faixa com menos de 3 s.
+pub fn signature_of_file(path: &std::path::Path) -> Result<djpro_analysis::signature::Signature> {
+    let mut builder: Option<djpro_analysis::signature::SignatureBuilder> = None;
+    let mut failure = None;
+    decode_mono(path, |block, rate| {
+        if failure.is_some() {
+            return;
+        }
+        if builder.is_none() {
+            match djpro_analysis::signature::SignatureBuilder::new(rate) {
+                Ok(b) => builder = Some(b),
+                Err(e) => failure = Some(e),
+            }
+        }
+        if let Some(b) = builder.as_mut() {
+            b.push(block);
+        }
+    })?;
+    if let Some(e) = failure {
+        return Err(Error::Decode(e.to_string()));
+    }
+    builder
+        .ok_or_else(|| Error::Decode("faixa sem áudio".into()))?
+        .finish()
+        .map_err(|e| Error::Decode(e.to_string()))
+}

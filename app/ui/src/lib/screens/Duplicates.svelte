@@ -5,7 +5,7 @@
   import AppShell from '../components/AppShell.svelte';
   import Button from '../components/ui/Button.svelte';
   import { fmt, t, tError } from '../i18n';
-  import { ipc, isIpcError, type DupGroup, type Duplicates } from '../ipc';
+  import { ipc, isIpcError, onSignatureEvents, type DupGroup, type Duplicates, type SignatureStatus } from '../ipc';
   import { refreshSidebar } from '../stores/library.svelte';
   import { toast } from '../stores/toast.svelte';
 
@@ -27,7 +27,46 @@
       loading = false;
     }
   }
-  onMount(() => void load());
+  let sig = $state<SignatureStatus | null>(null);
+  let sigLive = $state<{ done: number; total: number } | null>(null);
+
+  async function refreshSig(): Promise<void> {
+    try {
+      sig = await ipc.signatureStatus();
+    } catch {
+      /* sem backend: o banner só não aparece */
+    }
+  }
+
+  async function analyze(): Promise<void> {
+    sigLive = { done: sig?.done ?? 0, total: sig?.total ?? 0 };
+    try {
+      await ipc.signatureStart();
+    } catch (e) {
+      sigLive = null;
+      toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
+    }
+  }
+
+  onMount(() => {
+    void load();
+    void refreshSig();
+    let off: (() => void) | undefined;
+    void onSignatureEvents({
+      progress: (p) => (sigLive = { done: p.done, total: p.total ?? 0 }),
+      done: async () => {
+        sigLive = null;
+        await Promise.all([refreshSig(), load()]);
+      },
+      failed: (e) => {
+        sigLive = null;
+        toast(tError(e.code), 'error');
+      },
+    }).then((u) => (off = u));
+    return () => off?.();
+  });
+
+  const sigPending = $derived(sig ? sig.total - sig.done : 0);
 
   const keepOf = (g: DupGroup): number => chosen[g.key] ?? g.members.find((m) => m.keep)?.id ?? g.members[0]!.id;
 
@@ -73,6 +112,23 @@
         </span>
       {/if}
     </header>
+
+    {#if sigLive || sigPending > 0}
+      <div class="sig">
+        <div>
+          <strong>{t('dup-sig-title')}</strong>
+          <span>{sigLive ? t('dup-sig-progress', sigLive) : t('dup-sig-explain')}</span>
+          {#if sigLive && sigLive.total}
+            <progress max={sigLive.total} value={sigLive.done}></progress>
+          {/if}
+        </div>
+        {#if sigLive}
+          <Button kind="ghost" onclick={() => ipc.signatureCancel()}>{t('dup-sig-cancel')}</Button>
+        {:else}
+          <Button kind="outline" onclick={analyze}>{t('dup-sig-start')}</Button>
+        {/if}
+      </div>
+    {/if}
 
     {#if loading && !data}
       <p class="msg">{t('dup-scanning')}</p>
@@ -143,6 +199,41 @@
   .sum {
     color: var(--text-muted);
     font-size: 12.5px;
+  }
+  .sig {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    max-width: 1100px;
+    margin-bottom: 16px;
+    padding: 12px 16px;
+    background: var(--surface-1);
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+    font-size: 12.5px;
+  }
+  .sig div {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+  }
+  .sig span {
+    color: var(--text-muted);
+  }
+  .sig progress {
+    width: 100%;
+    height: 6px;
+    accent-color: var(--accent);
+  }
+  .badge.same-audio {
+    background: color-mix(in srgb, var(--warning) 22%, transparent);
+    color: var(--warning);
+  }
+  .badge.same-song {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    color: var(--accent);
   }
   .msg {
     margin: 80px 0;

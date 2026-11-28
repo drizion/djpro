@@ -180,3 +180,15 @@ history-dup-resolve = Duplicatas resolvidas: { $count ->
    *[other] { $count } arquivos na lixeira
 }
 field-status = Situação do arquivo
+
+## Assinatura da faixa (spec §7.4)
+dup-level-same-audio = Mesmo áudio
+dup-level-same-song = Mesma música
+dup-hint-same-audio = O áudio é idêntico; só mudam tags, capa ou o formato do arquivo. Mantenha um.
+dup-hint-same-song = É a mesma gravação em formatos ou qualidades diferentes. Mantenha a de melhor qualidade.
+dup-sig-title = Assinatura das faixas
+dup-sig-progress = { $done } de { $total } faixas analisadas
+dup-sig-explain = Analisar o áudio permite achar a mesma música em outros formatos (WAV e MP3, por exemplo).
+dup-sig-start = Analisar áudio
+dup-sig-running = Analisando…
+dup-sig-cancel = Parar

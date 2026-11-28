@@ -74,6 +74,21 @@ async function fakeScan(): Promise<void> {
   });
 }
 
+let sigDone = 1200;
+const SIG_TOTAL = 2847;
+let sigRunning = false;
+
+async function fakeSignature(): Promise<void> {
+  sigRunning = true;
+  while (sigDone < SIG_TOTAL) {
+    sigDone = Math.min(SIG_TOTAL, sigDone + 150);
+    await emit('signature://progress', { done: sigDone, total: SIG_TOTAL, stage_key: 'job-signature' });
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  sigRunning = false;
+  await emit('signature://done', { computed: SIG_TOTAL - 1200, failed: 0, canceled: false });
+}
+
 export function installMockBackend(): void {
   mockWindows('main');
   mockIPC(
@@ -167,6 +182,13 @@ export function installMockBackend(): void {
           return mockLibrary.dupIgnore(String(a.key), cmd === 'duplicates_ignore');
         case 'duplicates_resolve':
           return mockLibrary.dupResolve(String(a.key));
+        case 'signature_status':
+          return { done: sigDone, total: SIG_TOTAL, running: sigRunning };
+        case 'signature_start':
+          void fakeSignature();
+          return null;
+        case 'signature_cancel':
+          return null;
         case 'tags_pending':
           return mockLibrary.pending();
         case 'tags_write':
