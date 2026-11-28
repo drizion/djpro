@@ -137,6 +137,8 @@ export function installMockBackend(): void {
           return mockLibrary.redo();
         case 'history_state':
           return mockLibrary.state();
+        case 'track_waveform':
+          return mockLibrary.waveform(Number(a.id));
         case 'track_history':
           return mockLibrary.history(Number(a.id));
         default:

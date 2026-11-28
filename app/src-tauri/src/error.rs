@@ -16,6 +16,20 @@ impl IpcError {
         }
     }
 
+    pub(crate) fn not_found(detail: &str) -> Self {
+        Self {
+            code: "not-found",
+            detail: detail.into(),
+        }
+    }
+
+    pub(crate) fn internal(detail: &str) -> Self {
+        Self {
+            code: "desconhecido",
+            detail: detail.into(),
+        }
+    }
+
     pub(crate) fn scan_running() -> Self {
         Self {
             code: "scan-running",
@@ -53,6 +67,16 @@ impl From<djpro_scan::Error> for IpcError {
         };
         Self {
             code,
+            detail: e.to_string(),
+        }
+    }
+}
+
+impl From<djpro_audio::Error> for IpcError {
+    fn from(e: djpro_audio::Error) -> Self {
+        tracing::warn!(error = %e, "erro de áudio");
+        Self {
+            code: e.code(),
             detail: e.to_string(),
         }
     }

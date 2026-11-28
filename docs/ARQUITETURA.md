@@ -28,7 +28,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 | `djpro-modules` | Trait `Module`, registro, módulos embutidos | Contrato + parser de nome de arquivo |
 | `djpro-integrations` | Trait `DjSoftware`; Rekordbox + "em breve" | Contrato |
 | `djpro-scan` | Varredura de pastas, hash rápido, leitura de tags em paralelo, rescan incremental, ausentes | Pronto (§7.1–7.3) |
-| `djpro-audio` | Decodificar, reproduzir, waveform, converter | Esqueleto |
+| `djpro-audio` | Decodificar (symphonia), waveform em 3 bandas; reproduzir e converter virão depois | Decodificação + waveform (§10.7) |
 | `djpro-tags` | Ler/gravar tags, backup das originais | Leitura pronta; escrita pendente |
 | `djpro-analysis` | DSP: BPM, tom, energia, assinatura | Esqueleto |
 | `djpro-cli` | Binário `djpro`, acesso headless a tudo | `init`, `info`, `modules`, `scan` |
@@ -70,6 +70,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 ### UI
 - Svelte 5 com runes. Estado em `lib/stores/*.svelte.ts` (objeto `$state` + funções). Navegação em `stores/router.svelte.ts`.
 - `invoke`/`listen` só em `lib/ipc`. Componentes não chamam o Tauri direto.
+- Dados binários grandes (waveform) vão como `ArrayBuffer` (`tauri::ipc::Response`), nunca como JSON; o formato `DJW1` está em `djpro-audio::waveform` e `lib/waveform.ts`.
 - Operações longas: o comando retorna na hora e o resultado chega por eventos (`scan://progress`, `scan://done`, `scan://failed`).
 - **Modo simulado:** `pnpm --dir app/ui dev` e abrir `http://localhost:1420/?mock` roda a UI no navegador com um backend falso (`lib/dev/mock.ts`). Serve para trabalhar no visual sem compilar o Rust. Todo comando IPC novo ganha uma simulação lá.
 - Cores, raios e fontes só por variáveis CSS do tema (`var(--accent)`). Nada de cor fixa em componente.

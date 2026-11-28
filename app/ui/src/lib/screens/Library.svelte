@@ -1,4 +1,4 @@
-<!-- Biblioteca (spec §10, protótipo 04). O painel de waveform entra com a análise de áudio. -->
+<!-- Biblioteca (spec §10, protótipo 04). o painel de waveform fica sob a tabela. -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import AppShell from '../components/AppShell.svelte';
@@ -6,6 +6,7 @@
   import Inspector from '../components/library/Inspector.svelte';
   import Sidebar from '../components/library/Sidebar.svelte';
   import TrackTable from '../components/library/TrackTable.svelte';
+  import WaveformPanel from '../components/library/WaveformPanel.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import { fmt, t } from '../i18n';
   import type { TrackRow } from '../ipc';
@@ -17,6 +18,7 @@
     rowAt,
     select,
     selectAllLoaded,
+    selectedRows,
     setSearch,
     undo,
   } from '../stores/library.svelte';
@@ -24,6 +26,7 @@
   let table = $state<ReturnType<typeof TrackTable>>();
   let historyRow = $state<TrackRow | null>(null);
   const selectedCount = $derived(Object.keys(lib.selected).length);
+  const single = $derived(selectedCount === 1 ? selectedRows()[0] : undefined);
 
   onMount(() => {
     void initLibrary();
@@ -84,6 +87,7 @@
         </span>
       </div>
       <TrackTable bind:this={table} />
+      <WaveformPanel row={single} />
     </section>
     <Inspector onhistory={(row) => (historyRow = row)} />
   </div>
@@ -107,7 +111,7 @@
   }
   .main {
     display: grid;
-    grid-template-rows: 50px 1fr;
+    grid-template-rows: 50px 1fr auto;
     min-width: 0;
     min-height: 0;
   }

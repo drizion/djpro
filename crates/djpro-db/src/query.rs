@@ -318,6 +318,33 @@ pub fn genres_with_counts(conn: &Connection) -> Result<Vec<GenreCount>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Onde está o arquivo de uma faixa e o que identifica a versão dele (para chaves de cache).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackFile {
+    pub path: std::path::PathBuf,
+    pub file_size: Option<i64>,
+    pub mtime: Option<i64>,
+}
+
+/// Localiza o arquivo da faixa (raiz da fonte + caminho relativo). `None` se a faixa não
+/// existir ou não tiver fonte.
+pub fn track_file(conn: &Connection, id: TrackId) -> Result<Option<TrackFile>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.root_path, t.rel_path, t.file_size, t.mtime
+         FROM track t JOIN source s ON s.id = t.source_id WHERE t.id = ?1",
+    )?;
+    let mut rows = stmt.query_map([id.0], |r| {
+        let root: String = r.get(0)?;
+        let rel: String = r.get(1)?;
+        Ok(TrackFile {
+            path: std::path::Path::new(&root).join(rel),
+            file_size: r.get(2)?,
+            mtime: r.get(3)?,
+        })
+    })?;
+    Ok(rows.next().transpose()?)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {

@@ -4,6 +4,7 @@
  * TODO(fase-1): gerar automaticamente a partir do Rust (ts-rs, feature `ts` do djpro-core).
  */
 import { invoke } from '@tauri-apps/api/core';
+import { parseWaveform, type Waveform } from '../waveform';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
 export type IpcError = { code: string; detail: string };
@@ -190,6 +191,9 @@ export const ipc = {
   historyRedo: () => invoke<ChangeResult>('history_redo'),
   historyState: () => invoke<{ can_undo: boolean; can_redo: boolean }>('history_state'),
   trackHistory: (id: number) => invoke<HistoryEntry[]>('track_history', { id }),
+  /** Waveform de 3 bandas da faixa (decodifica no Rust e guarda em cache). */
+  trackWaveform: async (id: number): Promise<Waveform> =>
+    parseWaveform(await invoke<ArrayBuffer>('track_waveform', { id })),
 };
 
 /** Eventos do escaneamento. Devolve uma função que remove todos os ouvintes. */

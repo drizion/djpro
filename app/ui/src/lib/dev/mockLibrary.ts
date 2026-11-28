@@ -201,6 +201,34 @@ export const mockLibrary = {
     return state(a, a.tracks);
   },
 
+  /** Waveform sintética: batida a 125 BPM com seções de energia (formato `DJW1`). */
+  waveform(id: number): ArrayBuffer {
+    const t = tracks.find((x) => x.id === id);
+    const ms = t?.duration_ms ?? 240_000;
+    const bps = 200;
+    const count = Math.floor((ms / 1000) * bps);
+    const buf = new ArrayBuffer(16 + count * 3);
+    new Uint8Array(buf, 0, 4).set([...'DJW1'].map((c) => c.charCodeAt(0)));
+    const v = new DataView(buf);
+    v.setUint32(4, bps, true);
+    v.setUint32(8, ms, true);
+    v.setUint32(12, count, true);
+    const out = new Uint8Array(buf, 16);
+    const r = rand(id);
+    const beat = (60 / 125) * bps;
+    for (let i = 0; i < count; i++) {
+      const phrase = Math.floor(i / (beat * 32)) % 4;
+      const energy = [0.45, 0.8, 0.3, 1][phrase] ?? 1;
+      const kick = Math.exp(-((i % beat) / beat) * 5);
+      const hat = (i % (beat / 2)) / (beat / 2) < 0.15 ? 1 : 0.3;
+      const low = Math.min(1, energy * (0.25 + 0.75 * kick)) * 255;
+      const mid = Math.min(1, energy * (0.35 + 0.2 * r())) * 200;
+      const high = Math.min(1, energy * hat * (0.3 + 0.3 * r())) * 160;
+      out.set([low, mid, high].map(Math.round), i * 3);
+    }
+    return buf;
+  },
+
   history(id: number): HistoryEntry[] {
     return actions
       .flatMap((a) =>

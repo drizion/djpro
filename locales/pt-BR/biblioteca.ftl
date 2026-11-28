@@ -66,3 +66,12 @@ history-origin-garimpo = Garimpo
 history-origin-external = Fora do app
 history-undone-tag = desfeito
 history-close = Fechar
+
+## Painel de waveform (spec §10.7)
+wave-empty = Selecione uma faixa para ver a waveform
+wave-loading = Gerando waveform…
+wave-overview = Visão geral da faixa
+wave-detail = Detalhe da waveform
+wave-zoom-in = Aproximar
+wave-zoom-out = Afastar
+wave-zoom = { $seconds } s

@@ -26,6 +26,8 @@
     undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
     redo: 'M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3',
     pencil: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
+    plus: 'M12 5v14M5 12h14',
+    minus: 'M5 12h14',
   } as const;
   export type IconName = keyof typeof icons;
 </script>

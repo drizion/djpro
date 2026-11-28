@@ -11,3 +11,6 @@ erro-scan-running = Já existe um escaneamento em andamento.
 erro-invalid-exclude = Um padrão de exclusão de pastas é inválido.
 erro-invalid-value = Valor inválido para este campo.
 erro-desconhecido = Algo deu errado.
+erro-not-found = Não encontramos o arquivo desta faixa.
+erro-unsupported-format = Este formato de áudio não é suportado.
+erro-decode = Não foi possível ler o áudio deste arquivo.
