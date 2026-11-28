@@ -8,6 +8,9 @@ import type {
   Edit,
   GenreCount,
   DupGroup,
+  ExportConfig,
+  ExportNode,
+  ExportPreview,
   DupMember,
   Duplicates,
   GenreResult,
@@ -403,6 +406,87 @@ export const mockLibrary = {
       if (i >= 0) bpmSuggestions.splice(i, 1);
     }
     return null;
+  },
+
+  /** Planejador simplificado (o real fica em `djpro-export`): pastas, nome, contagens e árvore. */
+  exportPreview(config: ExportConfig, rootName: string): ExportPreview {
+    const clean = (s: string) => s.replace(/[/\:|]/g, '-').replace(/[*?"<>]/g, '').trim() || '_';
+    const warn = new Set<string>();
+    const plan = tracks
+      .filter((t) => t.status !== 'missing')
+      .slice(0, 600)
+      .map((t) => {
+        const parts: string[] = [];
+        for (const b of config.folders) {
+          const fb = (u: string) => (warn.add(u), u);
+          if (b.kind === 'genre') parts.push(t.genre ? clean(t.genre) : fb(b.unknown));
+          else if (b.kind === 'artist') parts.push(t.artist ? clean(t.artist) : fb(b.unknown));
+          else if (b.kind === 'bpm') {
+            if (t.bpm) {
+              const low = Math.floor(t.bpm / b.size) * b.size;
+              parts.push(b.format === 'range' ? `${low}-${low + b.size - 1}` : `${low} BPM`);
+            } else parts.push(fb(b.unknown));
+          } else if (b.kind === 'rating') parts.push(t.rating ? `${t.rating} estrelas` : fb(b.unknown));
+          else if (b.kind === 'key') parts.push(t.key ?? fb(b.unknown));
+          else if (b.kind === 'year') parts.push(t.year ? String(t.year) : fb(b.unknown));
+          else if (b.kind === 'original') parts.push(...t.rel_path.split('/').slice(0, -1).map(clean));
+          else if (b.kind === 'text' && b.text.trim()) parts.push(clean(b.text));
+        }
+        const pieces: string[] = [];
+        let sep = '';
+        for (const k of config.name) {
+          if (k.kind === 'sep') sep ||= k.text;
+          else {
+            const v =
+              k.kind === 'bpm' ? (t.bpm ? t.bpm.toFixed(k.decimals).padStart(k.pad, '0') : '')
+              : k.kind === 'genre' ? (t.genre ?? '')
+              : k.kind === 'artist' ? (t.artist ?? '')
+              : k.kind === 'title' ? (t.title ?? '')
+              : k.kind === 'key' ? (t.key ?? '')
+              : k.kind === 'rating' ? (t.rating ? String(t.rating) : '')
+              : k.kind === 'year' ? (t.year ? String(t.year) : '')
+              : k.kind === 'version' ? (t.version ?? '')
+              : k.text;
+            if (v) {
+              pieces.push((pieces.length ? sep : '') + v);
+              sep = '';
+            }
+          }
+        }
+        const stem = clean(pieces.join('') || t.rel_path.split('/').pop()!.replace(/.[^.]+$/, ''));
+        const ext = t.format;
+        return { path: [...parts, `${stem}.${ext}`], from: t.rel_path.split('/').pop() as string, size: 9_000_000 };
+      });
+    type B = { count: number; bytes: number; kids: Map<string, B>; samples: string[] };
+    const root: B = { count: 0, bytes: 0, kids: new Map(), samples: [] };
+    for (const p of plan) {
+      let n = root;
+      n.count++;
+      n.bytes += p.size;
+      for (const part of p.path.slice(0, -1)) {
+        if (!n.kids.has(part)) n.kids.set(part, { count: 0, bytes: 0, kids: new Map(), samples: [] });
+        n = n.kids.get(part) as B;
+        n.count++;
+        n.bytes += p.size;
+      }
+      if (n.samples.length < 3) n.samples.push(p.path.at(-1) as string);
+    }
+    const node = (name: string, b: B): ExportNode => ({
+      name,
+      count: b.count,
+      bytes: b.bytes,
+      warn: warn.has(name),
+      children: [...b.kids.entries()].sort(([x], [y]) => x.localeCompare(y)).map(([n, c]) => node(n, c)),
+      samples: b.samples,
+    });
+    return {
+      total: plan.length,
+      bytes: plan.reduce((s, p) => s + p.size, 0),
+      conflicts: 0,
+      too_long: 0,
+      tree: node(rootName, root),
+      samples: plan.slice(0, 12).map((p) => ({ from: p.from, to: p.path.join('/') })),
+    };
   },
 
   pending(): number {

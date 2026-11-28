@@ -180,6 +180,54 @@ export type PendingSuggestion = {
 export type BpmOptions = { only_missing: boolean; min_bpm: number; max_bpm: number; ids: number[] | null };
 export type BpmDone = { analyzed: number; failed: number; canceled: boolean };
 
+/** Exportação (spec §9). Os nomes espelham `djpro-export`. */
+export type KeyNotation = 'camelot' | 'musical';
+export type FolderBlock =
+  | { kind: 'genre'; unknown: string }
+  | { kind: 'bpm'; size: number; format: 'range' | 'label'; unknown: string }
+  | { kind: 'artist'; unknown: string }
+  | { kind: 'rating'; unknown: string }
+  | { kind: 'key'; notation: KeyNotation; unknown: string }
+  | { kind: 'year'; unknown: string }
+  | { kind: 'original' }
+  | { kind: 'text'; text: string };
+export type NameToken =
+  | { kind: 'bpm'; pad: number; decimals: number }
+  | { kind: 'genre' }
+  | { kind: 'artist' }
+  | { kind: 'title' }
+  | { kind: 'key'; notation: KeyNotation }
+  | { kind: 'rating' }
+  | { kind: 'year' }
+  | { kind: 'version' }
+  | { kind: 'sep'; text: string }
+  | { kind: 'text'; text: string };
+export type ExportConfig = { folders: FolderBlock[]; name: NameToken[] };
+export type ExportNode = {
+  name: string;
+  count: number;
+  bytes: number;
+  warn: boolean;
+  children: ExportNode[];
+  samples: string[];
+};
+export type ExportPreview = {
+  total: number;
+  bytes: number;
+  conflicts: number;
+  too_long: number;
+  tree: ExportNode;
+  samples: { from: string; to: string }[];
+};
+export type ExportDone = {
+  copied: number;
+  unchanged: number;
+  failed: { id: number; code: string }[];
+  canceled: boolean;
+  bytes: number;
+  can_undo: boolean;
+};
+
 /** Conversão para MP3 320 (spec §8). */
 export type ConvertOptions = { formats: string[]; ids: number[] | null };
 export type ConvertPreview = { tracks: number; bytes: number; estimated_bytes: number; already: number };
@@ -304,6 +352,11 @@ export const ipc = {
   suggestionsAccept: (ids: number[], value?: string) =>
     invoke<ChangeResult>('suggestions_accept', { ids, value: value ?? null }),
   suggestionsReject: (ids: number[]) => invoke<void>('suggestions_reject', { ids }),
+  exportPreview: (config: ExportConfig, rootName: string, ids?: number[]) =>
+    invoke<ExportPreview>('export_preview', { config, rootName, ids: ids ?? null }),
+  exportStart: (config: ExportConfig, destination: string, ids?: number[]) =>
+    invoke<void>('export_start', { config, destination, ids: ids ?? null }),
+  exportCancel: () => invoke<void>('export_cancel'),
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),
@@ -348,6 +401,19 @@ export async function onBpmEvents(handlers: {
     listen<JobProgress>('bpm://progress', (e) => handlers.progress(e.payload)),
     listen<BpmDone>('bpm://done', (e) => handlers.done(e.payload)),
     listen<IpcError>('bpm://failed', (e) => handlers.failed(e.payload)),
+  ]);
+  return () => offs.forEach((off) => off());
+}
+
+export async function onExportEvents(handlers: {
+  progress: (p: JobProgress) => void;
+  done: (d: ExportDone) => void;
+  failed: (e: IpcError) => void;
+}): Promise<UnlistenFn> {
+  const offs = await Promise.all([
+    listen<JobProgress>('export://progress', (e) => handlers.progress(e.payload)),
+    listen<ExportDone>('export://done', (e) => handlers.done(e.payload)),
+    listen<IpcError>('export://failed', (e) => handlers.failed(e.payload)),
   ]);
   return () => offs.forEach((off) => off());
 }

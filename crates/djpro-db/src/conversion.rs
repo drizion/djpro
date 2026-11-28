@@ -267,7 +267,10 @@ mod tests {
 
         let files = action_files(&conn, action).unwrap();
         assert_eq!(files.len(), 1);
-        assert_eq!((files[0].op.as_str(), files[0].track), ("create", ids[0]));
+        assert_eq!(
+            (files[0].op.as_str(), files[0].track),
+            ("create", Some(ids[0]))
+        );
         assert_eq!(files[0].path, PathBuf::from("/m/a.mp3"));
         assert_eq!(next_file_action(&conn, false).unwrap(), Some(action));
 

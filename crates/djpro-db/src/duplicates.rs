@@ -524,7 +524,9 @@ pub fn record_trashed(
 /// lixeira; `create` = arquivo criado pelo app, como um MP3 convertido).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileOp {
-    pub track: TrackId,
+    /// Faixa afetada (lixeira e conversão); `None` em exportações, que criam cópias fora da
+    /// biblioteca.
+    pub track: Option<TrackId>,
     pub path: PathBuf,
     pub op: String,
 }
@@ -547,10 +549,14 @@ pub fn action_files(conn: &Connection, action: ActionId) -> Result<Vec<FileOp>> 
             ))
         })?
         .collect::<Result<_, _>>()?;
-    Ok(tracks
+    Ok(ops
         .into_iter()
-        .zip(ops)
-        .map(|(track, (op, path))| FileOp { track, path, op })
+        .enumerate()
+        .map(|(i, (op, path))| FileOp {
+            track: tracks.get(i).copied(),
+            path,
+            op,
+        })
         .collect())
 }
 

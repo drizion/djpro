@@ -12,6 +12,7 @@
 pub mod conversion;
 pub mod duplicates;
 pub mod edit;
+pub mod export;
 pub mod genres;
 pub mod history;
 pub mod library;

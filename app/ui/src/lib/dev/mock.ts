@@ -5,7 +5,7 @@
  */
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
-import type { Edit, FolderPreview, LibraryStats, TrackQuery, WorkspaceDto } from '../ipc';
+import type { Edit, ExportConfig, FolderPreview, LibraryStats, TrackQuery, WorkspaceDto } from '../ipc';
 import { mockLibrary } from './mockLibrary';
 
 const stats: LibraryStats = {
@@ -113,6 +113,15 @@ async function fakeBpm(): Promise<void> {
   }
   mockLibrary.runBpm();
   await emit('bpm://done', { analyzed: total, failed: 0, canceled: false });
+}
+
+async function fakeExport(): Promise<void> {
+  const total = 400;
+  for (let done = 0; done < total; done += 40) {
+    await emit('export://progress', { done, total, stage_key: 'job-export' });
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  await emit('export://done', { copied: 398, unchanged: 2, failed: [], canceled: false, bytes: 398 * 9_000_000, can_undo: true });
 }
 
 export function installMockBackend(): void {
@@ -236,6 +245,13 @@ export function installMockBackend(): void {
           return mockLibrary.acceptSuggestions(a.ids as number[], a.value as string | null);
         case 'suggestions_reject':
           return mockLibrary.rejectSuggestions(a.ids as number[]);
+        case 'export_preview':
+          return mockLibrary.exportPreview(a.config as ExportConfig, String(a.rootName));
+        case 'export_start':
+          void fakeExport();
+          return null;
+        case 'export_cancel':
+          return null;
         case 'tags_pending':
           return mockLibrary.pending();
         case 'tags_write':

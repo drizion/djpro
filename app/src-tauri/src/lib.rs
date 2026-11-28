@@ -10,6 +10,7 @@ mod commands;
 mod conversion;
 mod duplicates;
 mod error;
+mod export;
 mod filename;
 mod genres;
 mod library;
@@ -76,6 +77,9 @@ pub fn run() {
             bpm::suggestions_list,
             bpm::suggestions_accept,
             bpm::suggestions_reject,
+            export::export_preview,
+            export::export_start,
+            export::export_cancel,
             tags::tags_pending,
             tags::tags_write,
         ])

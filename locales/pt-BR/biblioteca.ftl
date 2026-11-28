@@ -256,3 +256,93 @@ history-suggestion = Sugestões aceitas: { $fields } em { $count ->
     [one] 1 faixa
    *[other] { $count } faixas
 }
+
+field-export = Exportada para
+history-export = Exportação: { $count ->
+    [one] 1 arquivo copiado
+   *[other] { $count } arquivos copiados
+}
+
+## Exportação (spec §9)
+exp-folders-title = Estrutura de pastas
+exp-name-title = Nome do arquivo
+exp-destination = Destino
+exp-choose = Escolher pasta
+exp-destination-placeholder = Destino
+exp-preview = Prévia
+exp-view-tree = Árvore
+exp-view-list = Lista de exemplo
+exp-blocks-available = Blocos disponíveis
+exp-drop-here = Arraste um bloco para cá ou clique em um bloco acima
+exp-move-up = Subir
+exp-move-down = Descer
+exp-remove = Remover
+exp-shortcuts = Atalhos:
+exp-preset-flat = Tudo em uma pasta
+exp-preset-genre = Por gênero
+exp-preset-bpm = Por BPM
+exp-preset-genre-bpm = Gênero/BPM
+exp-name-reset = Padrão: BPM - Artista - Título
+exp-example = Exemplo:
+exp-loading = Calculando a prévia…
+exp-summary = { $count } faixas · { $size }
+exp-conflicts = { $count ->
+    [one] 1 nome repetido ganhou um número.
+   *[other] { $count } nomes repetidos ganharam um número.
+}
+exp-too-long = { $count ->
+    [one] 1 caminho longo demais para alguns aparelhos.
+   *[other] { $count } caminhos longos demais para alguns aparelhos.
+}
+exp-more = … +{ $count }
+exp-fallback-hint = Faixas sem esta informação
+exp-start = Exportar { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+exp-done = { $count ->
+    [one] 1 arquivo copiado
+   *[other] { $count } arquivos copiados
+}
+exp-unchanged = { $count ->
+    [one] 1 já estava no destino
+   *[other] { $count } já estavam no destino
+}
+exp-failed = { $count ->
+    [one] 1 arquivo não pôde ser copiado (já existe um diferente com o nome, ou erro de leitura).
+   *[other] { $count } arquivos não puderam ser copiados (já existe um diferente com o nome, ou erro de leitura).
+}
+exp-undo-hint = Ctrl+Z manda as cópias para a lixeira.
+exp-bpm-size = Tamanho do intervalo de BPM
+exp-bpm-step = De { $size } em { $size }
+exp-bpm-format = Formato da pasta de BPM
+exp-bpm-pad = Dígitos
+exp-bpm-decimals = Decimais
+exp-key-notation = Notação do tom
+exp-text-placeholder = Nome da pasta
+exp-original-hint = Repete a pasta de origem
+exp-unknown-label = Sem dado:
+exp-unknown-genre = Sem gênero
+exp-unknown-bpm = Sem BPM
+exp-unknown-artist = Sem artista
+exp-unknown-rating = Sem nota
+exp-unknown-key = Sem tom
+exp-unknown-year = Sem ano
+exp-folder-genre = Gênero
+exp-folder-bpm = Faixa de BPM
+exp-folder-artist = Artista
+exp-folder-rating = Nota
+exp-folder-key = Tom
+exp-folder-year = Ano
+exp-folder-original = Pasta original
+exp-folder-text = Texto
+exp-token-bpm = BPM
+exp-token-genre = Gênero
+exp-token-artist = Artista
+exp-token-title = Título
+exp-token-key = Tom
+exp-token-rating = Nota
+exp-token-year = Ano
+exp-token-version = Versão
+exp-token-sep = Separador
+exp-token-text = Texto livre

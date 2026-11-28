@@ -1,0 +1,188 @@
+//! Dados da exportação (spec §9): as faixas que entram e o registro da execução.
+//!
+//! O planejamento (pastas e nomes) fica em `djpro-export`; a cópia dos arquivos, no app. Aqui
+//! ficam a consulta das faixas e o registro: uma exportação é **uma** ação `file_op` com um
+//! arquivo criado por cópia, então o Ctrl+Z manda as cópias para a lixeira (e o histórico de cada
+//! faixa mostra para onde ela foi exportada).
+
+use std::path::PathBuf;
+
+use djpro_core::{
+    history::{ActionKind, Change, Entity, Origin},
+    ids::{ActionId, TrackId},
+};
+use rusqlite::{Connection, params};
+
+use crate::{
+    Result,
+    history::{NewAction, record_in},
+};
+
+/// Uma faixa pronta para o planejador.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExportRow {
+    pub id: TrackId,
+    pub path: PathBuf,
+    pub rel_path: String,
+    pub file_size: i64,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub genre: Option<String>,
+    pub bpm: Option<f64>,
+    pub key: Option<String>,
+    pub rating: u8,
+    pub year: Option<i32>,
+    pub version: Option<String>,
+}
+
+/// Faixas com arquivo presente, em ordem estável. `ids = None` pega todas.
+pub fn tracks(conn: &Connection, ids: Option<&[TrackId]>) -> Result<Vec<ExportRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, s.root_path, t.rel_path, coalesce(t.file_size, 0), t.title, t.artist,
+            g.name, t.bpm, t.musical_key, t.rating, t.year, t.version
+         FROM track t
+         JOIN source s ON s.id = t.source_id
+         LEFT JOIN genre g ON g.id = t.genre_id
+         WHERE t.status = 'ok'
+         ORDER BY t.id",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let root: String = r.get(1)?;
+        let rel: String = r.get(2)?;
+        Ok(ExportRow {
+            id: TrackId(r.get(0)?),
+            path: std::path::Path::new(&root).join(&rel),
+            rel_path: rel,
+            file_size: r.get(3)?,
+            title: r.get(4)?,
+            artist: r.get(5)?,
+            genre: r.get(6)?,
+            bpm: r.get(7)?,
+            key: r.get(8)?,
+            rating: r.get(9)?,
+            year: r.get(10)?,
+            version: r.get(11)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let row = row?;
+        if ids.is_none_or(|ids| ids.contains(&row.id)) {
+            out.push(row);
+        }
+    }
+    Ok(out)
+}
+
+/// Registra a exportação: as cópias criadas (`origem → destino`) numa ação `file_op`.
+/// `None` se nada foi copiado.
+pub fn record_exported(
+    conn: &mut Connection,
+    copies: &[(TrackId, PathBuf)],
+    destination: &str,
+    origin: &Origin,
+    now: i64,
+) -> Result<Option<ActionId>> {
+    if copies.is_empty() {
+        return Ok(None);
+    }
+    let tx = conn.transaction()?;
+    let changes: Vec<Change> = copies
+        .iter()
+        .map(|(id, dst)| Change {
+            entity: Entity::Track,
+            entity_id: id.0,
+            field: "export".into(),
+            old_value: None,
+            new_value: Some(dst.to_string_lossy().into_owned()),
+        })
+        .collect();
+    let args = serde_json::json!({ "count": copies.len(), "destination": destination }).to_string();
+    let action = record_in(
+        &tx,
+        &NewAction {
+            kind: ActionKind::FileOp,
+            origin,
+            description_key: "history-export",
+            description_args_json: Some(&args),
+            screen: Some("export"),
+            at_unix: now,
+        },
+        &changes,
+    )?;
+    {
+        let mut ins = tx.prepare(
+            "INSERT INTO file_op (action_id, op, dst_path, state, at) VALUES (?1, 'create', ?2, 'done', ?3)",
+        )?;
+        for (_, dst) in copies {
+            ins.execute(params![action.0, dst.to_string_lossy(), now])?;
+        }
+    }
+    tx.commit()?;
+    Ok(Some(action))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::{
+        duplicates::{action_files, next_file_action, set_files_state},
+        library::{ScannedTrack, ensure_source, upsert_scanned},
+    };
+
+    fn seed() -> Connection {
+        let mut conn = crate::open_in_memory().unwrap();
+        let src = ensure_source(&conn, "/m", 0).unwrap();
+        let tx = conn.transaction().unwrap();
+        let mk = |n: &str, g: &str| ScannedTrack {
+            rel_path: n.into(),
+            quick_hash: n.into(),
+            format: "wav".into(),
+            file_size: 10,
+            genre: Some(g.into()),
+            ..Default::default()
+        };
+        upsert_scanned(&tx, src, &[mk("a.wav", "House"), mk("b.wav", "Techno")], 0).unwrap();
+        tx.commit().unwrap();
+        conn
+    }
+
+    #[test]
+    fn lists_tracks_with_genre_and_filters_by_ids() {
+        let conn = seed();
+        let all = tracks(&conn, None).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].genre.as_deref(), Some("House"));
+        assert_eq!(all[0].path, std::path::Path::new("/m").join("a.wav"));
+        assert_eq!(tracks(&conn, Some(&[TrackId(2)])).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn export_is_one_undoable_file_action_without_touching_tracks() {
+        let mut conn = seed();
+        let copies = vec![
+            (TrackId(1), PathBuf::from("/usb/House/a.mp3")),
+            (TrackId(2), PathBuf::from("/usb/Techno/b.mp3")),
+        ];
+        let action = record_exported(&mut conn, &copies, "/usb", &Origin::User, 5)
+            .unwrap()
+            .unwrap();
+
+        let files = action_files(&conn, action).unwrap();
+        assert_eq!(files.len(), 2);
+        assert!(files.iter().all(|f| f.op == "create" && f.track.is_none()));
+        assert_eq!(files[1].path, PathBuf::from("/usb/Techno/b.mp3"));
+        assert_eq!(next_file_action(&conn, false).unwrap(), Some(action));
+
+        // Desfazer/refazer não mexe nas faixas da biblioteca.
+        set_files_state(&mut conn, action, true, false, 6).unwrap();
+        assert_eq!(tracks(&conn, None).unwrap().len(), 2);
+        assert_eq!(next_file_action(&conn, true).unwrap(), Some(action));
+
+        assert_eq!(
+            record_exported(&mut conn, &[], "/usb", &Origin::User, 7).unwrap(),
+            None
+        );
+    }
+}
