@@ -13,6 +13,7 @@ mod duplicates;
 mod error;
 mod export;
 mod filename;
+mod foldercheck;
 mod genres;
 mod library;
 mod rekordbox;
@@ -90,6 +91,7 @@ pub fn run() {
             cues::cue_add_memory,
             cues::cue_update,
             cues::cue_delete,
+            foldercheck::folder_check,
             tags::tags_pending,
             tags::tags_write,
         ])

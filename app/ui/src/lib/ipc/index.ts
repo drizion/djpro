@@ -199,6 +199,17 @@ export type Cue = {
 };
 export type CueResult = { cues: Cue[]; action: ActionSummary | null; can_undo: boolean; can_redo: boolean };
 
+/** Verificar pasta antes de importar (spec §7.5). */
+export type FolderCheck = {
+  total: number;
+  known: number;
+  better: number;
+  same_or_worse: number;
+  new: number;
+  bytes_new: number;
+  samples: { name: string; verdict: 'known' | 'better' | 'same-or-worse' | 'new' }[];
+};
+
 /** Importação do rekordbox.xml (spec §14.2). */
 export type RekordboxImport = {
   total: number;
@@ -402,6 +413,7 @@ export const ipc = {
     invoke<RekordboxImport>('rekordbox_import_preview', { file, overwrite }),
   rekordboxImportApply: (file: string, overwrite: boolean) =>
     invoke<RekordboxImport>('rekordbox_import_apply', { file, overwrite }),
+  folderCheck: (path: string) => invoke<FolderCheck>('folder_check', { path }),
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),

@@ -284,6 +284,20 @@ export function installMockBackend(): void {
             cues_new: 1180,
             can_undo: cmd === 'rekordbox_import_apply',
           };
+        case 'folder_check':
+          return {
+            total: 120,
+            known: 41,
+            better: 6,
+            same_or_worse: 0,
+            new: 73,
+            bytes_new: 73 * 9_000_000,
+            samples: [
+              { name: 'Fisher - Losing It.mp3', verdict: 'known' },
+              { name: 'Mochakk - Jealous.wav', verdict: 'better' },
+              { name: 'faixa nova.mp3', verdict: 'new' },
+            ],
+          };
         case 'tags_pending':
           return mockLibrary.pending();
         case 'tags_write':

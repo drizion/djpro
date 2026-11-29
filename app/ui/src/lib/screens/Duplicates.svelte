@@ -5,7 +5,8 @@
   import AppShell from '../components/AppShell.svelte';
   import Button from '../components/ui/Button.svelte';
   import { fmt, t, tError } from '../i18n';
-  import { ipc, isIpcError, onSignatureEvents, type DupGroup, type Duplicates, type SignatureStatus } from '../ipc';
+  import { open } from '@tauri-apps/plugin-dialog';
+  import { ipc, isIpcError, onSignatureEvents, type DupGroup, type Duplicates, type FolderCheck, type SignatureStatus } from '../ipc';
   import { refreshSidebar } from '../stores/library.svelte';
   import { toast } from '../stores/toast.svelte';
 
@@ -27,6 +28,21 @@
       loading = false;
     }
   }
+  let check = $state<FolderCheck | null>(null);
+  let checkPath = $state('');
+
+  async function verifyFolder(): Promise<void> {
+    const dir = await open({ directory: true, multiple: false });
+    if (typeof dir !== 'string') return;
+    checkPath = dir;
+    check = null;
+    try {
+      check = await ipc.folderCheck(dir);
+    } catch (e) {
+      toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
+    }
+  }
+
   let sig = $state<SignatureStatus | null>(null);
   let sigLive = $state<{ done: number; total: number } | null>(null);
 
@@ -112,6 +128,27 @@
         </span>
       {/if}
     </header>
+
+    <div class="check">
+      <div>
+        <strong>{t('chk-title')}</strong>
+        <span class="muted">{t('chk-explain')}</span>
+      </div>
+      <Button kind="outline" icon="folder" onclick={verifyFolder}>{t('chk-button')}</Button>
+    </div>
+    {#if check}
+      <div class="check-result">
+        <code class="path">{checkPath}</code>
+        <p class="num">{t('chk-summary', { total: check.total, known: check.known, better: check.better, fresh: check.new })}</p>
+        {#if check.same_or_worse}<p class="muted">{t('chk-worse', { count: check.same_or_worse })}</p>{/if}
+        <p class="muted">{t('chk-new-size', { size: fmt.bytes(check.bytes_new) })}</p>
+        <ul>
+          {#each check.samples as s (s.name + s.verdict)}
+            <li class={s.verdict}><span>{t(`chk-verdict-${s.verdict}`)}</span> {s.name}</li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
 
     {#if sigLive || sigPending > 0}
       <div class="sig">
@@ -199,6 +236,52 @@
   .sum {
     color: var(--text-muted);
     font-size: 12.5px;
+  }
+  .check,
+  .check-result {
+    max-width: 1100px;
+    margin-bottom: 16px;
+    padding: 12px 16px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 12.5px;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .check div {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .check-result p {
+    margin: 6px 0 0;
+  }
+  .check-result ul {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .check-result li span {
+    display: inline-block;
+    min-width: 110px;
+    font-family: var(--font-ui);
+    font-weight: 600;
+  }
+  .check-result .known span {
+    color: var(--text-dim);
+  }
+  .check-result .better span {
+    color: var(--warning);
+  }
+  .check-result .new span {
+    color: var(--success);
   }
   .sig {
     display: flex;

@@ -482,3 +482,15 @@ theme-import = Importar paleta
 theme-imported = Paleta importada
 theme-import-invalid = Esse texto não é uma paleta válida
 theme-import-placeholder = Cole aqui o texto de uma paleta…
+
+## Verificar pasta antes de importar (spec §7.5)
+chk-title = Verificar pasta antes de importar
+chk-explain = Compara uma pasta (um pack, os downloads) com a biblioteca sem importar nada.
+chk-button = Escolher pasta
+chk-summary = { $total } arquivos: { $known } já estão na biblioteca, { $better } em qualidade melhor que a sua, { $fresh } novos
+chk-worse = { $count } são a mesma música em qualidade igual ou pior que a sua.
+chk-new-size = Os novos ocupam { $size }.
+chk-verdict-known = Já tem
+chk-verdict-better = Melhor
+chk-verdict-same-or-worse = Igual ou pior
+chk-verdict-new = Novo

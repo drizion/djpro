@@ -452,6 +452,45 @@ pub fn find_groups(
     Ok(groups)
 }
 
+/// O que identifica uma faixa da biblioteca para comparar com arquivos de fora.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexRow {
+    pub quick_hash: Option<String>,
+    pub file_size: i64,
+    pub artist: Option<String>,
+    pub title: Option<String>,
+    pub format: String,
+    pub bitrate: Option<u32>,
+}
+
+/// Índice da biblioteca (faixas presentes) para "verificar pasta antes de importar".
+pub fn library_index(conn: &Connection) -> Result<Vec<IndexRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT quick_hash, coalesce(file_size, 0), artist, title, format, bitrate
+         FROM track WHERE status != 'missing'",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(IndexRow {
+                quick_hash: r.get(0)?,
+                file_size: r.get(1)?,
+                artist: r.get(2)?,
+                title: r.get(3)?,
+                format: r.get(4)?,
+                bitrate: r.get(5)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(rows)
+}
+
+/// Chave de artista/título comparável (a mesma da detecção de versões).
+#[must_use]
+pub fn song_key(artist: &str, title: &str) -> Option<(String, String)> {
+    let k = (norm(artist), norm(title));
+    (!k.0.is_empty() && !k.1.is_empty()).then_some(k)
+}
+
 /// Marca um grupo como ignorado (não volta a aparecer, a menos que ganhe um membro novo).
 pub fn ignore(conn: &Connection, key: &str, now: i64) -> Result<()> {
     conn.execute(
