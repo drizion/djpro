@@ -566,3 +566,6 @@ mf-signature-missing = { $count } faixas desta biblioteca ainda não têm assina
 mf-overwrite = Trocar também valores diferentes (padrão: só preencher o que está vazio)
 mf-apply = Importar
 mf-done = Importação concluída.
+gar-show-marked = Mostrar marcadas para remover
+gar-shuffle = Aleatório
+gar-shuffle-hint = Embaralha a fila: as faixas aparecem em ordem aleatória, uma nova a cada vez que você liga

@@ -3,6 +3,7 @@
  * (origem "garimpo") e entra no histórico, então Ctrl+Z desfaz como em qualquer lugar.
  */
 import { ipc, type TrackQuery, type TrackRow } from '../ipc';
+import { shuffled } from '../shuffle';
 import {
   acceptSuggestions,
   analyzeBpm,
@@ -34,6 +35,10 @@ export const gar = $state({
   index: 0,
   loading: false,
   autoplay: localStorage.getItem('djpro.garimpo.autoplay') !== '0',
+  /** Mostra também as faixas já marcadas para remover (por padrão ficam fora da fila). */
+  showMarked: localStorage.getItem('djpro.garimpo.showMarked') === '1',
+  /** Fila em ordem aleatória, para garimpar sem seguir a ordem da biblioteca. */
+  shuffle: localStorage.getItem('djpro.garimpo.shuffle') === '1',
   decisions: [] as Decision[],
   visited: [] as number[],
   startedAt: 0,
@@ -63,6 +68,13 @@ onRowsChanged((rows) => {
   gar.queue = gar.queue.map((r) => byId.get(r.id) ?? r);
 });
 
+/** Liga ou desliga o modo aleatório e refaz a fila (cada ativação sorteia uma ordem nova). */
+export function setShuffle(on: boolean): void {
+  gar.shuffle = on;
+  localStorage.setItem('djpro.garimpo.shuffle', on ? '1' : '0');
+  void start();
+}
+
 /** Começa uma sessão: tira uma foto da fila (decisões não mudam a ordem no meio do caminho). */
 export async function start(filter: Filter = gar.filter): Promise<void> {
   gar.filter = filter;
@@ -81,9 +93,12 @@ export async function start(filter: Filter = gar.filter): Promise<void> {
   } finally {
     gar.loading = false;
   }
-  gar.queue = queue;
+  // As marcadas para remover já foram decididas: ficam de fora, a não ser que o usuário peça.
+  // Marcar a faixa atual não a tira da fila no meio da sessão (a fila é uma foto).
+  const visible = gar.showMarked ? queue : queue.filter((r) => !r.review);
+  gar.queue = gar.shuffle ? shuffled(visible) : visible;
   gar.index = 0;
-  if (queue.length) await arrive(0);
+  if (gar.queue.length) await arrive(0);
 }
 
 /** Chega numa faixa: carrega a waveform, toca a partir do ponto representativo e pré-carrega as próximas. */
@@ -114,6 +129,13 @@ export function prev(): void {
 export function setAutoplay(on: boolean): void {
   gar.autoplay = on;
   localStorage.setItem('djpro.garimpo.autoplay', on ? '1' : '0');
+}
+
+/** Mostra ou oculta as marcadas para remover e refaz a fila. */
+export function setShowMarked(on: boolean): void {
+  gar.showMarked = on;
+  localStorage.setItem('djpro.garimpo.showMarked', on ? '1' : '0');
+  void start();
 }
 
 function record(d: Decision): void {

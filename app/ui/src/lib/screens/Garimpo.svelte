@@ -35,6 +35,8 @@
     nextRow,
     prev,
     setAutoplay,
+    setShowMarked,
+    setShuffle,
     setBpm,
     setGenre,
     setRating,
@@ -199,6 +201,14 @@
       <label class="auto">
         <input type="checkbox" checked={gar.autoplay} onchange={(e) => setAutoplay(e.currentTarget.checked)} />
         {t('gar-autoplay')}
+      </label>
+      <label class="auto" title={t('gar-shuffle-hint')}>
+        <input type="checkbox" checked={gar.shuffle} onchange={(e) => setShuffle(e.currentTarget.checked)} />
+        {t('gar-shuffle')}
+      </label>
+      <label class="auto">
+        <input type="checkbox" checked={gar.showMarked} onchange={(e) => setShowMarked(e.currentTarget.checked)} />
+        {t('gar-show-marked')}
       </label>
       <span class="count num">{gar.queue.length ? gar.index + 1 : 0} / {gar.queue.length}</span>
       <progress max="1" value={progress}></progress>
