@@ -6,6 +6,7 @@
   import Icon from '../components/ui/Icon.svelte';
   import { t } from '../i18n';
   import type { Theme, ThemeColors } from '../themes';
+  import { BPM_BATCH_CONFIDENCE, bpmPref, setBpmConfidence } from '../stores/library.svelte';
   import { toast } from '../stores/toast.svelte';
   import {
     TOKENS,
@@ -62,6 +63,27 @@
 <AppShell active="settings">
   <div class="page">
     <h1>{t('nav-settings')}</h1>
+
+    <h2>{t('settings-bpm-title')}</h2>
+    <div class="pref">
+      <label for="bpm-conf">{t('settings-bpm-confidence')}</label>
+      <div class="conf-row">
+        <input
+          id="bpm-conf"
+          type="range"
+          min="50"
+          max="100"
+          step="1"
+          value={Math.round(bpmPref.confidence * 100)}
+          oninput={(e) => setBpmConfidence(e.currentTarget.valueAsNumber / 100)}
+        />
+        <span class="num pct">{Math.round(bpmPref.confidence * 100)}%</span>
+        <Button kind="ghost" disabled={bpmPref.confidence === BPM_BATCH_CONFIDENCE} onclick={() => setBpmConfidence(BPM_BATCH_CONFIDENCE)}>
+          {t('settings-bpm-reset')}
+        </Button>
+      </div>
+      <p class="muted">{t('settings-bpm-confidence-hint')}</p>
+    </div>
 
     <h2>{t('theme-title')}</h2>
     <div class="cards">
@@ -311,6 +333,26 @@
   code {
     font: 10.5px var(--font-mono);
     color: var(--text-dim);
+  }
+  .pref label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .conf-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: 520px;
+  }
+  .conf-row input {
+    flex: 1;
+    accent-color: var(--accent);
+  }
+  .pct {
+    min-width: 40px;
+    font-weight: 600;
   }
   .share {
     display: grid;

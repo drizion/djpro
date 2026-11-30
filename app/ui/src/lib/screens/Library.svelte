@@ -32,6 +32,7 @@
     applyEdits,
     AUTO_WRITE_SECONDS,
     bpmRanges,
+    bpmPref,
     highConfidence,
     onBpmDone,
     onBpmProgress,
@@ -146,7 +147,7 @@
           {/if}
           {#if highConfidence().length}
             <Button kind="outline" icon="sparkle" onclick={() => acceptSuggestions(highConfidence().map((s) => s.id))}>
-              {t('bpm-accept-all', { count: highConfidence().length })}
+              {t('bpm-accept-all', { count: highConfidence().length, percent: Math.round(bpmPref.confidence * 100) })}
             </Button>
           {/if}
         </div>

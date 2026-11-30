@@ -244,7 +244,7 @@ bpm-range-default = 75–165 BPM
 bpm-range-fast = 160–180 (drum & bass)
 bpm-range-slow = 60–110 (lento)
 bpm-running = Analisando BPM… { $done } de { $total }
-bpm-accept-all = Aceitar sugestões ≥ 90% ({ $count })
+bpm-accept-all = Aceitar sugestões ≥ { $percent }% ({ $count })
 bpm-accept = Aceitar
 bpm-reject = Recusar sugestão
 bpm-use-alternative = Usar este valor (outra oitava)
@@ -520,3 +520,8 @@ folders-add = Adicionar pasta
 folders-add-hint = Escolha uma pasta de músicas; ela será escaneada e entra na biblioteca.
 folders-expand = Mostrar subpastas
 folders-collapse = Ocultar subpastas
+
+settings-bpm-title = BPM
+settings-bpm-confidence = Confiança mínima para aceitar BPM em lote
+settings-bpm-confidence-hint = O botão "Aceitar sugestões" na Biblioteca só aplica as sugestões de BPM com confiança igual ou maior que este valor. Menor aceita mais faixas, com mais risco de erro. O padrão é 90%.
+settings-bpm-reset = Voltar ao padrão (90%)

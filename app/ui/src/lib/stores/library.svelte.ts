@@ -374,8 +374,24 @@ export async function genreOp(run: () => Promise<GenreResult>): Promise<boolean>
 
 // ---- Módulo de BPM: sugestões (spec §13) ----
 
-/** Confiança a partir da qual "aceitar sugestões" age em lote (spec §13.3). */
+/** Confiança padrão a partir da qual "aceitar sugestões" age em lote (spec §13.3). */
 export const BPM_BATCH_CONFIDENCE = 0.9;
+const CONFIDENCE_KEY = 'djpro.bpmConfidence';
+
+function loadConfidence(): number {
+  const v = Number(localStorage.getItem(CONFIDENCE_KEY));
+  return v >= 0.5 && v <= 1 ? v : BPM_BATCH_CONFIDENCE;
+}
+
+/** Mínimo de confiança (0,5–1) das sugestões aceitas em lote; ajustável nos Ajustes. */
+export const bpmPref = $state({ confidence: loadConfidence() });
+
+export function setBpmConfidence(fraction: number): void {
+  const v = Math.min(1, Math.max(0.5, Math.round(fraction * 100) / 100));
+  bpmPref.confidence = v;
+  if (v === BPM_BATCH_CONFIDENCE) localStorage.removeItem(CONFIDENCE_KEY);
+  else localStorage.setItem(CONFIDENCE_KEY, String(v));
+}
 
 export const bpmRanges = {
   default: { min_bpm: 75, max_bpm: 165 },
@@ -385,7 +401,7 @@ export const bpmRanges = {
 export type BpmRange = keyof typeof bpmRanges;
 
 export const highConfidence = (): PendingSuggestion[] =>
-  lib.suggestions.filter((s) => s.confidence >= BPM_BATCH_CONFIDENCE);
+  lib.suggestions.filter((s) => s.confidence >= bpmPref.confidence);
 
 export const suggestionFor = (trackId: number): PendingSuggestion | undefined =>
   lib.suggestions.find((s) => s.track_id === trackId);
