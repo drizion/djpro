@@ -30,13 +30,24 @@
     return v == null ? '' : String(v);
   }
 
+  /** Faixas e valor de cada campo no instante em que o usuário começou a editar. A gravação
+   *  (ao sair do campo) vale para elas, mesmo que a seleção já tenha mudado: clicar em outra
+   *  faixa tira o foco do campo, e a edição não pode cair na faixa nova. */
+  const focusSnap: Partial<Record<Field, { ids: number[]; before: string | undefined }>> = {};
+
+  function begin(f: Field): void {
+    focusSnap[f] = { ids: rows.map((r) => r.id), before: common(f) };
+  }
+
   async function commit(f: Field, el: HTMLInputElement): Promise<void> {
-    const before = common(f);
+    const snap = focusSnap[f] ?? { ids: rows.map((r) => r.id), before: common(f) };
+    delete focusSnap[f];
+    const before = snap.before;
     const value = el.value;
     // Em lote, campo vazio que já mostrava ‹vários› não deve apagar nada.
     if (before === undefined && value === '') return;
     if (before === value) return;
-    await applyEdits([{ field: f, value: value === '' ? null : value }]);
+    await applyEdits([{ field: f, value: value === '' ? null : value }], snap.ids);
   }
 
   function onkey(e: KeyboardEvent): void {
@@ -82,6 +93,7 @@
             value={v ?? ''}
             placeholder={v === undefined ? t('inspector-various') : ''}
             onkeydown={onkey}
+            onfocus={() => begin(f)}
             onblur={(e) => commit(f, e.currentTarget)}
           />
         </label>
@@ -94,6 +106,7 @@
           value={common('genre') ?? ''}
           placeholder={common('genre') === undefined ? t('inspector-various') : ''}
           onkeydown={onkey}
+          onfocus={() => begin('genre')}
           onblur={(e) => commit('genre', e.currentTarget)}
         />
         <datalist id="genre-options">
@@ -112,6 +125,7 @@
               placeholder={v === undefined ? t('inspector-various') : ''}
               inputmode={f === 'key' ? 'text' : 'decimal'}
               onkeydown={onkey}
+              onfocus={() => begin(f)}
               onblur={(e) => commit(f, e.currentTarget)}
             />
           </label>
@@ -152,6 +166,7 @@
           value={common('comment') ?? ''}
           placeholder={common('comment') === undefined ? t('inspector-various') : ''}
           onkeydown={onkey}
+          onfocus={() => begin('comment')}
           onblur={(e) => commit('comment', e.currentTarget)}
         />
       </label>

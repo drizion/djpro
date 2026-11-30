@@ -60,6 +60,11 @@
     if (name) await setGenre(name);
   }
 
+  /** Espaço toca/pausa mesmo com um botão em foco: impede o "clique" do botão ao soltar a tecla. */
+  function onkeyup(e: KeyboardEvent): void {
+    if (!summary && e.code === 'Space' && (e.target as HTMLElement | null)?.tagName !== 'INPUT') e.preventDefault();
+  }
+
   function onkeydown(e: KeyboardEvent): void {
     if (summary) return;
     const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
@@ -147,7 +152,7 @@
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} {onkeyup} />
 
 <AppShell active="garimpo">
   <div class="page">

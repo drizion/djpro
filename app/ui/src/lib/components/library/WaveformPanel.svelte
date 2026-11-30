@@ -207,9 +207,21 @@
     setZoom(wave.zoom * (e.deltaY > 0 ? 1.15 : 1 / 1.15));
   }
 
+  /** Campo em que o usuário digita texto (aí as teclas não são atalhos). */
+  function isTyping(el: HTMLElement | null): boolean {
+    if (!el) return false;
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable) return true;
+    return el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'range'].includes((el as HTMLInputElement).type);
+  }
+
+  /** O botão em foco só "clica" com Espaço ao soltar a tecla: o atalho precisa impedir isso. */
+  function onkeyup(e: KeyboardEvent): void {
+    if (keys && wave.data && e.code === 'Space' && !isTyping(e.target as HTMLElement | null)) e.preventDefault();
+  }
+
   function onkeydown(e: KeyboardEvent): void {
     const el = e.target as HTMLElement | null;
-    if (!keys || !wave.data || e.ctrlKey || e.metaKey || el?.tagName === 'INPUT') return;
+    if (!keys || !wave.data || e.ctrlKey || e.metaKey || isTyping(el)) return;
     const digit = /^Digit([1-8])$/.exec(e.code)?.[1];
     if (digit && e.shiftKey) {
       e.preventDefault();
@@ -227,7 +239,8 @@
       void addMemoryCue();
       return;
     }
-    if (e.code === 'Space' && el?.tagName !== 'BUTTON') {
+    // Espaço é sempre tocar/pausar, mesmo com um botão em foco (senão ele "clicaria" o botão).
+    if (e.code === 'Space') {
       e.preventDefault();
       void togglePlay();
       return;
@@ -241,7 +254,7 @@
   const title = $derived(row?.title ?? row?.rel_path.split('/').pop() ?? '');
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} {onkeyup} />
 
 <section class="panel" bind:clientWidth={width}>
   {#if !row}
