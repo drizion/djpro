@@ -586,6 +586,8 @@ export const mockLibrary = {
       written: done.length,
       unchanged: 0,
       failed: [],
+      canceled: false,
+      total: done.length,
       rows: done.map((t) => ({ ...t })),
       pending: mockLibrary.pending(),
     };

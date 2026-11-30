@@ -9,18 +9,18 @@
 
 use std::time::UNIX_EPOCH;
 
-use djpro_core::{history::Origin, ids::TrackId};
+use djpro_core::{history::Origin, ids::TrackId, jobs::CancelToken};
 use djpro_db::{
     query::{self, TrackRow},
     writeback::{self, PendingTags, Written},
 };
 use djpro_tags::{TagWrite, read};
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
     error::{IpcError, IpcResult},
-    state::AppState,
+    state::{AppState, guard},
 };
 
 #[derive(Debug, Serialize)]
@@ -37,6 +37,10 @@ pub(crate) struct WriteReport {
     /// Já estavam iguais ao banco; só saíram da lista de pendentes.
     unchanged: usize,
     failed: Vec<WriteFailure>,
+    /// O usuário parou a gravação: o que já foi gravado fica registrado, o resto continua pendente.
+    canceled: bool,
+    /// Quantas faixas estavam na fila.
+    total: usize,
     /// Linhas atualizadas (sem a marca de pendente) e as pendências que restaram.
     rows: Vec<TrackRow>,
     pending: i64,
@@ -48,15 +52,52 @@ pub(crate) fn tags_pending(state: tauri::State<'_, AppState>) -> IpcResult<i64> 
     state.with_db(|c| writeback::pending_count(c))
 }
 
-/// Grava as tags das faixas pendentes (`ids`) ou de todas (`None`).
+/// Andamento da gravação (`tags://progress`): uma faixa por vez, na ordem da fila.
+#[derive(Debug, Clone, Serialize)]
+struct TagsProgress {
+    done: usize,
+    total: usize,
+    failed: usize,
+    /// Nome do arquivo que acabou de ser gravado.
+    file: String,
+}
+
+/// Grava as tags das faixas pendentes (`ids`) ou de todas (`None`). Emite `tags://progress` a
+/// cada arquivo e pode ser interrompida por [`tags_cancel`]: o arquivo em gravação termina
+/// (a troca é atômica) e as faixas seguintes continuam pendentes.
 #[tauri::command]
 pub(crate) async fn tags_write(
     app: AppHandle,
     ids: Option<Vec<TrackId>>,
 ) -> IpcResult<WriteReport> {
-    tauri::async_runtime::spawn_blocking(move || run(&app.state::<AppState>(), ids.as_deref()))
-        .await
-        .map_err(|e| IpcError::internal(&e.to_string()))?
+    let cancel = {
+        let state = app.state::<AppState>();
+        let mut running = guard(&state.tags);
+        if running.is_some() {
+            return Err(IpcError::scan_running());
+        }
+        let token = CancelToken::default();
+        *running = Some(token.clone());
+        token
+    };
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        run(&handle.state::<AppState>(), ids.as_deref(), &cancel, &|p| {
+            let _ = handle.emit("tags://progress", p);
+        })
+    })
+    .await
+    .map_err(|e| IpcError::internal(&e.to_string()))?;
+    *guard(&app.state::<AppState>().tags) = None;
+    result
+}
+
+/// Interrompe a gravação em andamento depois do arquivo atual.
+#[tauri::command]
+pub(crate) fn tags_cancel(state: tauri::State<'_, AppState>) {
+    if let Some(t) = guard(&state.tags).as_ref() {
+        t.cancel();
+    }
 }
 
 fn to_write(p: &PendingTags) -> TagWrite {
@@ -74,13 +115,24 @@ fn to_write(p: &PendingTags) -> TagWrite {
     }
 }
 
-fn run(state: &AppState, ids: Option<&[TrackId]>) -> IpcResult<WriteReport> {
+fn run(
+    state: &AppState,
+    ids: Option<&[TrackId]>,
+    cancel: &CancelToken,
+    progress: &dyn Fn(&TagsProgress),
+) -> IpcResult<WriteReport> {
     let pending = state.with_db(|c| writeback::pending_tags(c, ids))?;
 
     let mut written = Vec::new();
     let mut changed = 0;
     let mut failed = Vec::new();
-    for p in &pending {
+    let total = pending.len();
+    let mut canceled = false;
+    for (i, p) in pending.iter().enumerate() {
+        if cancel.is_canceled() {
+            canceled = true;
+            break;
+        }
         match write_one(state, p) {
             Ok((stamp, did_change)) => {
                 written.push(stamp);
@@ -88,6 +140,16 @@ fn run(state: &AppState, ids: Option<&[TrackId]>) -> IpcResult<WriteReport> {
             }
             Err(code) => failed.push(WriteFailure { id: p.id.0, code }),
         }
+        progress(&TagsProgress {
+            done: i + 1,
+            total,
+            failed: failed.len(),
+            file: p
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        });
     }
 
     let now = jiff::Timestamp::now().as_second();
@@ -103,6 +165,8 @@ fn run(state: &AppState, ids: Option<&[TrackId]>) -> IpcResult<WriteReport> {
         written: changed,
         unchanged: written.len() - changed,
         failed,
+        canceled,
+        total,
         rows,
         pending: pending_left,
     })
@@ -234,7 +298,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (state, ids) = setup(dir.path(), &[("a.wav", true), ("b.wav", true)]);
 
-        let report = run(&state, None).unwrap();
+        let report = run(&state, None, &CancelToken::default(), &|_| ()).unwrap();
         assert_eq!(
             (report.written, report.unchanged, report.pending),
             (2, 0, 0)
@@ -257,7 +321,7 @@ mod tests {
             .unwrap();
 
         // Sem pendências, nada a fazer.
-        let again = run(&state, None).unwrap();
+        let again = run(&state, None, &CancelToken::default(), &|_| ()).unwrap();
         assert_eq!(
             (again.written, again.unchanged, again.failed.len()),
             (0, 0, 0)
@@ -265,11 +329,36 @@ mod tests {
     }
 
     #[test]
+    fn reports_progress_per_file_and_stops_when_canceled() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _) = setup(
+            dir.path(),
+            &[("a.wav", true), ("b.wav", true), ("c.wav", true)],
+        );
+
+        // Cancela depois do primeiro arquivo: o segundo e o terceiro ficam pendentes.
+        let cancel = CancelToken::default();
+        let seen = std::cell::RefCell::new(Vec::new());
+        let report = run(&state, None, &cancel, &|p| {
+            seen.borrow_mut().push((p.done, p.total));
+            cancel.cancel();
+        })
+        .unwrap();
+        assert_eq!(*seen.borrow(), vec![(1, 3)]);
+        assert!(report.canceled);
+        assert_eq!((report.total, report.written, report.pending), (3, 1, 2));
+
+        // Continuar depois grava o que faltou.
+        let rest = run(&state, None, &CancelToken::default(), &|_| ()).unwrap();
+        assert_eq!((rest.written, rest.pending, rest.canceled), (2, 0, false));
+    }
+
+    #[test]
     fn a_broken_file_fails_alone_and_stays_pending() {
         let dir = tempfile::tempdir().unwrap();
         let (state, ids) = setup(dir.path(), &[("ok.wav", true), ("ruim.wav", false)]);
 
-        let report = run(&state, None).unwrap();
+        let report = run(&state, None, &CancelToken::default(), &|_| ()).unwrap();
         assert_eq!(report.written, 1);
         assert_eq!(report.failed.len(), 1);
         assert_eq!(report.failed[0].id, ids[1].0);

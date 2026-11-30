@@ -47,6 +47,7 @@
     setSearch,
     setAutoWrite,
     undo,
+    cancelWrite,
     writeTags,
   } from '../stores/library.svelte';
 
@@ -159,9 +160,23 @@
             <input type="checkbox" checked={lib.autoWrite} onchange={(e) => setAutoWrite(e.currentTarget.checked)} />
             {t('tags-auto')}
           </label>
-          <Button kind="outline" icon="check" disabled={lib.pending === 0 || lib.writing} onclick={() => writeTags()}>
-            {t(lib.writing ? 'tags-writing' : 'tags-write', { count: lib.pending })}
-          </Button>
+          {#if lib.writing}
+            <div class="progress" role="status" aria-live="polite">
+              <div class="bar"><i style:width="{lib.writeProgress ? (lib.writeProgress.done / Math.max(1, lib.writeProgress.total)) * 100 : 0}%"></i></div>
+              <span class="num">
+                {#if lib.writeProgress}
+                  {t('tags-progress', { done: fmt.number(lib.writeProgress.done), total: fmt.number(lib.writeProgress.total) })}
+                  {#if lib.writeProgress.failed}<em class="bad">{t('tags-progress-failed', { count: lib.writeProgress.failed })}</em>{/if}
+                {:else}{t('tags-writing')}{/if}
+              </span>
+              {#if lib.writeProgress}<span class="file" title={lib.writeProgress.file}>{lib.writeProgress.file}</span>{/if}
+            </div>
+            <Button kind="ghost" icon="x" onclick={cancelWrite}>{t('tags-cancel')}</Button>
+          {:else}
+            <Button kind="outline" icon="check" disabled={lib.pending === 0} onclick={() => writeTags()}>
+              {t('tags-write', { count: lib.pending })}
+            </Button>
+          {/if}
         </div>
         <span class="views" role="group" aria-label={t('layout-views')}>
           <button class="vt" class:on={layout.show.sidebar} aria-pressed={layout.show.sidebar} title={t('layout-toggle-sidebar')} aria-label={t('layout-toggle-sidebar')} onclick={() => toggle('sidebar')}><Icon name="panelLeft" /></button>
@@ -331,6 +346,39 @@
   .muted {
     color: var(--text-muted);
     font-size: 12px;
+  }
+  .progress {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 180px;
+    max-width: 260px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+  .progress .bar {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--surface-3);
+    overflow: hidden;
+  }
+  .progress .bar i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.15s linear;
+  }
+  .progress .file {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--text-dim);
+    font-size: 10.5px;
+  }
+  .progress .bad {
+    margin-left: 6px;
+    font-style: normal;
+    color: var(--danger);
   }
   .write {
     display: flex;

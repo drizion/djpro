@@ -24,6 +24,8 @@ pub(crate) struct AppState {
     pub bpm: Mutex<Option<CancelToken>>,
     /// Exportação em andamento, se houver.
     pub export: Mutex<Option<CancelToken>>,
+    /// Gravação de tags nos arquivos em andamento, se houver.
+    pub tags: Mutex<Option<CancelToken>>,
 }
 
 /// Mutex envenenado não deve derrubar o app: recupera o valor interno.

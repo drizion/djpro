@@ -28,7 +28,7 @@ use tauri::Manager;
 
 pub fn run() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,lofty=error"));
     tracing_subscriber::fmt().with_env_filter(filter).init();
 
     let result = tauri::Builder::default()
@@ -102,6 +102,7 @@ pub fn run() {
             foldercheck::folder_check,
             tags::tags_pending,
             tags::tags_write,
+            tags::tags_cancel,
         ])
         .run(tauri::generate_context!());
 

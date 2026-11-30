@@ -5,6 +5,8 @@
 import {
   ipc,
   isIpcError,
+  onTagsProgress,
+  type TagsProgress,
   type ActionSummary,
   type ChangeResult,
   type GenreResult,
@@ -44,6 +46,8 @@ export const lib = $state<{
   /** Gravar sozinho depois de alguns segundos sem editar (spec §10.6). */
   autoWrite: boolean;
   writing: boolean;
+  /** Andamento da gravação de tags (só enquanto grava). */
+  writeProgress: TagsProgress | null;
   loading: boolean;
   /** Sugestões de BPM pendentes (qualquer confiança). */
   suggestions: PendingSuggestion[];
@@ -63,6 +67,7 @@ export const lib = $state<{
   pending: 0,
   autoWrite: localStorage.getItem('djpro.autoWrite') === '1',
   writing: false,
+  writeProgress: null,
   loading: false,
   suggestions: [],
   bpmJob: null,
@@ -318,12 +323,16 @@ export async function writeTags(ids?: number[]): Promise<void> {
   if (lib.writing) return;
   clearTimeout(autoTimer);
   lib.writing = true;
+  lib.writeProgress = null;
+  const off = await onTagsProgress((p) => (lib.writeProgress = p));
   try {
     const report: WriteReport = await ipc.tagsWrite(ids);
     patchRows(report.rows);
     lib.pending = report.pending;
     void refreshSidebar();
-    if (report.failed.length) {
+    if (report.canceled) {
+      toast(t('tags-canceled', { done: report.written + report.unchanged, total: report.total }));
+    } else if (report.failed.length) {
       toast(t('tags-write-failed', { count: report.failed.length }), 'error');
     } else if (report.written + report.unchanged > 0) {
       toast(t('tags-written', { count: report.written + report.unchanged }));
@@ -331,8 +340,15 @@ export async function writeTags(ids?: number[]): Promise<void> {
   } catch (e) {
     fail(e);
   } finally {
+    off();
     lib.writing = false;
+    lib.writeProgress = null;
   }
+}
+
+/** Para a gravação depois do arquivo atual; o que falta continua pendente. */
+export function cancelWrite(): void {
+  void ipc.tagsCancel();
 }
 
 // ---- Extrair do nome do arquivo (spec §10.4) ----

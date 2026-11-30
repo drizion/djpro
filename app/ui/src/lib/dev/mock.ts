@@ -115,6 +115,21 @@ async function fakeBpm(options: { ids: number[] | null; exclude_bpm?: number[] }
   await emit('bpm://done', { analyzed: total, failed: 0, canceled: false });
 }
 
+let tagsCanceled = false;
+
+/** Gravação simulada: emite o andamento arquivo a arquivo, como o backend de verdade. */
+async function fakeWriteTags(ids?: number[]): Promise<unknown> {
+  tagsCanceled = false;
+  const total = ids?.length ?? 120;
+  let done = 0;
+  for (; done < total && !tagsCanceled; done++) {
+    await emit('tags://progress', { done: done + 1, total, failed: done > 90 ? 1 : 0, file: `Faixa ${done + 1} - Artista.mp3` });
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  const report = mockLibrary.writeTags(ids) as Record<string, unknown>;
+  return { ...report, canceled: tagsCanceled, total };
+}
+
 async function fakeExport(): Promise<void> {
   const total = 400;
   for (let done = 0; done < total; done += 40) {
@@ -327,7 +342,10 @@ export function installMockBackend(): void {
         case 'tags_pending':
           return mockLibrary.pending();
         case 'tags_write':
-          return mockLibrary.writeTags((a.ids as number[] | null) ?? undefined);
+          return fakeWriteTags((a.ids as number[] | null) ?? undefined);
+        case 'tags_cancel':
+          tagsCanceled = true;
+          return null;
         case 'track_waveform':
           // Demora um pouco, como a geração real, para ver o estado "analisando".
           return new Promise((done) => setTimeout(() => done(mockLibrary.waveform(Number(a.id))), 900));

@@ -39,6 +39,27 @@
   const isOn = (src: number, path: string): boolean =>
     lib.query.folder?.source === src && lib.query.folder.path === path;
 
+  /** Lista de gêneros completa (`true`) ou só os favoritos (`false`); lembra a escolha. */
+  let genresOpen = $state(localStorage.getItem('djpro.sidebar.genresOpen') === '1');
+  const COLLAPSED_FALLBACK = 6;
+
+  function toggleGenres(): void {
+    genresOpen = !genresOpen;
+    localStorage.setItem('djpro.sidebar.genresOpen', genresOpen ? '1' : '0');
+  }
+
+  /** Recolhida: favoritos (ou, sem favoritos, os mais usados) e o gênero escolhido no momento. */
+  const shownGenres = $derived.by(() => {
+    if (genresOpen) return lib.genres;
+    const favorites = lib.genres.filter((g) => g.favorite);
+    const base = favorites.length
+      ? favorites
+      : [...lib.genres].sort((a, b) => b.tracks - a.tracks).slice(0, COLLAPSED_FALLBACK);
+    const picked = lib.genres.find((g) => g.id === lib.query.genre);
+    return picked && !base.includes(picked) ? [...base, picked] : base;
+  });
+  const hiddenGenres = $derived(lib.genres.length - shownGenres.length);
+
   /** Fonte aguardando confirmação de remoção. */
   let removing = $state<number | null>(null);
 
@@ -78,13 +99,18 @@
         <Icon name="settings" size={13} />
       </button>
     </h3>
-    {#each lib.genres as g (g.id)}
+    {#each shownGenres as g (g.id)}
       <button class:on={lib.query.genre === g.id && lib.query.folder === null} onclick={() => setView('all', g.id)}>
         <span class="dot" style:background={g.color}></span>
         {g.name}
         <span class="n num">{fmt.number(g.tracks)}</span>
       </button>
     {/each}
+    {#if hiddenGenres > 0 || genresOpen}
+      <button class="more" aria-expanded={genresOpen} onclick={toggleGenres}>
+        {genresOpen ? t('genres-less') : t('genres-more', { count: hiddenGenres })}
+      </button>
+    {/if}
   {/if}
 
   <h3 class="with-action">
@@ -201,6 +227,11 @@
   }
   .ico.warn {
     color: var(--warning);
+  }
+  button.more {
+    height: 24px;
+    color: var(--accent);
+    font-size: 11.5px;
   }
   .dot {
     width: 8px;

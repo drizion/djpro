@@ -569,3 +569,12 @@ mf-done = Importação concluída.
 gar-show-marked = Mostrar marcadas para remover
 gar-shuffle = Aleatório
 gar-shuffle-hint = Embaralha a fila: as faixas aparecem em ordem aleatória, uma nova a cada vez que você liga
+tags-progress = Gravando { $done } de { $total }
+tags-progress-failed = { $count ->
+    [one] 1 falhou
+   *[other] { $count } falharam
+}
+tags-cancel = Parar
+tags-canceled = Gravação interrompida: { $done } de { $total } arquivos. O resto continua pendente.
+genres-more = Ler mais ({ $count })
+genres-less = Mostrar menos

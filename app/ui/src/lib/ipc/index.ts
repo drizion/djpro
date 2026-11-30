@@ -351,6 +351,10 @@ export type WriteReport = {
   written: number;
   unchanged: number;
   failed: { id: number; code: string }[];
+  /** Interrompida pelo usuário: o que faltou continua pendente. */
+  canceled: boolean;
+  /** Faixas que estavam na fila. */
+  total: number;
   rows: TrackRow[];
   pending: number;
 };
@@ -462,6 +466,7 @@ export const ipc = {
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),
+  tagsCancel: () => invoke<void>('tags_cancel'),
   /** Waveform de 3 bandas da faixa (decodifica no Rust e guarda em cache). */
   trackWaveform: async (id: number): Promise<Waveform> =>
     parseWaveform(await invoke<ArrayBuffer>('track_waveform', { id })),
@@ -493,6 +498,12 @@ export async function onConvertEvents(handlers: {
   ]);
   return () => offs.forEach((off) => off());
 }
+
+/** Andamento da gravação de tags nos arquivos. */
+export type TagsProgress = { done: number; total: number; failed: number; file: string };
+
+export const onTagsProgress = (handler: (p: TagsProgress) => void): Promise<UnlistenFn> =>
+  listen<TagsProgress>('tags://progress', (e) => handler(e.payload));
 
 export async function onBpmEvents(handlers: {
   progress: (p: JobProgress) => void;
