@@ -287,7 +287,15 @@
     {#if wave.error}
       <p class="msg error">{t(`erro-${wave.error}`)}</p>
     {:else if wave.loading || !wave.data}
-      <p class="msg">{t('wave-loading')}</p>
+      <div class="analyzing" role="status" aria-live="polite" style:height="{OVERVIEW_H + DETAIL_H + 8}px">
+        <div class="bars" aria-hidden="true">
+          {#each Array.from({ length: 56 }, (_, i) => i) as i (i)}
+            <i style:--d="{(i * 53) % 700}ms" style:--h="{22 + ((i * 37) % 60)}%"></i>
+          {/each}
+        </div>
+        <span class="label"><i class="dot"></i>{t('wave-analyzing')}</span>
+        <small>{t('wave-analyzing-hint')}</small>
+      </div>
     {/if}
 
     <div class="views" class:hidden={!wave.data}>
@@ -475,6 +483,80 @@
   }
   .zoom button:hover {
     color: var(--accent);
+  }
+  .analyzing {
+    position: relative;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 2px;
+    overflow: hidden;
+    border-radius: var(--radius-md);
+    background: var(--bg);
+    color: var(--text-muted);
+  }
+  .analyzing .bars {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 6px;
+    opacity: 0.35;
+  }
+  .analyzing .bars i {
+    flex: 1;
+    height: var(--h);
+    border-radius: 2px;
+    background: var(--accent);
+    transform-origin: center;
+    animation: wave-pulse 1.1s ease-in-out infinite;
+    animation-delay: var(--d);
+  }
+  .analyzing .label,
+  .analyzing small {
+    position: relative;
+    padding: 1px 10px;
+    background: color-mix(in srgb, var(--bg) 80%, transparent);
+    border-radius: 999px;
+  }
+  .analyzing .label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+    font-weight: 600;
+  }
+  .analyzing small {
+    color: var(--text-dim);
+    font-size: 11px;
+  }
+  .analyzing .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: wave-blink 1s ease-in-out infinite;
+  }
+  @keyframes wave-pulse {
+    0%,
+    100% {
+      transform: scaleY(0.35);
+    }
+    50% {
+      transform: scaleY(1);
+    }
+  }
+  @keyframes wave-blink {
+    50% {
+      opacity: 0.25;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .analyzing .bars i,
+    .analyzing .dot {
+      animation: none;
+    }
   }
   .msg {
     margin: 36px 0;

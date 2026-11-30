@@ -3,7 +3,15 @@
  * (origem "garimpo") e entra no histórico, então Ctrl+Z desfaz como em qualquer lugar.
  */
 import { ipc, type TrackQuery, type TrackRow } from '../ipc';
-import { acceptSuggestions, applyEdits, onRowsChanged, suggestionFor, undo } from './library.svelte';
+import {
+  acceptSuggestions,
+  analyzeBpm,
+  applyEdits,
+  onRowsChanged,
+  suggestionFor,
+  undo,
+  type BpmRange,
+} from './library.svelte';
 import { loadWaveform, pause, seek, togglePlay, wave } from './waveform.svelte';
 
 export type Filter = 'no-genre' | 'no-rating' | 'no-bpm' | 'all';
@@ -130,6 +138,22 @@ export async function toggleRemove(): Promise<void> {
   if (!row) return;
   await applyEdits([{ field: 'review', value: row.review ? null : '1' }], [row.id], 'garimpo');
   record({ id: row.id, kind: 'remove', value: row.review ? null : '1' });
+}
+
+/** BPM digitado à mão para a faixa atual (vazio apaga). Valores inválidos são ignorados. */
+export async function setBpm(text: string): Promise<void> {
+  const row = current();
+  const value = text.trim().replace(',', '.');
+  if (!row || (value !== '' && !(Number(value) > 0 && Number(value) < 400))) return;
+  if (value === (row.bpm != null ? row.bpm.toFixed(2) : '')) return;
+  await applyEdits([{ field: 'bpm', value: value === '' ? null : value }], [row.id], 'garimpo');
+  record({ id: row.id, kind: 'bpm', value: value === '' ? null : value });
+}
+
+/** Pede ao módulo de BPM que analise a faixa atual; o resultado chega como sugestão. */
+export async function detectBpm(range: BpmRange = 'default'): Promise<void> {
+  const row = current();
+  if (row) await analyzeBpm(range, [row.id]);
 }
 
 /** Aceita a sugestão de BPM do módulo para esta faixa, se houver. */

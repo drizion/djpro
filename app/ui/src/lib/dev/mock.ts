@@ -307,7 +307,8 @@ export function installMockBackend(): void {
         case 'tags_write':
           return mockLibrary.writeTags((a.ids as number[] | null) ?? undefined);
         case 'track_waveform':
-          return mockLibrary.waveform(Number(a.id));
+          // Demora um pouco, como a geração real, para ver o estado "analisando".
+          return new Promise((done) => setTimeout(() => done(mockLibrary.waveform(Number(a.id))), 900));
         case 'track_history':
           return mockLibrary.history(Number(a.id));
         default:

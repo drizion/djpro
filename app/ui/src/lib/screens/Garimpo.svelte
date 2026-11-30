@@ -7,12 +7,22 @@
   import Icon from '../components/ui/Icon.svelte';
   import WaveformPanel from '../components/library/WaveformPanel.svelte';
   import { fmt, t } from '../i18n';
+  import { onBpmEvents } from '../ipc';
   import { go } from '../stores/router.svelte';
-  import { lib, refreshSidebar, suggestionFor } from '../stores/library.svelte';
+  import {
+    bpmRanges,
+    lib,
+    onBpmDone,
+    onBpmProgress,
+    refreshSidebar,
+    suggestionFor,
+    type BpmRange,
+  } from '../stores/library.svelte';
   import {
     FILTERS,
     acceptSuggestion,
     current,
+    detectBpm,
     gar,
     jumpBars,
     jumpToPreview,
@@ -22,6 +32,7 @@
     nextRow,
     prev,
     setAutoplay,
+    setBpm,
     setGenre,
     setRating,
     start,
@@ -34,11 +45,22 @@
 
   let newGenre = $state<string | null>(null);
   let input = $state<HTMLInputElement>();
+  let bpmRange = $state<BpmRange>('default');
 
   onMount(() => {
     void refreshSidebar();
     void start();
-    return leave;
+    let off: (() => void) | undefined;
+    // O resultado da análise de BPM chega por evento, como na Biblioteca.
+    void onBpmEvents({
+      progress: (p) => onBpmProgress(p.done, p.total ?? 0),
+      done: (d) => void onBpmDone(d.analyzed, d.failed),
+      failed: () => void onBpmDone(0, 0),
+    }).then((u) => (off = u));
+    return () => {
+      off?.();
+      leave();
+    };
   });
 
   const row = $derived(current());
@@ -117,6 +139,8 @@
       case 'KeyG':
         e.preventDefault();
         return openNewGenre();
+      case 'KeyB':
+        return void detectBpm(bpmRange);
       case 'KeyD':
         return jumpToPreview();
       case 'KeyC':
@@ -204,13 +228,36 @@
         <span class="hint">{t('gar-rating-hint')}</span>
       </div>
 
-      {#if suggestion}
-        <div class="sug">
-          <Icon name="sparkle" size={14} /> {t('gar-suggestion')}
-          <button onclick={acceptSuggestion}>{Number(suggestion.value_json).toFixed(0)} BPM · {Math.round(suggestion.confidence * 100)}%</button>
-          <kbd>A</kbd>
-        </div>
-      {/if}
+      <div class="bpmrow">
+        <span class="label">{t('field-bpm')}</span>
+        {#key row.id + ':' + (row.bpm ?? '')}
+          <input
+            class="num"
+            inputmode="decimal"
+            value={row.bpm != null ? row.bpm.toFixed(2) : ''}
+            placeholder={t('gar-bpm-placeholder')}
+            aria-label={t('field-bpm')}
+            onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            onblur={(e) => setBpm(e.currentTarget.value)}
+          />
+        {/key}
+        {#if lib.bpmJob}
+          <span class="detecting" role="status"><i class="spin"></i>{t('gar-bpm-detecting')}</span>
+        {:else}
+          <select bind:value={bpmRange} aria-label={t('bpm-range')} title={t('bpm-range')}>
+            {#each Object.keys(bpmRanges) as r (r)}<option value={r}>{t(`bpm-range-${r}`)}</option>{/each}
+          </select>
+          <Button kind="outline" icon="waveform" onclick={() => detectBpm(bpmRange)}>{t('gar-bpm-detect')}</Button>
+          <kbd>B</kbd>
+        {/if}
+        {#if suggestion}
+          <span class="sug">
+            <Icon name="sparkle" size={14} /> {t('gar-suggestion')}
+            <button onclick={acceptSuggestion}>{Number(suggestion.value_json).toFixed(0)} BPM · {Math.round(suggestion.confidence * 100)}%</button>
+            <kbd>A</kbd>
+          </span>
+        {/if}
+      </div>
 
       <div class="favs">
         <span class="label">{t('gar-favorites')}</span>
@@ -287,6 +334,10 @@
     padding: 14px 28px 20px;
     max-width: 1080px;
     margin: 0 auto;
+  }
+  /* Em janela baixa a página rola; os blocos não podem ser espremidos uns sobre os outros. */
+  .page > :global(*) {
+    flex-shrink: 0;
   }
   header {
     display: flex;
@@ -419,6 +470,70 @@
   .hint {
     color: var(--text-dim);
     font-size: 11.5px;
+  }
+  .bpmrow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    font-size: 12.5px;
+  }
+  .bpmrow .label {
+    color: var(--text-dim);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+  .bpmrow input {
+    width: 84px;
+    height: 28px;
+    padding: 0 8px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text);
+    font-size: 12.5px;
+    user-select: text;
+  }
+  .bpmrow input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .bpmrow select {
+    height: 28px;
+    padding: 0 6px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 12px;
+  }
+  .detecting {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-muted);
+  }
+  .spin {
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: gar-spin 0.8s linear infinite;
+  }
+  @keyframes gar-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spin {
+      animation-duration: 3s;
+    }
   }
   .sug {
     display: flex;

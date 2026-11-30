@@ -69,7 +69,8 @@ history-close = Fechar
 
 ## Painel de waveform (spec §10.7)
 wave-empty = Selecione uma faixa para ver a waveform
-wave-loading = Gerando waveform…
+wave-analyzing = Analisando a faixa…
+wave-analyzing-hint = Gerando a waveform. Na primeira vez leva alguns segundos; depois fica salva.
 wave-overview = Visão geral da faixa
 wave-detail = Detalhe da waveform
 wave-zoom-in = Aproximar
@@ -391,7 +392,7 @@ gar-mark = Marcar p/ remover
 gar-unmark = Tirar da revisão
 gar-skip = Pular
 gar-next-button = Próxima
-gar-keys = Enter próxima · ↑ anterior · 1–9 gênero · Q–T nota · X remover · A aceitar · G novo gênero · Espaço tocar · ←/→ ±8 compassos · Backspace desfazer
+gar-keys = Enter próxima · ↑ anterior · 1–9 gênero · Q–T nota · X remover · A aceitar BPM · B detectar BPM · G novo gênero · Espaço tocar · ←/→ ±8 compassos · Backspace desfazer
 gar-summary = Resumo da sessão
 gar-sum-visited = faixas vistas
 gar-sum-genres = com gênero
@@ -510,3 +511,7 @@ grid-snap = Quantizar
 grid-snap-hint = Os cues grudam no tempo mais próximo do grid
 grid-first = 1º tempo aqui
 grid-first-hint = Marca o playhead como o primeiro tempo do compasso (corrige o grid)
+
+gar-bpm-placeholder = sem BPM
+gar-bpm-detect = Detectar BPM
+gar-bpm-detecting = Detectando BPM…
