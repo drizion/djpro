@@ -43,6 +43,14 @@ enum Command {
     Modules,
     /// Escaneia as pastas da área de trabalho (incremental) e mostra o resultado.
     Scan { file: PathBuf },
+    /// Detecta BPM, tempo 1 e frases de um arquivo de áudio (sem área de trabalho).
+    Bpm {
+        file: PathBuf,
+        #[arg(long, default_value_t = 75.0)]
+        min: f64,
+        #[arg(long, default_value_t = 165.0)]
+        max: f64,
+    },
     /// Lista as fontes (pastas) da área de trabalho com seus números.
     Sources { file: PathBuf },
     /// Procura as faixas ausentes nas pastas indicadas e, com --apply, religa as que têm certeza.
@@ -106,6 +114,7 @@ fn main() -> Result<()> {
             }
         }
         Command::Scan { file } => scan(&file)?,
+        Command::Bpm { file, min, max } => bpm(&file, min, max)?,
         Command::Sources { file } => sources(&file)?,
         Command::Relink { file, roots, apply } => relink(&file, &roots, apply)?,
         Command::RemapSource {
@@ -157,6 +166,22 @@ fn scan(file: &std::path::Path) -> Result<()> {
     out(&format!(
         "Sem artista {} · sem gênero {} · sem BPM {} · possíveis duplicatas {}",
         s.missing_artist, s.missing_genre, s.missing_bpm, s.possible_duplicates
+    ));
+    Ok(())
+}
+
+fn bpm(file: &std::path::Path, min: f64, max: f64) -> Result<()> {
+    let mut pcm: Vec<f32> = Vec::new();
+    let rate = djpro_audio::decode_mono(file, |s, _| pcm.extend_from_slice(s))
+        .with_context(|| format!("decodificando {}", file.display()))?;
+    let cfg = djpro_analysis::bpm::BpmConfig { min_bpm: min, max_bpm: max };
+    let r = djpro_analysis::bpm::analyze(&pcm, rate, &cfg)?;
+    out(&format!(
+        "{:.2} BPM · confiança {:.0}% · tempo 1 em {:.0} ms · frase em {}",
+        r.bpm,
+        r.confidence * 100.0,
+        r.first_beat_ms,
+        r.phrase_start_ms.map_or("—".into(), |p| format!("{p:.0} ms"))
     ));
     Ok(())
 }

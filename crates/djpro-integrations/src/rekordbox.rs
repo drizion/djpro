@@ -159,7 +159,11 @@ fn write_track(out: &mut String, t: &Track) {
     opt(out, "Tonality", t.tonality.as_deref());
     opt(out, "Mix", t.mix.as_deref());
     let tempo = match (t.first_beat_ms, t.bpm) {
-        (Some(first), Some(bpm)) => Some((first, bpm)),
+        // Tempo 1 antes do início do arquivo (ataque cortado): vale o próximo compasso.
+        (Some(first), Some(bpm)) if bpm > 0.0 => {
+            let bar_ms = 4.0 * 60_000.0 / bpm;
+            Some((if first < 0.0 { first + bar_ms } else { first }, bpm))
+        }
         _ => None,
     };
     if tempo.is_none() && t.cues.is_empty() {

@@ -883,6 +883,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "djpro-analysis",
+ "djpro-audio",
  "djpro-core",
  "djpro-db",
  "djpro-i18n",

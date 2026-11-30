@@ -53,6 +53,8 @@ const BAND_EDGES_HZ: [f64; 6] = [0.0, 150.0, 400.0, 1_000.0, 2_500.0, 4_000.0];
 const BANDS: usize = 5;
 /// Peso de cada faixa na novidade: graves e médios graves (bumbo, baixo) decidem mais.
 const BAND_WEIGHT: [f32; BANDS] = [2.0, 1.5, 1.0, 0.7, 0.4];
+/// Quanto antes de zero um tempo 1 ainda conta como o do início do arquivo.
+const EDGE_SLACK_MS: f64 = 120.0;
 const BEATS_PER_BAR: usize = 4;
 const BEATS_PER_PHRASE: usize = 16;
 
@@ -398,16 +400,25 @@ pub fn analyze(pcm: &[f32], sample_rate: u32, cfg: &BpmConfig) -> Result<BpmResu
     let period = fr * 60.0 / top_bpm;
     let down = find_downbeat(&bands, period, top_phase);
     // O fluxo é máximo quando o ataque está no centro da janela: meia janela depois do passo.
-    let to_ms = |n: usize| {
+    let to_ms = |n: i64| {
         let frame = top_phase + n as f64 * period;
-        ((frame / fr + (FFT_SIZE as f64 / 2.0) / (fr * HOP as f64)) * 1000.0 + ATTACK_DELAY_MS)
-            .max(0.0)
+        (frame / fr + (FFT_SIZE as f64 / 2.0) / (fr * HOP as f64)) * 1000.0 + ATTACK_DELAY_MS
+    };
+    // O alinhamento vale para toda a faixa, inclusive antes da primeira batida medida: pega o
+    // primeiro tempo 1 (e a primeira frase) que cai no início do arquivo. Uma folga pequena
+    // aceita a faixa que começa no tempo 1 com o ataque colado no zero.
+    let earliest = |residue: usize, modulo: usize| {
+        let mut n = residue as i64 - modulo as i64;
+        while to_ms(n) < -EDGE_SLACK_MS {
+            n += modulo as i64;
+        }
+        to_ms(n)
     };
     Ok(BpmResult {
         bpm: (top_bpm * 100.0).round() / 100.0,
         confidence,
-        first_beat_ms: to_ms(down.bar),
-        phrase_start_ms: down.phrase.map(to_ms),
+        first_beat_ms: earliest(down.bar, BEATS_PER_BAR),
+        phrase_start_ms: down.phrase.map(|p| earliest(p, BEATS_PER_PHRASE)),
     })
 }
 
