@@ -10,6 +10,7 @@
   import { onBpmEvents } from '../ipc';
   import { go } from '../stores/router.svelte';
   import {
+    bpmPref,
     bpmRanges,
     lib,
     onBpmDone,
@@ -20,9 +21,11 @@
   } from '../stores/library.svelte';
   import {
     FILTERS,
+    acceptAlternative,
     acceptSuggestion,
     current,
     detectBpm,
+    redetectBpm,
     gar,
     jumpBars,
     jumpToPreview,
@@ -66,6 +69,11 @@
   const row = $derived(current());
   const favorites = $derived(lib.genres.filter((g) => g.favorite).slice(0, 9));
   const suggestion = $derived(row ? suggestionFor(row.id) : undefined);
+  /** Confiança abaixo do mínimo dos Ajustes: mostra outros andamentos possíveis. */
+  const lowConfidence = $derived(!!suggestion && suggestion.confidence < bpmPref.confidence);
+  const alternatives = $derived(
+    suggestion?.alternatives_json ? (JSON.parse(suggestion.alternatives_json) as [number, number][]) : [],
+  );
   const progress = $derived(gar.queue.length ? (gar.index + 1) / gar.queue.length : 0);
   const summary = $derived(gar.summary ? summarize() : null);
 
@@ -140,7 +148,7 @@
         e.preventDefault();
         return openNewGenre();
       case 'KeyB':
-        return void detectBpm(bpmRange);
+        return void (suggestion ? redetectBpm(bpmRange) : detectBpm(bpmRange));
       case 'KeyD':
         return jumpToPreview();
       case 'KeyC':
@@ -247,7 +255,11 @@
           <select bind:value={bpmRange} aria-label={t('bpm-range')} title={t('bpm-range')}>
             {#each Object.keys(bpmRanges) as r (r)}<option value={r}>{t(`bpm-range-${r}`)}</option>{/each}
           </select>
-          <Button kind="outline" icon="waveform" onclick={() => detectBpm(bpmRange)}>{t('gar-bpm-detect')}</Button>
+          {#if suggestion}
+            <span title={t('gar-bpm-redetect-hint')}><Button kind="outline" icon="reset" onclick={() => redetectBpm(bpmRange)}>{t('gar-bpm-redetect')}</Button></span>
+          {:else}
+            <Button kind="outline" icon="waveform" onclick={() => detectBpm(bpmRange)}>{t('gar-bpm-detect')}</Button>
+          {/if}
           <kbd>B</kbd>
         {/if}
         {#if suggestion}
@@ -256,6 +268,14 @@
             <button onclick={acceptSuggestion}>{Number(suggestion.value_json).toFixed(0)} BPM · {Math.round(suggestion.confidence * 100)}%</button>
             <kbd>A</kbd>
           </span>
+          {#if lowConfidence && alternatives.length}
+            <span class="sug alts">
+              {t('gar-bpm-alternatives')}
+              {#each alternatives as alt (alt[0])}
+                <button onclick={() => acceptAlternative(alt[0])}>{alt[0].toFixed(0)} BPM</button>
+              {/each}
+            </span>
+          {/if}
         {/if}
       </div>
 

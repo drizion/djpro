@@ -190,7 +190,14 @@ export type PendingSuggestion = {
   confidence: number;
   alternatives_json: string | null;
 };
-export type BpmOptions = { only_missing: boolean; min_bpm: number; max_bpm: number; ids: number[] | null };
+export type BpmOptions = {
+  only_missing: boolean;
+  min_bpm: number;
+  max_bpm: number;
+  ids: number[] | null;
+  /** Andamentos recusados: a análise devolve um diferente deles (reanálise). */
+  exclude_bpm?: number[];
+};
 export type BpmDone = { analyzed: number; failed: number; canceled: boolean };
 
 /** Resultado de gerar o rekordbox.xml (spec §14.2). */

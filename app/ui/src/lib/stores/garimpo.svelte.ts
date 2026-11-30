@@ -153,7 +153,30 @@ export async function setBpm(text: string): Promise<void> {
 /** Pede ao módulo de BPM que analise a faixa atual; o resultado chega como sugestão. */
 export async function detectBpm(range: BpmRange = 'default'): Promise<void> {
   const row = current();
-  if (row) await analyzeBpm(range, [row.id]);
+  if (row) await analyzeBpm(range, [row.id], refused.get(row.id) ?? []);
+}
+
+/** BPMs recusados nesta sessão, por faixa: a reanálise procura um andamento diferente deles. */
+const refused = new Map<number, number[]>();
+
+/** Reanalisa dizendo que a sugestão atual (e as já recusadas) não é o BPM da faixa. */
+export async function redetectBpm(range: BpmRange = 'default'): Promise<void> {
+  const row = current();
+  if (!row) return;
+  const s = suggestionFor(row.id);
+  const list = refused.get(row.id) ?? [];
+  if (s) list.push(Number(s.value_json));
+  refused.set(row.id, list);
+  await analyzeBpm(range, [row.id], list);
+}
+
+/** Aceita um BPM alternativo da sugestão (ex.: quando a confiança do principal é baixa). */
+export async function acceptAlternative(value: number): Promise<void> {
+  const row = current();
+  const s = row ? suggestionFor(row.id) : undefined;
+  if (!row || !s) return;
+  await acceptSuggestions([s.id], String(value));
+  record({ id: row.id, kind: 'bpm', value: String(value) });
 }
 
 /** Aceita a sugestão de BPM do módulo para esta faixa, se houver. */

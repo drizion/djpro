@@ -38,6 +38,9 @@ pub(crate) struct BpmOptions {
     max_bpm: f64,
     /// Só estas faixas. Quando informado, reanalisa mesmo as já analisadas.
     ids: Option<Vec<TrackId>>,
+    /// Andamentos já recusados: a análise devolve um diferente deles (reanálise).
+    #[serde(default)]
+    exclude_bpm: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -135,6 +138,7 @@ fn run(
             min_bpm: options.min_bpm,
             max_bpm: options.max_bpm,
         },
+        exclude: options.exclude_bpm.clone(),
     };
 
     let (tx, rx) = std::sync::mpsc::channel();

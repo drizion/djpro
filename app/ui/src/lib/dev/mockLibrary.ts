@@ -401,7 +401,27 @@ export const mockLibrary = {
   },
 
   /** Sugestões de BPM simuladas para as faixas sem BPM (confiança variada). */
-  runBpm(): void {
+  runBpm(ids: number[] | null = null, exclude: number[] = []): void {
+    if (ids) {
+      // Reanálise de faixas específicas: o melhor andamento que não seja um dos recusados.
+      for (const id of ids) {
+        const i = bpmSuggestions.findIndex((s) => s.track_id === id);
+        if (i >= 0) bpmSuggestions.splice(i, 1);
+        const cands = [118 + (id % 20), 130, 98, 140, 124];
+        const ok = cands.filter((c) => !exclude.some((e) => Math.abs(c - e) <= e * 0.03));
+        const [pick = 128, ...rest] = ok;
+        bpmSuggestions.push({
+          id: nextSuggestion++,
+          track_id: id,
+          module: 'bpm',
+          field: 'bpm',
+          value_json: String(pick),
+          confidence: 0.55,
+          alternatives_json: JSON.stringify(rest.slice(0, 3).map((v, n) => [v, 0.4 - n * 0.08])),
+        });
+      }
+      return;
+    }
     const missing = tracks.filter((t) => t.bpm == null && t.status !== 'missing').slice(0, 120);
     for (const t of missing) {
       if (!bpmSuggestions.some((s) => s.track_id === t.id)) {

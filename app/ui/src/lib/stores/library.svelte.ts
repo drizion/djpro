@@ -407,10 +407,10 @@ export const suggestionFor = (trackId: number): PendingSuggestion | undefined =>
   lib.suggestions.find((s) => s.track_id === trackId);
 
 /** Analisa o BPM das faixas sem BPM (ou das selecionadas, reanalisando). */
-export async function analyzeBpm(range: BpmRange, ids?: number[]): Promise<void> {
+export async function analyzeBpm(range: BpmRange, ids?: number[], exclude: number[] = []): Promise<void> {
   try {
     lib.bpmJob = { done: 0, total: 0 };
-    await ipc.bpmStart({ only_missing: !ids, ...bpmRanges[range], ids: ids ?? null });
+    await ipc.bpmStart({ only_missing: !ids, ...bpmRanges[range], ids: ids ?? null, exclude_bpm: exclude });
   } catch (e) {
     lib.bpmJob = null;
     fail(e);

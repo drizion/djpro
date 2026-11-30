@@ -85,6 +85,9 @@ pub struct BpmResult {
     pub first_beat_ms: f64,
     /// Início de uma frase de 16 tempos (4 compassos), em ms; `None` se a faixa é curta demais.
     pub phrase_start_ms: Option<f64>,
+    /// Outros andamentos plausíveis (BPM, confiança), do mais ao menos provável. Úteis quando a
+    /// confiança é baixa: o DJ escolhe o certo.
+    pub alternatives: Vec<(f64, f32)>,
 }
 
 /// Curva de fluxo espectral (um valor por passo) e a taxa dela em Hz.
@@ -342,11 +345,36 @@ fn find_downbeat(bands: &[[f32; BANDS]], period: f64, phase: f64) -> Downbeat {
     Downbeat { bar, phrase: None }
 }
 
+/// Quão perto (em fração) de um BPM descartado um candidato ainda conta como o mesmo.
+const EXCLUDE_TOLERANCE: f64 = 0.03;
+/// Separação mínima (fração) entre andamentos sugeridos como alternativas.
+const ALTERNATIVE_SPACING: f64 = 0.06;
+const MAX_ALTERNATIVES: usize = 3;
+
+fn near(a: f64, b: f64, tolerance: f64) -> bool {
+    (a - b).abs() <= b * tolerance
+}
+
 /// Estima o BPM de uma faixa a partir do PCM mono.
 ///
 /// # Errors
 /// [`Error::TooShort`] para faixas com menos de 8 s.
 pub fn analyze(pcm: &[f32], sample_rate: u32, cfg: &BpmConfig) -> Result<BpmResult, Error> {
+    analyze_excluding(pcm, sample_rate, cfg, &[])
+}
+
+/// Como [`analyze`], mas ignora andamentos perto dos de `exclude` (3%): é a "reanálise" depois
+/// que o usuário recusou um resultado, e devolve o melhor andamento *diferente* deles.
+///
+/// # Errors
+/// [`Error::TooShort`] para faixas com menos de 8 s.
+pub fn analyze_excluding(
+    pcm: &[f32],
+    sample_rate: u32,
+    cfg: &BpmConfig,
+    exclude: &[f64],
+) -> Result<BpmResult, Error> {
+    let excluded = |bpm: f64| exclude.iter().any(|&e| near(bpm, e, EXCLUDE_TOLERANCE));
     let duration_ms = pcm.len() as u64 * 1000 / u64::from(sample_rate.max(1));
     if duration_ms < MIN_DURATION_MS {
         return Err(Error::TooShort(duration_ms));
@@ -357,6 +385,7 @@ pub fn analyze(pcm: &[f32], sample_rate: u32, cfg: &BpmConfig) -> Result<BpmResu
     //    uma preferência leve por perto de 120 BPM para decidir entre meio e dobro.
     let mut best = (cfg.min_bpm, f64::MIN);
     let mut background = Vec::new();
+    let mut curve: Vec<(f64, f64)> = Vec::new();
     let mut bpm = cfg.min_bpm;
     while bpm <= cfg.max_bpm {
         // O andamento verdadeiro também faz o dobro (subdivisões) e a metade (compasso) baterem;
@@ -368,7 +397,8 @@ pub fn analyze(pcm: &[f32], sample_rate: u32, cfg: &BpmConfig) -> Result<BpmResu
         background.push(own);
         let prior = (-0.5 * ((bpm / PRIOR_CENTER).log2() / PRIOR_SIGMA_OCTAVES).powi(2)).exp();
         let weighted = score * (0.7 + 0.3 * prior);
-        if weighted > best.1 {
+        curve.push((bpm, weighted));
+        if !excluded(bpm) && weighted > best.1 {
             best = (bpm, weighted);
         }
         bpm += 0.5;
@@ -379,6 +409,10 @@ pub fn analyze(pcm: &[f32], sample_rate: u32, cfg: &BpmConfig) -> Result<BpmResu
     let mut candidate = (best.0 - 1.0).max(cfg.min_bpm * 0.99);
     let end = (best.0 + 1.0).min(cfg.max_bpm * 1.01);
     while candidate <= end {
+        if excluded(candidate) {
+            candidate += 0.05;
+            continue;
+        }
         let (score, phase) = best_phase(&env, candidate, fr, 0.5);
         if score > top_score {
             (top_bpm, top_phase, top_score) = (candidate, phase, score);
@@ -396,6 +430,9 @@ pub fn analyze(pcm: &[f32], sample_rate: u32, cfg: &BpmConfig) -> Result<BpmResu
     };
     #[allow(clippy::cast_possible_truncation)]
     let confidence = (1.0 - (-(contrast - 1.0) * CONFIDENCE_SLOPE).exp()).clamp(0.0, 1.0) as f32;
+
+    // Alternativas: os outros picos da curva, longe do escolhido e entre si.
+    let alternatives = alternative_peaks(&curve, top_bpm, best.1, confidence, &excluded);
 
     // 4. Qual batida é o tempo 1 (compasso) e onde começam as frases.
     let period = fr * 60.0 / top_bpm;
@@ -420,7 +457,41 @@ pub fn analyze(pcm: &[f32], sample_rate: u32, cfg: &BpmConfig) -> Result<BpmResu
         confidence,
         first_beat_ms: earliest(down.bar, BEATS_PER_BAR),
         phrase_start_ms: down.phrase.map(|p| earliest(p, BEATS_PER_PHRASE)),
+        alternatives,
     })
+}
+
+/// Picos locais da curva de pontuação (fora do andamento escolhido), com a confiança do escolhido
+/// proporcional à força relativa de cada pico.
+fn alternative_peaks(
+    curve: &[(f64, f64)],
+    chosen: f64,
+    best_score: f64,
+    confidence: f32,
+    excluded: &dyn Fn(f64) -> bool,
+) -> Vec<(f64, f32)> {
+    let mut peaks: Vec<(f64, f64)> = (1..curve.len().saturating_sub(1))
+        .filter(|&i| curve[i].1 >= curve[i - 1].1 && curve[i].1 > curve[i + 1].1)
+        .map(|i| curve[i])
+        .filter(|&(b, _)| !near(b, chosen, ALTERNATIVE_SPACING) && !excluded(b))
+        .collect();
+    peaks.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut out: Vec<(f64, f32)> = Vec::new();
+    for (bpm, score) in peaks {
+        if out.iter().any(|&(o, _)| near(bpm, o, ALTERNATIVE_SPACING)) {
+            continue;
+        }
+        let ratio = if best_score > 1e-9 {
+            (score / best_score).min(1.0)
+        } else {
+            0.0
+        };
+        out.push(((bpm * 10.0).round() / 10.0, confidence * ratio as f32));
+        if out.len() == MAX_ALTERNATIVES {
+            break;
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -525,10 +596,36 @@ mod tests {
         for offset in [0.2, 0.55, 1.1] {
             let r = bpm_of(&phrased_track(bpm, 70.0, offset), &BpmConfig::default());
             let bar = circ(r.first_beat_ms, offset * 1000.0, 4.0 * beat_ms);
-            assert!(bar < 40.0, "offset {offset}: tempo 1 em {} ms", r.first_beat_ms);
+            assert!(
+                bar < 40.0,
+                "offset {offset}: tempo 1 em {} ms",
+                r.first_beat_ms
+            );
             let phrase = r.phrase_start_ms.unwrap();
             let p = circ(phrase, offset * 1000.0, 16.0 * beat_ms);
             assert!(p < 40.0, "offset {offset}: frase em {phrase} ms");
+        }
+    }
+
+    #[test]
+    fn reanalysis_skips_the_rejected_tempo_and_lists_alternatives() {
+        let pcm = track(130.0, 40.0, 0.2);
+        let cfg = BpmConfig::default();
+        let first = analyze(&pcm, RATE, &cfg).unwrap();
+        assert!((first.bpm - 130.0).abs() < 1.0, "{}", first.bpm);
+        assert!(!first.alternatives.is_empty(), "há outros picos na curva");
+        let second = analyze_excluding(&pcm, RATE, &cfg, &[first.bpm]).unwrap();
+        assert!(
+            (second.bpm - first.bpm).abs() > first.bpm * EXCLUDE_TOLERANCE,
+            "reanálise repetiu {} → {}",
+            first.bpm,
+            second.bpm
+        );
+        for (b, _) in &second.alternatives {
+            assert!(
+                (b - first.bpm).abs() > first.bpm * EXCLUDE_TOLERANCE,
+                "alternativa {b}"
+            );
         }
     }
 

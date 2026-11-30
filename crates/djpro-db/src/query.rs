@@ -146,6 +146,24 @@ fn map_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TrackRow> {
     })
 }
 
+/// Condição de pasta: a fonte e, se houver caminho, o prefixo `caminho/` (subpastas incluídas).
+fn folder_condition(f: &FolderFilter, conds: &mut Vec<String>, params: &mut Vec<Box<dyn ToSql>>) {
+    params.push(Box::new(f.source));
+    conds.push(format!("t.source_id = ?{}", params.len()));
+    if !f.path.is_empty() {
+        let prefix = format!("{}/", f.path.trim_matches('/'));
+        params.push(Box::new(
+            i64::try_from(prefix.chars().count()).unwrap_or(i64::MAX),
+        ));
+        params.push(Box::new(prefix));
+        conds.push(format!(
+            "substr(t.rel_path, 1, ?{}) = ?{}",
+            params.len() - 1,
+            params.len()
+        ));
+    }
+}
+
 /// Monta o WHERE a partir da visão, do gênero e da busca.
 fn where_clause(q: &TrackQuery) -> (String, Vec<Box<dyn ToSql>>) {
     let mut conds: Vec<String> = Vec::new();
@@ -172,20 +190,7 @@ fn where_clause(q: &TrackQuery) -> (String, Vec<Box<dyn ToSql>>) {
     }
 
     if let Some(f) = &q.folder {
-        params.push(Box::new(f.source));
-        conds.push(format!("t.source_id = ?{}", params.len()));
-        if !f.path.is_empty() {
-            let prefix = format!("{}/", f.path.trim_matches('/'));
-            params.push(Box::new(
-                i64::try_from(prefix.chars().count()).unwrap_or(i64::MAX),
-            ));
-            params.push(Box::new(prefix));
-            conds.push(format!(
-                "substr(t.rel_path, 1, ?{}) = ?{}",
-                params.len() - 1,
-                params.len()
-            ));
-        }
+        folder_condition(f, &mut conds, &mut params);
     }
 
     let mut words: Vec<String> = Vec::new();

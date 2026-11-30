@@ -105,13 +105,13 @@ async function fakeConvert(): Promise<void> {
   });
 }
 
-async function fakeBpm(): Promise<void> {
+async function fakeBpm(options: { ids: number[] | null; exclude_bpm?: number[] }): Promise<void> {
   const total = 120;
   for (let done = 0; done <= total; done += 12) {
     await emit('bpm://progress', { done, total, stage_key: 'job-bpm' });
     await new Promise((r) => setTimeout(r, 90));
   }
-  mockLibrary.runBpm();
+  mockLibrary.runBpm(options.ids, options.exclude_bpm ?? []);
   await emit('bpm://done', { analyzed: total, failed: 0, canceled: false });
 }
 
@@ -237,7 +237,7 @@ export function installMockBackend(): void {
         case 'convert_cancel':
           return null;
         case 'bpm_start':
-          void fakeBpm();
+          void fakeBpm(a.options as { ids: number[] | null; exclude_bpm?: number[] });
           return null;
         case 'bpm_cancel':
           return null;
