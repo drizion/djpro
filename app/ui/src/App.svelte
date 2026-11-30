@@ -13,7 +13,21 @@
   import WizardScan from './lib/screens/WizardScan.svelte';
   import { router } from './lib/stores/router.svelte';
   import { workspace } from './lib/stores/workspace.svelte';
+
+  /**
+   * Desliga o preenchimento automático do navegador nos campos de texto. No WebView2 ele abre uma
+   * lista de valores digitados antes (ex.: BPMs), que fica flutuando sobre a tela como se fosse
+   * um painel e só some quando o campo é recriado.
+   */
+  function noAutofill(e: FocusEvent): void {
+    const el = e.target;
+    if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && !el.hasAttribute('autocomplete')) {
+      el.setAttribute('autocomplete', 'off');
+    }
+  }
 </script>
+
+<svelte:window onfocusin={noAutofill} />
 
 {#if router.screen === 'wizard-folder'}
   <WizardFolder />

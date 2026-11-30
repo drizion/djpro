@@ -257,6 +257,7 @@
           <input
             class="num"
             inputmode="decimal"
+            autocomplete="off"
             value={row.bpm != null ? row.bpm.toFixed(2) : ''}
             placeholder={t('gar-bpm-placeholder')}
             aria-label={t('field-bpm')}
