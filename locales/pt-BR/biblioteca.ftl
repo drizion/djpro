@@ -535,3 +535,34 @@ folders-remove-yes = Tirar
 folders-remove-no = Cancelar
 folders-removed = Pasta "{ $name }" tirada da biblioteca
 folders-remove-failed = Não foi possível tirar a pasta
+history-manifest = Manifesto importado: { $fields } em { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+
+mf-title = Levar análises para outra biblioteca
+mf-explain = Copie BPM, beatgrid, cues, notas, gêneros e sugestões de uma biblioteca para outra, por exemplo do pendrive principal para o de backup. As faixas são reconhecidas pela assinatura do áudio, então não importa o nome do arquivo nem a pasta onde estão.
+mf-export = Exportar desta biblioteca
+mf-export-hint = Gera um arquivo pequeno, sem áudio e sem caminhos. Só entram faixas que já têm assinatura.
+mf-export-button = Exportar manifesto
+mf-export-done = { $count ->
+    [one] 1 faixa exportada.
+   *[other] { $count } faixas exportadas.
+}
+mf-export-nosig = { $count } faixas ainda sem assinatura ficaram de fora. Deixe o app calcular as assinaturas (ou abra Duplicatas) e exporte de novo.
+mf-import = Importar nesta biblioteca
+mf-import-hint = Escaneie as pastas desta biblioteca primeiro. Cada faixa do arquivo é procurada entre as faixas daqui.
+mf-import-choose = Escolher manifesto
+mf-matched = faixas reconhecidas aqui (de { $total } no arquivo)
+mf-matched-by = { $audio } pelo áudio · { $file } pelo arquivo · { $fingerprint } por fingerprint (mesma música em outra codificação)
+mf-unmatched = faixas do arquivo sem par nesta biblioteca (ignoradas)
+mf-fields = campos a preencher em { $tracks ->
+    [one] 1 faixa
+   *[other] { $tracks } faixas
+}
+mf-cues = cues a adicionar (os que você já marcou nunca são trocados)
+mf-beatgrids = beatgrids a trazer
+mf-signature-missing = { $count } faixas desta biblioteca ainda não têm assinatura e podem não ser reconhecidas. Calcule as assinaturas e veja a prévia de novo.
+mf-overwrite = Trocar também valores diferentes (padrão: só preencher o que está vazio)
+mf-apply = Importar
+mf-done = Importação concluída.

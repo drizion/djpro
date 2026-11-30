@@ -133,6 +133,24 @@ pub fn artifact(
         .optional()?)
 }
 
+/// Versão do módulo que gerou o dado derivado (`user` = marcado à mão), se houver.
+pub fn artifact_version(
+    conn: &Connection,
+    track: TrackId,
+    module: &str,
+    kind: &str,
+) -> Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    Ok(conn
+        .query_row(
+            "SELECT module_version FROM analysis_artifact
+             WHERE track_id = ?1 AND module_id = ?2 AND kind = ?3",
+            params![track.0, module, kind],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 /// Sugestão pendente, para a interface.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Pending {

@@ -230,6 +230,20 @@ export type FolderCheck = {
   samples: { name: string; verdict: 'known' | 'better' | 'same-or-worse' | 'new' }[];
 };
 
+/** Manifesto portátil (spec §7.8): análises levadas de uma biblioteca para outra pela assinatura. */
+export type ManifestExport = { exported: number; without_signature: number };
+export type ManifestChanges = { tracks_changed: number; fields: number; cues: number; beatgrids: number; suggestions: number };
+export type ManifestPreview = {
+  entries: number;
+  by_audio: number;
+  by_file: number;
+  by_fingerprint: number;
+  unmatched: number;
+  changes: ManifestChanges;
+  signature_missing: number;
+};
+export type ManifestImported = { changes: ManifestChanges; can_undo: boolean; can_redo: boolean };
+
 /** Importação do rekordbox.xml (spec §14.2). */
 export type RekordboxImport = {
   total: number;
@@ -435,6 +449,11 @@ export const ipc = {
   cueUpdate: (track: number, cue: number, patch: { position_ms?: number; label?: string | null; color?: string }) =>
     invoke<CueResult>('cue_update', { track, cue, patch }),
   cueDelete: (track: number, cue: number) => invoke<CueResult>('cue_delete', { track, cue }),
+  manifestExport: (path: string) => invoke<ManifestExport>('manifest_export', { path }),
+  manifestPreview: (path: string, overwrite: boolean) =>
+    invoke<ManifestPreview>('manifest_preview', { path, overwrite }),
+  manifestImport: (path: string, overwrite: boolean) =>
+    invoke<ManifestImported>('manifest_import', { path, overwrite }),
   rekordboxImportPreview: (file: string, overwrite: boolean) =>
     invoke<RekordboxImport>('rekordbox_import_preview', { file, overwrite }),
   rekordboxImportApply: (file: string, overwrite: boolean) =>

@@ -225,6 +225,20 @@ export function installMockBackend(): void {
           return mockLibrary.dupIgnore(String(a.key), cmd === 'duplicates_ignore');
         case 'duplicates_resolve':
           return mockLibrary.dupResolve(String(a.key));
+        case 'manifest_export':
+          return { exported: 2790, without_signature: 57 };
+        case 'manifest_preview':
+          return {
+            entries: 2790,
+            by_audio: 2610,
+            by_file: 12,
+            by_fingerprint: 94,
+            unmatched: 74,
+            changes: { tracks_changed: a.overwrite ? 2540 : 2210, fields: a.overwrite ? 9120 : 6480, cues: 5230, beatgrids: 2400, suggestions: 130 },
+            signature_missing: 38,
+          };
+        case 'manifest_import':
+          return { changes: { tracks_changed: 2210, fields: 6480, cues: 5230, beatgrids: 2400, suggestions: 130 }, can_undo: true, can_redo: false };
         case 'signature_status':
           return { done: sigDone, total: SIG_TOTAL, running: sigRunning };
         case 'signature_start':

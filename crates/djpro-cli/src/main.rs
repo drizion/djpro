@@ -51,6 +51,19 @@ enum Command {
         #[arg(long, default_value_t = 165.0)]
         max: f64,
     },
+    /// Exporta metadados, cues, beatgrid e sugestões para um manifesto portátil (JSON).
+    ExportManifest { file: PathBuf, out: PathBuf },
+    /// Importa um manifesto: casa as faixas pela assinatura (não pelo nome ou pasta). Sem
+    /// `--apply` só mostra o que mudaria.
+    ImportManifest {
+        file: PathBuf,
+        manifest: PathBuf,
+        /// Troca também valores diferentes (padrão: só preenche o que está vazio).
+        #[arg(long)]
+        overwrite: bool,
+        #[arg(long)]
+        apply: bool,
+    },
     /// Lista as fontes (pastas) da área de trabalho com seus números.
     Sources { file: PathBuf },
     /// Procura as faixas ausentes nas pastas indicadas e, com --apply, religa as que têm certeza.
@@ -116,6 +129,13 @@ fn main() -> Result<()> {
         Command::Scan { file } => scan(&file)?,
         Command::Bpm { file, min, max } => bpm(&file, min, max)?,
         Command::Sources { file } => sources(&file)?,
+        Command::ExportManifest { file, out } => export_manifest(&file, &out)?,
+        Command::ImportManifest {
+            file,
+            manifest,
+            overwrite,
+            apply,
+        } => import_manifest(&file, &manifest, overwrite, apply)?,
         Command::Relink { file, roots, apply } => relink(&file, &roots, apply)?,
         Command::RemapSource {
             file,
@@ -174,15 +194,66 @@ fn bpm(file: &std::path::Path, min: f64, max: f64) -> Result<()> {
     let mut pcm: Vec<f32> = Vec::new();
     let rate = djpro_audio::decode_mono(file, |s, _| pcm.extend_from_slice(s))
         .with_context(|| format!("decodificando {}", file.display()))?;
-    let cfg = djpro_analysis::bpm::BpmConfig { min_bpm: min, max_bpm: max };
+    let cfg = djpro_analysis::bpm::BpmConfig {
+        min_bpm: min,
+        max_bpm: max,
+    };
     let r = djpro_analysis::bpm::analyze(&pcm, rate, &cfg)?;
     out(&format!(
         "{:.2} BPM · confiança {:.0}% · tempo 1 em {:.0} ms · frase em {}",
         r.bpm,
         r.confidence * 100.0,
         r.first_beat_ms,
-        r.phrase_start_ms.map_or("—".into(), |p| format!("{p:.0} ms"))
+        r.phrase_start_ms
+            .map_or("—".into(), |p| format!("{p:.0} ms"))
     ));
+    Ok(())
+}
+
+fn export_manifest(file: &std::path::Path, dest: &std::path::Path) -> Result<()> {
+    let ws = Workspace::open(file)?;
+    let conn = djpro_db::open(&ws.cache_dir())?;
+    let now = jiff::Timestamp::now().as_second();
+    let (m, report) = djpro_db::manifest::export(&conn, now)?;
+    std::fs::write(dest, djpro_db::manifest::to_json(&m)?)?;
+    out(&format!(
+        "{} faixas exportadas · {} sem assinatura (ficaram de fora)",
+        report.exported, report.without_signature
+    ));
+    Ok(())
+}
+
+fn import_manifest(
+    file: &std::path::Path,
+    manifest: &std::path::Path,
+    overwrite: bool,
+    apply: bool,
+) -> Result<()> {
+    use djpro_db::manifest::{Level, Options, apply as apply_work, collect, match_entries, parse};
+    let ws = Workspace::open(file)?;
+    let mut conn = djpro_db::open(&ws.cache_dir())?;
+    let m = parse(&std::fs::read_to_string(manifest)?)?;
+    let matches = match_entries(&conn, &m, &djpro_analysis::signature::coverage)?;
+    let count = |l: Level| matches.iter().filter(|x| x.level == l).count();
+    out(&format!(
+        "{} no manifesto · casadas: {} pelo áudio, {} pelo arquivo, {} pela fingerprint",
+        m.tracks.len(),
+        count(Level::AudioHash),
+        count(Level::FileHash),
+        count(Level::Fingerprint)
+    ));
+    let work = collect(&conn, &m, &matches, Options { overwrite })?;
+    let p = work.preview();
+    out(&format!(
+        "{} faixas mudariam · {} campos · {} cues · {} beatgrids · {} sugestões",
+        p.tracks_changed, p.fields, p.cues, p.beatgrids, p.suggestions
+    ));
+    if apply {
+        apply_work(&mut conn, &work, jiff::Timestamp::now().as_second())?;
+        out("Importado (desfazível pelo histórico).");
+    } else {
+        out("Nada foi gravado. Use --apply para importar.");
+    }
     Ok(())
 }
 

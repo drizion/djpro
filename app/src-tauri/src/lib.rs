@@ -16,6 +16,7 @@ mod filename;
 mod foldercheck;
 mod genres;
 mod library;
+mod manifest;
 mod rekordbox;
 mod scan;
 mod signature;
@@ -71,6 +72,9 @@ pub fn run() {
             duplicates::duplicates_ignore,
             duplicates::duplicates_unignore,
             duplicates::duplicates_resolve,
+            manifest::manifest_export,
+            manifest::manifest_preview,
+            manifest::manifest_import,
             signature::signature_start,
             signature::signature_cancel,
             signature::signature_status,

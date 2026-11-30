@@ -7,7 +7,16 @@
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import { t, tError } from '../i18n';
-  import { ipc, isIpcError, type IntegrationDto, type RekordboxImport, type RekordboxReport } from '../ipc';
+  import {
+    ipc,
+    isIpcError,
+    type IntegrationDto,
+    type ManifestExport,
+    type ManifestImported,
+    type ManifestPreview,
+    type RekordboxImport,
+    type RekordboxReport,
+  } from '../ipc';
   import { exp } from '../stores/export.svelte';
   import { toast } from '../stores/toast.svelte';
 
@@ -74,6 +83,61 @@
       );
     } catch (e) {
       toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
+    } finally {
+      busy = false;
+    }
+  }
+
+  // ---- Manifesto portátil: leva as análises para outra biblioteca, casando pela assinatura ----
+  let mfExported = $state<ManifestExport | null>(null);
+  let mfFile = $state<string | null>(null);
+  let mfOverwrite = $state(false);
+  let mfPreview = $state<ManifestPreview | null>(null);
+  let mfDone = $state<ManifestImported | null>(null);
+
+  const fail = (e: unknown): void => toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
+
+  async function exportManifest(): Promise<void> {
+    const output = await save({
+      defaultPath: 'analises.djpro-manifest.json',
+      filters: [{ name: 'DJPro manifest', extensions: ['json'] }],
+    });
+    if (!output) return;
+    busy = true;
+    try {
+      mfExported = await ipc.manifestExport(output);
+    } catch (e) {
+      fail(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function chooseManifest(): Promise<void> {
+    const file = await open({ multiple: false, filters: [{ name: 'DJPro manifest', extensions: ['json'] }] });
+    if (typeof file !== 'string') return;
+    mfFile = file;
+    mfDone = null;
+    await previewManifest();
+  }
+
+  async function previewManifest(): Promise<void> {
+    if (!mfFile) return;
+    try {
+      mfPreview = await ipc.manifestPreview(mfFile, mfOverwrite);
+    } catch (e) {
+      mfPreview = null;
+      fail(e);
+    }
+  }
+
+  async function applyManifest(): Promise<void> {
+    if (!mfFile) return;
+    busy = true;
+    try {
+      mfDone = await ipc.manifestImport(mfFile, mfOverwrite);
+    } catch (e) {
+      fail(e);
     } finally {
       busy = false;
     }
@@ -162,6 +226,74 @@
           </Button>
         {/if}
       {/if}
+    </section>
+
+    <section class="card main import">
+      <header>
+        <Icon name="export" size={20} />
+        <h2>{t('mf-title')}</h2>
+      </header>
+      <p class="muted">{t('mf-explain')}</p>
+      <div class="cols">
+        <div>
+          <h3>{t('mf-export')}</h3>
+          <p class="muted small">{t('mf-export-hint')}</p>
+          <Button kind="outline" icon="export" disabled={busy} onclick={exportManifest}>{t('mf-export-button')}</Button>
+          {#if mfExported}
+            <p class="done">
+              <Icon name="check" />
+              {t('mf-export-done', { count: mfExported.exported })}
+            </p>
+            {#if mfExported.without_signature}
+              <p class="muted small warn-text">{t('mf-export-nosig', { count: mfExported.without_signature })}</p>
+            {/if}
+          {/if}
+        </div>
+        <div>
+          <h3>{t('mf-import')}</h3>
+          <p class="muted small">{t('mf-import-hint')}</p>
+          <Button kind="outline" icon="folder" onclick={chooseManifest}>{t('mf-import-choose')}</Button>
+          {#if mfFile}<code class="path">{mfFile}</code>{/if}
+          {#if mfPreview}
+            <ul class="facts">
+              <li>
+                <b class="num">{mfPreview.by_audio + mfPreview.by_file + mfPreview.by_fingerprint}</b>
+                {t('mf-matched', { total: mfPreview.entries })}
+              </li>
+              <li class="sub">
+                {t('mf-matched-by', {
+                  audio: mfPreview.by_audio,
+                  file: mfPreview.by_file,
+                  fingerprint: mfPreview.by_fingerprint,
+                })}
+              </li>
+              {#if mfPreview.unmatched}<li class="warn"><b class="num">{mfPreview.unmatched}</b> {t('mf-unmatched')}</li>{/if}
+              <li>
+                <b class="num">{mfPreview.changes.fields}</b>
+                {t('mf-fields', { tracks: mfPreview.changes.tracks_changed })}
+              </li>
+              <li><b class="num">{mfPreview.changes.cues}</b> {t('mf-cues')}</li>
+              <li><b class="num">{mfPreview.changes.beatgrids}</b> {t('mf-beatgrids')}</li>
+            </ul>
+            {#if mfPreview.signature_missing}
+              <p class="muted small warn-text">{t('mf-signature-missing', { count: mfPreview.signature_missing })}</p>
+            {/if}
+            <label class="over">
+              <input type="checkbox" bind:checked={mfOverwrite} onchange={previewManifest} />
+              {t('mf-overwrite')}
+            </label>
+            {#if mfDone}
+              <p class="done"><Icon name="check" /> {t('mf-done')} {t('int-rb-import-undo')}</p>
+            {:else}
+              <Button
+                kind="primary"
+                disabled={busy || !(mfPreview.changes.fields || mfPreview.changes.cues || mfPreview.changes.beatgrids || mfPreview.changes.suggestions)}
+                onclick={applyManifest}
+              >{t('mf-apply')}</Button>
+            {/if}
+          {/if}
+        </div>
+      </div>
     </section>
 
     <div class="soon">
@@ -304,6 +436,14 @@
   }
   .facts b {
     margin-right: 4px;
+  }
+  .facts .sub {
+    margin: -4px 0 4px 2px;
+    font-size: 11.5px;
+    color: var(--text-dim);
+  }
+  .warn-text {
+    color: var(--warning);
   }
   .over {
     display: flex;
