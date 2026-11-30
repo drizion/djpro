@@ -406,6 +406,18 @@ export const highConfidence = (): PendingSuggestion[] =>
 export const suggestionFor = (trackId: number): PendingSuggestion | undefined =>
   lib.suggestions.find((s) => s.track_id === trackId);
 
+/** BPMs recusados nesta sessão, por faixa: a reanálise procura um andamento diferente deles. */
+export const refusedBpm = new Map<number, number[]>();
+
+/** Reanalisa uma faixa dizendo que a sugestão atual (e as já recusadas) não é o BPM dela. */
+export async function reanalyzeBpm(trackId: number, range: BpmRange = 'default'): Promise<void> {
+  const s = suggestionFor(trackId);
+  const list = refusedBpm.get(trackId) ?? [];
+  if (s) list.push(Number(s.value_json));
+  refusedBpm.set(trackId, list);
+  await analyzeBpm(range, [trackId], list);
+}
+
 /** Analisa o BPM das faixas sem BPM (ou das selecionadas, reanalisando). */
 export async function analyzeBpm(range: BpmRange, ids?: number[], exclude: number[] = []): Promise<void> {
   try {

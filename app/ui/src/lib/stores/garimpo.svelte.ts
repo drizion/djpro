@@ -6,6 +6,8 @@ import { ipc, type TrackQuery, type TrackRow } from '../ipc';
 import {
   acceptSuggestions,
   analyzeBpm,
+  reanalyzeBpm,
+  refusedBpm,
   applyEdits,
   onRowsChanged,
   suggestionFor,
@@ -153,21 +155,14 @@ export async function setBpm(text: string): Promise<void> {
 /** Pede ao módulo de BPM que analise a faixa atual; o resultado chega como sugestão. */
 export async function detectBpm(range: BpmRange = 'default'): Promise<void> {
   const row = current();
-  if (row) await analyzeBpm(range, [row.id], refused.get(row.id) ?? []);
+  if (row) await analyzeBpm(range, [row.id], refusedBpm.get(row.id) ?? []);
 }
-
-/** BPMs recusados nesta sessão, por faixa: a reanálise procura um andamento diferente deles. */
-const refused = new Map<number, number[]>();
 
 /** Reanalisa dizendo que a sugestão atual (e as já recusadas) não é o BPM da faixa. */
 export async function redetectBpm(range: BpmRange = 'default'): Promise<void> {
   const row = current();
   if (!row) return;
-  const s = suggestionFor(row.id);
-  const list = refused.get(row.id) ?? [];
-  if (s) list.push(Number(s.value_json));
-  refused.set(row.id, list);
-  await analyzeBpm(range, [row.id], list);
+  await reanalyzeBpm(row.id, range);
 }
 
 /** Aceita um BPM alternativo da sugestão (ex.: quando a confiança do principal é baixa). */

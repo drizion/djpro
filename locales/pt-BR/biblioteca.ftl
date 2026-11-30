@@ -528,3 +528,4 @@ settings-bpm-reset = Voltar ao padrão (90%)
 gar-bpm-redetect = Reanalisar (não é esse)
 gar-bpm-redetect-hint = Procura outro andamento, diferente do sugerido e dos já recusados
 gar-bpm-alternatives = Pode ser:
+bpm-suggested-hint = BPM sugerido ({ $percent }% de confiança)

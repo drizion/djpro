@@ -10,9 +10,12 @@
     applyEdits,
     ensureRange,
     isSelected,
+    acceptSuggestions,
     lib,
+    reanalyzeBpm,
     rowAt,
     select,
+    suggestionFor,
     toggleSort,
   } from '../../stores/library.svelte';
 
@@ -115,7 +118,30 @@
             <span class="c-genre">
               {#if r.genre}<i class="g" style:background={r.genre_color ?? 'var(--text-dim)'}></i>{r.genre}{/if}
             </span>
-            <span class="c-bpm num">{r.bpm != null ? r.bpm.toFixed(2) : '—'}</span>
+            {@const sug = r.bpm == null ? suggestionFor(r.id) : undefined}
+            {#if sug}
+              <span class="c-bpm sug num" title={t('bpm-suggested-hint', { percent: Math.round(sug.confidence * 100) })}>
+                <Icon name="sparkle" size={12} />
+                <span>{Number(sug.value_json).toFixed(0)}</span>
+                <button
+                  class="mini ok"
+                  aria-label={t('bpm-accept')}
+                  title={t('bpm-accept')}
+                  onmousedown={(e) => e.stopPropagation()}
+                  onclick={() => acceptSuggestions([sug.id])}
+                ><Icon name="check" size={12} stroke={2.5} /></button>
+                <button
+                  class="mini"
+                  aria-label={t('gar-bpm-redetect')}
+                  title={t('gar-bpm-redetect-hint')}
+                  disabled={!!lib.bpmJob}
+                  onmousedown={(e) => e.stopPropagation()}
+                  onclick={() => reanalyzeBpm(r.id)}
+                ><Icon name="reset" size={12} /></button>
+              </span>
+            {:else}
+              <span class="c-bpm num">{r.bpm != null ? r.bpm.toFixed(2) : '—'}</span>
+            {/if}
             <span class="c-key num muted">{r.key ?? ''}</span>
             <span class="c-rating">
               <Stars value={r.rating} onchange={(n) => applyEdits([{ field: 'rating', value: String(n) }], [r.id])} />
@@ -150,13 +176,13 @@
     display: grid;
     grid-template-rows: 28px 1fr;
     height: 100%;
-    min-width: 740px;
+    min-width: 772px;
     min-height: 0;
   }
   .head,
   .row {
     display: grid;
-    grid-template-columns: 22px minmax(120px, 2fr) minmax(90px, 1.4fr) 110px 64px 44px 90px 54px 72px;
+    grid-template-columns: 22px minmax(120px, 2fr) minmax(90px, 1.4fr) 110px 96px 44px 90px 54px 72px;
     align-items: center;
     column-gap: 8px;
     padding: 0 12px 0 4px;
@@ -250,6 +276,36 @@
     height: 6px;
     border-radius: 50%;
     background: var(--warning);
+  }
+  .c-bpm.sug {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--accent);
+    overflow: visible;
+  }
+  .mini {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .mini:hover:not(:disabled) {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+  .mini.ok {
+    color: var(--accent);
+  }
+  .mini:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
   .c-fmt {
     color: var(--text-dim);
