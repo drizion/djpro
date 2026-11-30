@@ -74,7 +74,7 @@ pub(crate) fn workspace_add_source(
     state: State<'_, AppState>,
     path: PathBuf,
 ) -> IpcResult<WorkspaceDto> {
-    with_workspace(&state, |ws| {
+    let dto = with_workspace(&state, |ws| {
         if !ws
             .config
             .sources
@@ -85,7 +85,15 @@ pub(crate) fn workspace_add_source(
             ws.save()?;
         }
         Ok(())
-    })
+    })?;
+    // Uma pasta tirada antes e adicionada de novo volta com tudo o que já foi analisado.
+    state.with_db(|c| djpro_db::library::set_source_excluded(c, &db_path(&path), false))?;
+    Ok(dto)
+}
+
+/// Caminho como o banco guarda: `/` em qualquer sistema.
+fn db_path(p: &std::path::Path) -> String {
+    p.to_string_lossy().replace('\\', "/")
 }
 
 #[tauri::command]
@@ -93,13 +101,21 @@ pub(crate) fn workspace_remove_source(
     state: State<'_, AppState>,
     index: usize,
 ) -> IpcResult<WorkspaceDto> {
-    with_workspace(&state, |ws| {
+    let mut removed = None;
+    let dto = with_workspace(&state, |ws| {
         if index < ws.config.sources.len() {
-            ws.config.sources.remove(index);
+            let source = ws.config.sources.remove(index);
+            removed = Some(ws.resolve_source(&source));
             ws.save()?;
         }
         Ok(())
-    })
+    })?;
+    // Não apaga nada: as faixas e análises ficam no banco, só saem do fluxo de trabalho. Os
+    // arquivos do usuário não são tocados.
+    if let Some(path) = removed {
+        state.with_db(|c| djpro_db::library::set_source_excluded(c, &db_path(&path), true))?;
+    }
+    Ok(dto)
 }
 
 /// Conta arquivos de áudio de uma pasta (prévia antes de escanear). Roda fora da thread da UI.

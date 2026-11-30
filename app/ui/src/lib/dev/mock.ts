@@ -152,6 +152,7 @@ export function installMockBackend(): void {
         case 'workspace_add_source': {
           if (!ws) throw { code: 'no-workspace', detail: '' };
           const path = String(a.path);
+          mockLibrary.setExcluded(false);
           ws.config.sources.push({
             path,
             absolute_hint: path,
@@ -163,6 +164,7 @@ export function installMockBackend(): void {
         }
         case 'workspace_remove_source':
           ws?.config.sources.splice(Number(a.index), 1);
+          mockLibrary.setExcluded(true);
           return structuredClone(ws);
         case 'folder_preview':
           return { audio_files: 2900, bytes: 23.8 * 1024 ** 3 } satisfies FolderPreview;

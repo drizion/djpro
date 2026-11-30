@@ -54,7 +54,7 @@ fn load_tags(
          FROM track t
          JOIN source s ON s.id = t.source_id
          LEFT JOIN genre g ON g.id = t.genre_id
-         WHERE (t.dirty = 1 OR ?1 = 0) AND t.status = 'ok'
+         WHERE (t.dirty = 1 OR ?1 = 0) AND t.status = 'ok' AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
          ORDER BY t.id",
     )?;
     let rows = stmt.query_map([i32::from(dirty_only)], |r| {
@@ -88,7 +88,7 @@ fn load_tags(
 /// Quantas faixas têm alterações não gravadas.
 pub fn pending_count(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row(
-        "SELECT count(*) FROM track WHERE dirty = 1 AND status = 'ok'",
+        "SELECT count(*) FROM track WHERE dirty = 1 AND status = 'ok' AND source_id NOT IN (SELECT id FROM source WHERE excluded = 1)",
         [],
         |r| r.get(0),
     )?)

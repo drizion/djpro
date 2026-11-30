@@ -5,8 +5,9 @@
   import Icon, { type IconName } from '../ui/Icon.svelte';
   import { fmt, t } from '../../i18n';
   import type { View } from '../../ipc';
-  import { lib, setFolder, setView } from '../../stores/library.svelte';
-  import { addFolderAndScan, sourceAbsolute, workspace } from '../../stores/workspace.svelte';
+  import { initLibrary, lib, setFolder, setView } from '../../stores/library.svelte';
+  import { addFolderAndScan, removeSource, sourceAbsolute, workspace } from '../../stores/workspace.svelte';
+  import { toast } from '../../stores/toast.svelte';
   import type { SourceFolders } from '../../ipc';
 
   const views = $derived<{ view: View; key: string; icon: IconName; count: number | undefined; warn?: boolean }[]>([
@@ -37,6 +38,25 @@
     src.folders.some((f) => f.path.startsWith(path + '/'));
   const isOn = (src: number, path: string): boolean =>
     lib.query.folder?.source === src && lib.query.folder.path === path;
+
+  /** Fonte aguardando confirmação de remoção. */
+  let removing = $state<number | null>(null);
+
+  /** Posição da fonte na configuração da área (o banco e a configuração usam o mesmo caminho). */
+  function configIndex(src: SourceFolders): number {
+    const norm = (p: string): string => p.replace(/\\/g, '/');
+    return (workspace.current?.config.sources ?? []).findIndex((_, i) => norm(sourceAbsolute(i)) === norm(src.root_path));
+  }
+
+  async function confirmRemove(src: SourceFolders): Promise<void> {
+    const i = configIndex(src);
+    removing = null;
+    if (i < 0) return;
+    await removeSource(i);
+    if (lib.query.folder?.source === src.id) setView('all');
+    await initLibrary();
+    toast(t('folders-removed', { name: baseName(src.root_path) }));
+  }
 
   const visibleViews = $derived(
     views.filter((v) => v.view === 'all' || v.view === 'no-genre' || v.view === 'no-bpm' || v.view === 'dirty' || v.view === 'review' || (v.count ?? 0) > 0),
@@ -79,11 +99,25 @@
     </button>
   </h3>
   {#each lib.folders as src (src.id)}
-    <button class="src" class:on={isOn(src.id, '')} title={src.root_path} onclick={() => setFolder(src.id, '')}>
-      <Icon name="folder" />
-      <span class="name">{baseName(src.root_path)}</span>
-      <span class="n num">{fmt.number(src.tracks)}</span>
-    </button>
+    <div class="srcrow" class:on={isOn(src.id, '')}>
+      <button class="src" title={src.root_path} onclick={() => setFolder(src.id, '')}>
+        <Icon name="folder" />
+        <span class="name">{baseName(src.root_path)}</span>
+        <span class="n num">{fmt.number(src.tracks)}</span>
+      </button>
+      <button class="rm" aria-label={t('folders-remove')} title={t('folders-remove')} onclick={() => (removing = src.id)}>
+        <Icon name="x" size={12} />
+      </button>
+    </div>
+    {#if removing === src.id}
+      <div class="confirm" role="alertdialog" aria-label={t('folders-remove')}>
+        <p>{t('folders-remove-confirm', { name: baseName(src.root_path), count: src.tracks })}</p>
+        <div class="acts">
+          <button class="danger" onclick={() => confirmRemove(src)}>{t('folders-remove-yes')}</button>
+          <button onclick={() => (removing = null)}>{t('folders-remove-no')}</button>
+        </div>
+      </div>
+    {/if}
     {#each visible(src) as f (f.path)}
       {@const key = `${src.id}:${f.path}`}
       <div class="row" style:padding-left="{8 + (depth(f.path) + 1) * 14}px" class:on={isOn(src.id, f.path)}>
@@ -190,6 +224,65 @@
   }
   .src {
     padding-right: 8px;
+  }
+  .srcrow {
+    position: relative;
+    border-radius: var(--radius-md);
+  }
+  .srcrow.on .src {
+    background: var(--surface-3);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .rm {
+    position: absolute;
+    right: 4px;
+    top: 5px;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    justify-content: center;
+    background: var(--surface-1);
+    color: var(--text-dim);
+    opacity: 0;
+  }
+  .srcrow:hover .rm,
+  .rm:focus-visible {
+    opacity: 1;
+  }
+  .srcrow:hover .n {
+    opacity: 0;
+  }
+  .rm:hover {
+    color: var(--danger);
+  }
+  .confirm {
+    margin: 2px 4px 6px;
+    padding: 8px 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+  .confirm p {
+    margin: 0 0 8px;
+  }
+  .acts {
+    display: flex;
+    gap: 6px;
+  }
+  .acts button {
+    width: auto;
+    height: 24px;
+    padding: 0 10px;
+    background: var(--surface-3);
+    color: var(--text);
+    font-size: 11.5px;
+  }
+  .acts .danger {
+    background: var(--danger);
+    color: var(--accent-contrast);
   }
   .name {
     min-width: 0;

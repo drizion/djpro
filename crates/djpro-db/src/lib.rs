@@ -62,6 +62,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/002_duplicatas.sql")),
         M::up(include_str!("../migrations/003_assinatura.sql")),
         M::up(include_str!("../migrations/004_revisar.sql")),
+        M::up(include_str!("../migrations/005_fonte_excluida.sql")),
     ])
 }
 

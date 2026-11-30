@@ -40,7 +40,7 @@ pub fn to_analyze(
     let mut stmt = conn.prepare(&format!(
         "SELECT t.id, s.root_path, t.rel_path
          FROM track t JOIN source s ON s.id = t.source_id
-         WHERE t.status = 'ok'{empty}{done}
+         WHERE t.status = 'ok' AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1){empty}{done}
          ORDER BY t.id"
     ))?;
     let rows = stmt.query_map(params![module, version], |r| {
@@ -157,6 +157,7 @@ pub fn pending(
             g.alternatives_json
          FROM suggestion g JOIN track t ON t.id = g.track_id
          WHERE g.state = 'pending' AND g.field = ?1 AND g.confidence >= ?2 AND t.status = 'ok'
+           AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
          ORDER BY g.track_id",
     )?;
     let rows = stmt.query_map(params![field.key(), min_confidence], |r| {

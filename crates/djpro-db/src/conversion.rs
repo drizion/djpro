@@ -46,7 +46,7 @@ pub fn candidates(
             t.duration_ms,
             EXISTS (SELECT 1 FROM track d WHERE d.derived_from = t.id AND d.status = 'ok')
          FROM track t JOIN source s ON s.id = t.source_id
-         WHERE t.status = 'ok' ORDER BY t.id",
+         WHERE t.status = 'ok' AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1) ORDER BY t.id",
     )?;
     let rows = stmt.query_map([], |r| {
         let root: String = r.get(2)?;

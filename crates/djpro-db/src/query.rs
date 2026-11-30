@@ -166,7 +166,8 @@ fn folder_condition(f: &FolderFilter, conds: &mut Vec<String>, params: &mut Vec<
 
 /// Monta o WHERE a partir da visão, do gênero e da busca.
 fn where_clause(q: &TrackQuery) -> (String, Vec<Box<dyn ToSql>>) {
-    let mut conds: Vec<String> = Vec::new();
+    let mut conds: Vec<String> =
+        vec!["t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)".into()];
     let mut params: Vec<Box<dyn ToSql>> = Vec::new();
 
     conds.push(match q.view {
@@ -343,7 +344,8 @@ pub struct SourceFolders {
 /// Árvore de pastas por fonte, para a navegação lateral. Não conta faixas ausentes.
 pub fn folder_tree(conn: &Connection) -> Result<Vec<SourceFolders>> {
     let mut out: Vec<SourceFolders> = Vec::new();
-    let mut src = conn.prepare("SELECT id, root_path FROM source ORDER BY id")?;
+    let mut src =
+        conn.prepare("SELECT id, root_path FROM source WHERE excluded = 0 ORDER BY id")?;
     let sources = src.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
     let mut paths =
         conn.prepare("SELECT rel_path FROM track WHERE source_id = ?1 AND status != 'missing'")?;
@@ -392,7 +394,8 @@ pub struct GenreCount {
 pub fn genres_with_counts(conn: &Connection) -> Result<Vec<GenreCount>> {
     let mut stmt = conn.prepare(
         "SELECT g.id, g.name, g.parent_id, g.color, g.favorite, g.sort_order,
-            (SELECT count(*) FROM track t WHERE t.genre_id = g.id AND t.status != 'missing')
+            (SELECT count(*) FROM track t WHERE t.genre_id = g.id AND t.status != 'missing'
+                 AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1))
          FROM genre g
          ORDER BY g.favorite DESC, g.sort_order, g.name COLLATE NOCASE",
     )?;
@@ -548,6 +551,40 @@ mod tests {
             .map(|f| (f.path.as_str(), f.tracks))
             .collect();
         assert_eq!(got, [("House", 3), ("House/Deep", 1)]);
+    }
+
+    #[test]
+    fn excluded_source_leaves_the_workflow_but_keeps_its_data() {
+        let conn = seed();
+        conn.execute("UPDATE track SET bpm = 99 WHERE rel_path = 'a.wav'", [])
+            .unwrap();
+        let all = TrackQuery::default();
+        assert_eq!(list_tracks(&conn, &all).unwrap().total, 4);
+
+        crate::library::set_source_excluded(&conn, "/m", true).unwrap();
+        assert_eq!(list_tracks(&conn, &all).unwrap().total, 0);
+        assert_eq!(crate::library::stats(&conn).unwrap().total, 0);
+        assert!(folder_tree(&conn).unwrap().is_empty());
+        assert!(
+            genres_with_counts(&conn)
+                .unwrap()
+                .iter()
+                .all(|g| g.tracks == 0)
+        );
+        let n: i64 = conn
+            .query_row("SELECT count(*) FROM track", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 4, "as faixas continuam guardadas");
+
+        // Adicionar a pasta de novo devolve tudo, com o que já tinha sido analisado.
+        crate::library::ensure_source(&conn, "/m", 1).unwrap();
+        assert_eq!(list_tracks(&conn, &all).unwrap().total, 4);
+        let bpm: f64 = conn
+            .query_row("SELECT bpm FROM track WHERE rel_path = 'a.wav'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!((bpm - 99.0).abs() < f64::EPSILON);
     }
 
     fn titles(conn: &Connection, q: &TrackQuery) -> Vec<String> {

@@ -137,8 +137,16 @@ function state(action: ActionSummary | null, ids: number[]): ChangeResult {
   };
 }
 
+let excluded = false;
+
 export const mockLibrary = {
+  /** Simula a pasta tirada do fluxo: some das telas, mas os dados continuam guardados. */
+  setExcluded(on: boolean): void {
+    excluded = on;
+  },
+
   query(q: TrackQuery): TrackPage {
+    if (excluded) return { total: 0, rows: [] };
     let list = tracks.filter((t) => (q.view === 'missing' ? t.status === 'missing' : t.status !== 'missing'));
     if (q.view === 'no-genre') list = list.filter((t) => !t.genre);
     if (q.view === 'no-bpm') list = list.filter((t) => t.bpm == null);
@@ -178,6 +186,7 @@ export const mockLibrary = {
   },
 
   folders(): SourceFolders[] {
+    if (excluded) return [];
     const live = tracks.filter((t) => t.status !== 'missing');
     const counts = new Map<string, number>();
     for (const t of live) {

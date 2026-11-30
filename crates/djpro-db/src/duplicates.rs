@@ -99,7 +99,7 @@ pub fn ensure_file_hashes(
          FROM track t
          JOIN source s ON s.id = t.source_id
          LEFT JOIN track_signature g ON g.track_id = t.id
-         WHERE t.status != 'missing' AND t.quick_hash IS NOT NULL
+         WHERE t.status != 'missing' AND t.quick_hash IS NOT NULL AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
            AND (g.file_hash IS NULL OR coalesce(g.file_hash_at, 0) < coalesce(t.mtime, 0))
            AND EXISTS (SELECT 1 FROM track o
                        WHERE o.id != t.id AND o.status != 'missing'
@@ -183,7 +183,7 @@ fn load_members(conn: &Connection) -> Result<Vec<Member>> {
          JOIN source s ON s.id = t.source_id
          LEFT JOIN genre g ON g.id = t.genre_id
          LEFT JOIN track_signature sig ON sig.track_id = t.id
-         WHERE t.status != 'missing'
+         WHERE t.status != 'missing' AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
          ORDER BY t.id",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -467,7 +467,7 @@ pub struct IndexRow {
 pub fn library_index(conn: &Connection) -> Result<Vec<IndexRow>> {
     let mut stmt = conn.prepare(
         "SELECT quick_hash, coalesce(file_size, 0), artist, title, format, bitrate
-         FROM track WHERE status != 'missing'",
+         FROM track WHERE status != 'missing' AND source_id NOT IN (SELECT id FROM source WHERE excluded = 1)",
     )?;
     let rows = stmt
         .query_map([], |r| {

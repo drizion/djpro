@@ -18,7 +18,7 @@ pub fn pending(conn: &Connection, version: &str) -> Result<Vec<(TrackId, PathBuf
          FROM track t
          JOIN source s ON s.id = t.source_id
          LEFT JOIN track_signature g ON g.track_id = t.id
-         WHERE t.status = 'ok'
+         WHERE t.status = 'ok' AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
            AND (g.track_id IS NULL OR g.module_version != ?1
                 OR g.computed_at < coalesce(t.mtime, 0))
          ORDER BY t.id",
@@ -75,7 +75,7 @@ pub fn coverage(conn: &Connection, version: &str) -> Result<(i64, i64)> {
                          AND g.computed_at >= coalesce(t.mtime, 0)), 0),
             count(*)
          FROM track t LEFT JOIN track_signature g ON g.track_id = t.id
-         WHERE t.status = 'ok'",
+         WHERE t.status = 'ok' AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)",
         [version],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?)

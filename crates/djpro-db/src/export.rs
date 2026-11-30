@@ -56,7 +56,7 @@ pub fn tracks(conn: &Connection, ids: Option<&[TrackId]>) -> Result<Vec<ExportRo
          FROM track t
          JOIN source s ON s.id = t.source_id
          LEFT JOIN genre g ON g.id = t.genre_id
-         WHERE t.status = 'ok'
+         WHERE t.status = 'ok' AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
          ORDER BY t.id",
     )?;
     let rows = stmt.query_map([], |r| {

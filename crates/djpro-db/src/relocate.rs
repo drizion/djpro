@@ -42,7 +42,8 @@ pub fn missing_tracks(conn: &Connection, ids: Option<&[TrackId]>) -> Result<Vec<
     let mut stmt = conn.prepare(
         "SELECT t.id, t.source_id, t.rel_path, t.file_size, t.quick_hash, g.file_hash
          FROM track t LEFT JOIN track_signature g ON g.track_id = t.id
-         WHERE t.status = 'missing' AND t.source_id IS NOT NULL ORDER BY t.id",
+         WHERE t.status = 'missing' AND t.source_id IS NOT NULL AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
+         ORDER BY t.id",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(MissingTrack {

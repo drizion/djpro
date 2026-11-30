@@ -16,7 +16,7 @@ pub fn ensure_source(conn: &Connection, root: &str, now: i64) -> Result<i64> {
         .optional()?
     {
         conn.execute(
-            "UPDATE source SET last_seen_at = ?1 WHERE id = ?2",
+            "UPDATE source SET last_seen_at = ?1, excluded = 0 WHERE id = ?2",
             params![now, id],
         )?;
         return Ok(id);
@@ -26,6 +26,16 @@ pub fn ensure_source(conn: &Connection, root: &str, now: i64) -> Result<i64> {
         params![root, now],
     )?;
     Ok(conn.last_insert_rowid())
+}
+
+/// Tira a pasta do fluxo de trabalho (ou a devolve): as faixas e análises ficam guardadas, mas
+/// somem das telas e dos jobs. Voltar a adicionar a pasta também a devolve.
+pub fn set_source_excluded(conn: &Connection, root: &str, excluded: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE source SET excluded = ?1 WHERE root_path = ?2",
+        params![excluded, root],
+    )?;
+    Ok(())
 }
 
 /// Assinatura rápida de um arquivo já indexado, para o rescan incremental.
@@ -199,7 +209,7 @@ pub fn stats(conn: &Connection) -> Result<LibraryStats> {
         "SELECT count(*), coalesce(sum(file_size), 0),
             sum(artist IS NULL), sum(title IS NULL), sum(genre_id IS NULL), sum(bpm IS NULL),
             sum(format = 'mp3' AND bitrate < 256), sum(status = 'corrupt')
-         FROM track WHERE status != 'missing'",
+         FROM track WHERE status != 'missing' AND source_id NOT IN (SELECT id FROM source WHERE excluded = 1)",
         [],
         |r| {
             Ok(LibraryStats {
@@ -216,20 +226,20 @@ pub fn stats(conn: &Connection) -> Result<LibraryStats> {
         },
     )?;
     s.missing_files = conn.query_row(
-        "SELECT count(*) FROM track WHERE status = 'missing'",
+        "SELECT count(*) FROM track WHERE status = 'missing' AND source_id NOT IN (SELECT id FROM source WHERE excluded = 1)",
         [],
         |r| r.get(0),
     )?;
     s.possible_duplicates = conn.query_row(
         "SELECT coalesce(sum(n), 0) FROM (
             SELECT count(*) AS n FROM track
-            WHERE status != 'missing' AND quick_hash IS NOT NULL
+            WHERE status != 'missing' AND quick_hash IS NOT NULL AND source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
             GROUP BY quick_hash, file_size HAVING n > 1)",
         [],
         |r| r.get(0),
     )?;
     let mut stmt = conn.prepare(
-        "SELECT format, count(*) FROM track WHERE status != 'missing'
+        "SELECT format, count(*) FROM track WHERE status != 'missing' AND source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
          GROUP BY format ORDER BY count(*) DESC",
     )?;
     s.by_format = stmt
