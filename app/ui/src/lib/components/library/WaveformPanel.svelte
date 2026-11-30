@@ -113,7 +113,7 @@
     if (beatPx * 4 < 6) return; // compassos colados demais: não desenha
     const half = (width / 2) / pxPerMs;
     // Padrão do Rekordbox: tempos 2, 3 e 4 em linhas claras de altura total; o tempo 1 do
-    // compasso em vermelho, mais grosso e com marcas no topo e na base.
+    // compasso em vermelho, mais grosso e com a marca na base (o topo fica livre para os cues).
     const cs = getComputedStyle(detail as HTMLElement);
     const beatColor = cs.getPropertyValue('--text');
     const barColor = cs.getPropertyValue('--danger');
@@ -126,19 +126,19 @@
         ctx.globalAlpha = 1;
         ctx.fillStyle = barColor;
         ctx.fillRect(x - 1, 0, phrase ? 4 : 2, DETAIL_H);
-        for (const y of phrase ? [] : [0, DETAIL_H]) {
-          ctx.beginPath();
-          ctx.moveTo(x - 5, y);
-          ctx.lineTo(x + 5, y);
-          ctx.lineTo(x, y + (y === 0 ? 6 : -6));
-          ctx.closePath();
-          ctx.fill();
-        }
+        // Marcas só na base: o topo é dos cues.
         if (phrase) {
-          ctx.fillRect(x - 1, 0, 22, 13);
+          ctx.fillRect(x - 1, DETAIL_H - 13, 22, 13);
           ctx.fillStyle = cs.getPropertyValue('--bg');
           ctx.font = '700 9px sans-serif';
-          ctx.fillText('▶ 1', x + 2, 10);
+          ctx.fillText('▶ 1', x + 2, DETAIL_H - 3);
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(x - 5, DETAIL_H);
+          ctx.lineTo(x + 5, DETAIL_H);
+          ctx.lineTo(x, DETAIL_H - 6);
+          ctx.closePath();
+          ctx.fill();
         }
       } else {
         ctx.globalAlpha = 0.6;
