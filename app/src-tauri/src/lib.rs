@@ -87,6 +87,8 @@ pub fn run() {
             rekordbox::rekordbox_import_preview,
             rekordbox::rekordbox_import_apply,
             cues::cue_list,
+            cues::track_beatgrid,
+            cues::track_beatgrid_set,
             cues::cue_set_hot,
             cues::cue_add_memory,
             cues::cue_update,

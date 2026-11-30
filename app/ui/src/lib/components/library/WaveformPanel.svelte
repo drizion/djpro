@@ -8,16 +8,20 @@
   import {
     addMemoryCue,
     deleteCue,
+    gridStart,
+    hasGrid,
     hotCue,
     jumpToCue,
     loadWaveform,
     playback,
     seek,
+    setFirstBeat,
     setHotCue,
     setZoom,
     togglePlay,
     wave,
   } from '../../stores/waveform.svelte';
+  import { beatsBetween } from '../../beatgrid';
   import { layout } from '../../stores/layout.svelte';
   import { formatTime, mixBands, parseColor, peak, type Rgb } from '../../waveform';
 
@@ -29,6 +33,10 @@
   const SLOTS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
   const OVERVIEW_H = 48;
   const DETAIL_H = $derived(layout.waveDetail);
+
+  $effect(() => {
+    wave.bpm = row?.bpm ?? null;
+  });
 
   $effect(() => {
     const id = row?.id ?? null;
@@ -90,6 +98,26 @@
     ctx.fillRect(Math.round(px) - 1, 0, 2, OVERVIEW_H);
   }
 
+  /** Linhas de tempo (finas) e de compasso (grossas) do grid, só quando há espaço para ler. */
+  function drawGrid(ctx: CanvasRenderingContext2D, center: number): void {
+    const bpm = wave.bpm as number;
+    const pxPerMs = width / (wave.zoom * 1000);
+    const beatPx = pxPerMs * (60_000 / bpm);
+    if (beatPx * 4 < 6) return; // compassos colados demais: não desenha
+    const half = (width / 2) / pxPerMs;
+    const text = getComputedStyle(detail as HTMLElement).getPropertyValue('--text');
+    const accent = getComputedStyle(detail as HTMLElement).getPropertyValue('--accent');
+    for (const b of beatsBetween(gridStart(), bpm, wave.position - half, wave.position + half)) {
+      const bar = b.index === 0;
+      if (!bar && beatPx < 6) continue;
+      const x = Math.round(center + (b.ms - wave.position) * pxPerMs);
+      ctx.globalAlpha = bar ? 0.85 : 0.3;
+      ctx.fillStyle = bar ? accent : text;
+      ctx.fillRect(x, bar ? 0 : DETAIL_H * 0.3, 1, bar ? DETAIL_H : DETAIL_H * 0.4);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawDetail(): void {
     if (!detail) return;
     const ctx = setup(detail, DETAIL_H);
@@ -104,6 +132,7 @@
       if (from + binsPerPx < 0 || from >= d.count) continue;
       column(ctx, x, DETAIL_H, peak(d, from, from + binsPerPx), pal);
     }
+    if (wave.showGrid && hasGrid()) drawGrid(ctx, center);
     for (const c of wave.cues) {
       const x = Math.round(center + ((c.position_ms - wave.position) / 1000 / wave.zoom) * width);
       if (x < -20 || x > width + 20) continue;
@@ -120,7 +149,7 @@
 
   // Redesenha ao mudar dados, posição, zoom ou largura.
   $effect(() => {
-    void [wave.data, wave.position, wave.zoom, width, wave.cues];
+    void [wave.data, wave.position, wave.zoom, width, wave.cues, wave.bpm, wave.firstBeat, wave.showGrid, DETAIL_H];
     drawOverview();
     drawDetail();
   });
@@ -197,6 +226,13 @@
       <span class="time num">
         {formatTime(wave.position)} / {formatTime(wave.data?.durationMs ?? row.duration_ms ?? 0)}
       </span>
+      {#if hasGrid()}
+        <span class="grid">
+          <button class:on={wave.showGrid} aria-pressed={wave.showGrid} title={t('grid-show')} onclick={() => (wave.showGrid = !wave.showGrid)}>{t('grid-label')}</button>
+          <button class:on={wave.snap} aria-pressed={wave.snap} title={t('grid-snap-hint')} onclick={() => (wave.snap = !wave.snap)}>{t('grid-snap')}</button>
+          <button title={t('grid-first-hint')} disabled={!wave.data} onclick={setFirstBeat}>{t('grid-first')}</button>
+        </span>
+      {/if}
       <span class="zoom">
         <button aria-label={t('wave-zoom-out')} onclick={() => setZoom(wave.zoom * 1.5)}><Icon name="minus" size={14} /></button>
         <span class="num">{t('wave-zoom', { seconds: Math.round(wave.zoom) })}</span>
@@ -264,7 +300,8 @@
   }
   header {
     display: flex;
-    align-items: baseline;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 14px;
     margin-bottom: 8px;
     font-size: 12.5px;
@@ -353,6 +390,30 @@
   .add:hover {
     color: var(--accent);
     border-color: var(--accent);
+  }
+  .grid {
+    display: flex;
+    gap: 4px;
+  }
+  .grid button,
+  .zoom .num {
+    white-space: nowrap;
+  }
+  .grid button {
+    padding: 1px 8px;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .grid button.on {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .grid button:hover:not(:disabled) {
+    color: var(--text);
   }
   .zoom {
     display: flex;

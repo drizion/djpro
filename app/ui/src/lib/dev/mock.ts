@@ -262,6 +262,10 @@ export function installMockBackend(): void {
             { id: 'engine', name: 'Engine DJ', available: false },
             { id: 'traktor', name: 'Traktor', available: false },
           ];
+        case 'track_beatgrid':
+          return 120 + (Number(a.track) % 7) * 11;
+        case 'track_beatgrid_set':
+          return null;
         case 'cue_list':
           return mockLibrary.cues(Number(a.track));
         case 'cue_set_hot':

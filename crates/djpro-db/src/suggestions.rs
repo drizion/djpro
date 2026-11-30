@@ -116,6 +116,23 @@ pub fn save_artifact(
     Ok(())
 }
 
+/// Dado derivado guardado por [`save_artifact`], se houver.
+pub fn artifact(
+    conn: &Connection,
+    track: TrackId,
+    module: &str,
+    kind: &str,
+) -> Result<Option<Vec<u8>>> {
+    use rusqlite::OptionalExtension;
+    Ok(conn
+        .query_row(
+            "SELECT blob FROM analysis_artifact WHERE track_id = ?1 AND module_id = ?2 AND kind = ?3",
+            params![track.0, module, kind],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 /// Sugestão pendente, para a interface.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Pending {

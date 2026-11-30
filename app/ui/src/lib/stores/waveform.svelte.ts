@@ -1,6 +1,7 @@
 /** Estado do painel de waveform: faixa carregada, posição do playhead e zoom (spec §10.7.1). */
 import { t } from '../i18n';
 import { ipc, isIpcError, type Cue, type CueResult } from '../ipc';
+import { snapToBeat } from '../beatgrid';
 import type { Waveform } from '../waveform';
 import { lib, onRowsChanged } from './library.svelte';
 import { toast } from './toast.svelte';
@@ -20,7 +21,36 @@ export const wave = $state({
   zoom: 12,
   /** Cues da faixa (hot cues A–H e memória), em ms do arquivo. */
   cues: [] as Cue[],
+  /** BPM da faixa (vem da linha selecionada); sem ele não há grid. */
+  bpm: null as number | null,
+  /** Primeiro tempo do grid em ms do arquivo (detectado ou marcado pelo usuário). */
+  firstBeat: null as number | null,
+  showGrid: true,
+  /** Cues grudam no tempo mais próximo do grid. */
+  snap: true,
 });
+
+/** Primeiro tempo efetivo: sem detecção, o grid começa em 0. */
+export const gridStart = (): number => wave.firstBeat ?? 0;
+export const hasGrid = (): boolean => wave.bpm != null && wave.bpm > 0;
+
+/** Posição para um novo cue: no tempo mais próximo, se o grid existe e a quantização está ligada. */
+export function cuePosition(ms: number): number {
+  return wave.snap && hasGrid() ? snapToBeat(ms, gridStart(), wave.bpm as number) : ms;
+}
+
+/** O usuário marca o primeiro tempo no playhead (corrige um grid detectado errado). */
+export async function setFirstBeat(): Promise<void> {
+  const id = wave.trackId;
+  if (id === null || !wave.data) return;
+  const ms = Math.round(wave.position);
+  try {
+    await ipc.trackBeatgridSet(id, ms);
+    wave.firstBeat = ms;
+  } catch (e) {
+    toast(isIpcError(e) ? t(`erro-${e.code}`) : t('erro-desconhecido'), 'error');
+  }
+}
 
 /** Reprodução da prévia: o playhead do painel acompanha o áudio. */
 export const playback = $state({ playing: false });
@@ -98,6 +128,7 @@ export async function loadWaveform(id: number | null): Promise<void> {
   stopPlayback();
   wave.trackId = id;
   wave.cues = [];
+  wave.firstBeat = null;
   wave.data = null;
   wave.error = null;
   wave.position = 0;
@@ -107,10 +138,15 @@ export async function loadWaveform(id: number | null): Promise<void> {
   }
   wave.loading = true;
   try {
-    const [data, cues] = await Promise.all([ipc.trackWaveform(id), ipc.cueList(id).catch(() => [] as Cue[])]);
+    const [data, cues, first] = await Promise.all([
+      ipc.trackWaveform(id),
+      ipc.cueList(id).catch(() => [] as Cue[]),
+      ipc.trackBeatgrid(id).catch(() => null),
+    ]);
     if (mine === generation) {
       wave.data = data;
       wave.cues = cues;
+      wave.firstBeat = first;
     }
   } catch (e) {
     if (mine === generation) wave.error = isIpcError(e) ? e.code : 'desconhecido';
@@ -150,13 +186,13 @@ async function cueOp(run: () => Promise<CueResult>): Promise<void> {
 /** Marca (ou move) o hot cue `slot` (A–H) no playhead. */
 export async function setHotCue(slot: string): Promise<void> {
   const id = wave.trackId;
-  if (id !== null && wave.data) await cueOp(() => ipc.cueSetHot(id, slot, wave.position));
+  if (id !== null && wave.data) await cueOp(() => ipc.cueSetHot(id, slot, cuePosition(wave.position)));
 }
 
 /** Cue de memória no playhead. */
 export async function addMemoryCue(): Promise<void> {
   const id = wave.trackId;
-  if (id !== null && wave.data) await cueOp(() => ipc.cueAddMemory(id, wave.position));
+  if (id !== null && wave.data) await cueOp(() => ipc.cueAddMemory(id, cuePosition(wave.position)));
 }
 
 export async function deleteCue(cue: number): Promise<void> {

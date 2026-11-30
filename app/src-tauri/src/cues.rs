@@ -8,6 +8,7 @@ use djpro_core::{history::Origin, ids::TrackId};
 use djpro_db::{
     cues::{self, Cue, Patch},
     edit::{self, ActionSummary},
+    suggestions,
 };
 use serde::Serialize;
 use tauri::State;
@@ -38,6 +39,30 @@ fn result(
         action,
         can_undo,
         can_redo,
+    })
+}
+
+/// Primeiro tempo do beatgrid (ms do arquivo), detectado pelo BPM ou marcado pelo usuário.
+#[tauri::command]
+pub(crate) fn track_beatgrid(state: State<'_, AppState>, track: TrackId) -> IpcResult<Option<f64>> {
+    state.with_db(|c| {
+        Ok(suggestions::artifact(c, track, "bpm", "beatgrid")?
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .and_then(|v| v.get("first_beat_ms").and_then(serde_json::Value::as_f64)))
+    })
+}
+
+/// O usuário corrige o primeiro tempo (ex.: grid errado). Dado derivado: não entra no histórico.
+#[tauri::command]
+pub(crate) fn track_beatgrid_set(
+    state: State<'_, AppState>,
+    track: TrackId,
+    first_beat_ms: f64,
+) -> IpcResult<()> {
+    let blob = serde_json::json!({ "first_beat_ms": first_beat_ms.max(0.0), "manual": true });
+    state.with_db(|c| {
+        suggestions::save_artifact(c, track, "bpm", "user", "beatgrid", blob.to_string().as_bytes())?;
+        Ok(())
     })
 }
 

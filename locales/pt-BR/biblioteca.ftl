@@ -503,3 +503,10 @@ layout-reset = Restaurar o layout padrão
 layout-resize-sidebar = Arraste para mudar a largura da barra lateral (duplo clique restaura)
 layout-resize-inspector = Arraste para mudar a largura do inspetor (duplo clique restaura)
 layout-resize-wave = Arraste para mudar a altura da waveform (duplo clique restaura)
+
+grid-label = Grid
+grid-show = Mostrar ou ocultar o grid de tempos e compassos
+grid-snap = Quantizar
+grid-snap-hint = Os cues grudam no tempo mais próximo do grid
+grid-first = 1º tempo aqui
+grid-first-hint = Marca o playhead como o primeiro tempo do compasso (corrige o grid)

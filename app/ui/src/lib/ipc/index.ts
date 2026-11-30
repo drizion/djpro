@@ -401,6 +401,9 @@ export const ipc = {
   exportCancel: () => invoke<void>('export_cancel'),
   rekordboxExport: (config: ExportConfig, copiesRoot: string | null, output: string) =>
     invoke<RekordboxReport>('rekordbox_export', { config, copiesRoot, output }),
+  trackBeatgrid: (track: number) => invoke<number | null>('track_beatgrid', { track }),
+  trackBeatgridSet: (track: number, firstBeatMs: number) =>
+    invoke<void>('track_beatgrid_set', { track, firstBeatMs }),
   cueList: (track: number) => invoke<Cue[]>('cue_list', { track }),
   cueSetHot: (track: number, slot: string, positionMs: number) =>
     invoke<CueResult>('cue_set_hot', { track, slot, positionMs: Math.round(positionMs) }),
