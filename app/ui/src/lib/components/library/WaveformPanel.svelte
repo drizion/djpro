@@ -4,6 +4,7 @@
   import { untrack } from 'svelte';
   import Icon from '../ui/Icon.svelte';
   import { t } from '../../i18n';
+  import { isFirstBeatKey } from '../../shortcuts';
   import type { TrackRow } from '../../ipc';
   import {
     addMemoryCue,
@@ -232,6 +233,13 @@
       e.preventDefault();
       const c = hotCue(SLOTS[Number(digit) - 1] as string);
       if (c) jumpToCue(c);
+      return;
+    }
+    // ' (a tecla à esquerda do 1 no teclado ABNT2; `Backquote` é a posição física): o playhead
+    // vira o primeiro tempo do compasso.
+    if (isFirstBeatKey(e)) {
+      e.preventDefault();
+      void setFirstBeat();
       return;
     }
     if (e.code === 'KeyM' && !e.shiftKey && !e.altKey) {

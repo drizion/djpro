@@ -7,6 +7,7 @@
   import Icon from '../components/ui/Icon.svelte';
   import WaveformPanel from '../components/library/WaveformPanel.svelte';
   import { fmt, t } from '../i18n';
+  import { isFirstBeatKey } from '../shortcuts';
   import { onBpmEvents } from '../ipc';
   import { go } from '../stores/router.svelte';
   import {
@@ -46,7 +47,7 @@
     undoLast,
     type Filter,
   } from '../stores/garimpo.svelte';
-  import { addMemoryCue, togglePlay } from '../stores/waveform.svelte';
+  import { addMemoryCue, setFirstBeat, togglePlay } from '../stores/waveform.svelte';
 
   let newGenre = $state<string | null>(null);
   let input = $state<HTMLInputElement>();
@@ -118,6 +119,10 @@
       const g = favorites[Number(digit) - 1];
       if (g) void setGenre(g.name);
       return;
+    }
+    if (isFirstBeatKey(e)) {
+      e.preventDefault();
+      return void setFirstBeat();
     }
     const star = RATING_KEYS.indexOf(e.code);
     if (star >= 0) return void setRating(star + 1);
