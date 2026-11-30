@@ -70,6 +70,11 @@ export async function addSource(dir: string): Promise<void> {
   }
 }
 
+/** Tira a pasta pelo caminho que o banco guarda; devolve se deu certo. */
+export async function removeSourceByRoot(root: string): Promise<boolean> {
+  return run(() => ipc.workspaceRemoveSourceByRoot(root));
+}
+
 export async function removeSource(index: number): Promise<void> {
   const path = sourceAbsolute(index);
   if (await run(() => ipc.workspaceRemoveSource(index))) delete workspace.previews[path];

@@ -534,3 +534,4 @@ folders-remove-confirm = Tirar "{ $name }" da biblioteca? Os { $count } arquivos
 folders-remove-yes = Tirar
 folders-remove-no = Cancelar
 folders-removed = Pasta "{ $name }" tirada da biblioteca
+folders-remove-failed = Não foi possível tirar a pasta

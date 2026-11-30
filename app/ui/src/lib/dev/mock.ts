@@ -162,6 +162,10 @@ export function installMockBackend(): void {
           });
           return structuredClone(ws);
         }
+        case 'workspace_remove_source_by_root':
+          ws!.config.sources = ws!.config.sources.filter((x) => (x.absolute_hint ?? x.path) !== String(a.root));
+          mockLibrary.setExcluded(true);
+          return structuredClone(ws);
         case 'workspace_remove_source':
           ws?.config.sources.splice(Number(a.index), 1);
           mockLibrary.setExcluded(true);

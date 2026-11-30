@@ -6,7 +6,7 @@
   import { fmt, t } from '../../i18n';
   import type { View } from '../../ipc';
   import { initLibrary, lib, setFolder, setView } from '../../stores/library.svelte';
-  import { addFolderAndScan, removeSource, sourceAbsolute, workspace } from '../../stores/workspace.svelte';
+  import { addFolderAndScan, removeSourceByRoot, sourceAbsolute, workspace } from '../../stores/workspace.svelte';
   import { toast } from '../../stores/toast.svelte';
   import type { SourceFolders } from '../../ipc';
 
@@ -42,17 +42,12 @@
   /** Fonte aguardando confirmação de remoção. */
   let removing = $state<number | null>(null);
 
-  /** Posição da fonte na configuração da área (o banco e a configuração usam o mesmo caminho). */
-  function configIndex(src: SourceFolders): number {
-    const norm = (p: string): string => p.replace(/\\/g, '/');
-    return (workspace.current?.config.sources ?? []).findIndex((_, i) => norm(sourceAbsolute(i)) === norm(src.root_path));
-  }
-
   async function confirmRemove(src: SourceFolders): Promise<void> {
-    const i = configIndex(src);
     removing = null;
-    if (i < 0) return;
-    await removeSource(i);
+    if (!(await removeSourceByRoot(src.root_path))) {
+      toast(workspace.error ?? t('folders-remove-failed'), 'error');
+      return;
+    }
     if (lib.query.folder?.source === src.id) setView('all');
     await initLibrary();
     toast(t('folders-removed', { name: baseName(src.root_path) }));

@@ -91,6 +91,34 @@ pub(crate) fn workspace_add_source(
     Ok(dto)
 }
 
+/// Tira da área a pasta cujo caminho o banco guarda como `root` (o mesmo que o escaneamento
+/// usou). Casa pelo caminho resolvido ou pelo último caminho absoluto conhecido.
+#[tauri::command]
+pub(crate) fn workspace_remove_source_by_root(
+    state: State<'_, AppState>,
+    root: String,
+) -> IpcResult<WorkspaceDto> {
+    let mut found = false;
+    let dto = with_workspace(&state, |ws| {
+        let index = ws.config.sources.iter().position(|s| {
+            db_path(&ws.resolve_source(s)) == root
+                || s.absolute_hint
+                    .as_deref()
+                    .is_some_and(|h| db_path(h) == root)
+        });
+        if let Some(i) = index {
+            ws.config.sources.remove(i);
+            ws.save()?;
+            found = true;
+        }
+        Ok(())
+    })?;
+    // Mesmo sem achar na configuração (ex.: já removida), a pasta sai do fluxo de trabalho.
+    let _ = found;
+    state.with_db(|c| djpro_db::library::set_source_excluded(c, &root, true))?;
+    Ok(dto)
+}
+
 /// Caminho como o banco guarda: `/` em qualquer sistema.
 fn db_path(p: &std::path::Path) -> String {
     p.to_string_lossy().replace('\\', "/")

@@ -564,7 +564,7 @@ mod tests {
         crate::library::set_source_excluded(&conn, "/m", true).unwrap();
         assert_eq!(list_tracks(&conn, &all).unwrap().total, 0);
         assert_eq!(crate::library::stats(&conn).unwrap().total, 0);
-        assert!(folder_tree(&conn).unwrap().is_empty());
+        assert_eq!(folder_tree(&conn).unwrap().len(), 0);
         assert!(
             genres_with_counts(&conn)
                 .unwrap()

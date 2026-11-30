@@ -43,6 +43,7 @@ pub fn run() {
             commands::workspace_current,
             commands::workspace_add_source,
             commands::workspace_remove_source,
+            commands::workspace_remove_source_by_root,
             commands::folder_preview,
             commands::integrations_list,
             scan::scan_start,

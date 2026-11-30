@@ -364,6 +364,8 @@ export const ipc = {
   workspaceAddSource: (path: string) => invoke<WorkspaceDto>('workspace_add_source', { path }),
   workspaceRemoveSource: (index: number) =>
     invoke<WorkspaceDto>('workspace_remove_source', { index }),
+  workspaceRemoveSourceByRoot: (root: string) =>
+    invoke<WorkspaceDto>('workspace_remove_source_by_root', { root }),
   folderPreview: (path: string, recursive: boolean) =>
     invoke<FolderPreview>('folder_preview', { path, recursive }),
   integrationsList: () => invoke<IntegrationDto[]>('integrations_list'),
