@@ -50,6 +50,7 @@ pub fn run() {
             scan::library_stats,
             library::library_query,
             library::genres_list,
+            library::folders_list,
             library::tracks_update,
             library::history_undo,
             library::history_redo,

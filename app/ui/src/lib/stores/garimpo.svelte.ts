@@ -42,7 +42,7 @@ export const current = (): TrackRow | undefined => gar.queue[gar.index];
 export const nextRow = (): TrackRow | undefined => gar.queue[gar.index + 1];
 
 function queryFor(filter: Filter, offset: number): TrackQuery {
-  const base = { genre: null, sort: 'artist', descending: false, offset, limit: PAGE } as const;
+  const base = { genre: null, folder: null, sort: 'artist', descending: false, offset, limit: PAGE } as const;
   switch (filter) {
     case 'no-genre':
       return { ...base, view: 'no-genre', search: '' };

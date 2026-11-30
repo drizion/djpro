@@ -11,6 +11,7 @@ import {
   type PendingSuggestion,
   type Edit,
   type GenreCount,
+  type SourceFolders,
   type LibraryStats,
   type WriteReport,
   type SortColumn,
@@ -33,6 +34,8 @@ export const lib = $state<{
   /** Âncora para seleção com Shift. */
   anchor: number | null;
   genres: GenreCount[];
+  /** Pastas adicionadas e suas subpastas, para a lateral. */
+  folders: SourceFolders[];
   stats: LibraryStats | null;
   canUndo: boolean;
   canRedo: boolean;
@@ -47,12 +50,13 @@ export const lib = $state<{
   /** Análise de BPM em andamento. */
   bpmJob: { done: number; total: number } | null;
 }>({
-  query: { view: 'all', genre: null, search: '', sort: 'artist', descending: false, offset: 0, limit: PAGE },
+  query: { view: 'all', genre: null, folder: null, search: '', sort: 'artist', descending: false, offset: 0, limit: PAGE },
   total: 0,
   pages: {},
   selected: {},
   anchor: null,
   genres: [],
+  folders: [],
   stats: null,
   canUndo: false,
   canRedo: false,
@@ -110,14 +114,16 @@ export async function reload(): Promise<void> {
 
 export async function refreshSidebar(): Promise<void> {
   try {
-    const [genres, stats, hist, pending, suggestions] = await Promise.all([
+    const [genres, folders, stats, hist, pending, suggestions] = await Promise.all([
       ipc.genresList(),
+      ipc.foldersList(),
       ipc.libraryStats(),
       ipc.historyState(),
       ipc.tagsPending(),
       ipc.suggestionsList('bpm', 0),
     ]);
     lib.genres = genres;
+    lib.folders = folders;
     lib.stats = stats;
     lib.canUndo = hist.can_undo;
     lib.canRedo = hist.can_redo;
@@ -135,6 +141,16 @@ export async function initLibrary(): Promise<void> {
 export function setView(view: View, genre: number | null = null): void {
   lib.query.view = view;
   lib.query.genre = genre;
+  lib.query.folder = null;
+  clearSelection();
+  void reload();
+}
+
+/** Mostra todas as faixas de uma pasta (e das subpastas). `path` vazio = a pasta raiz inteira. */
+export function setFolder(source: number, path: string): void {
+  lib.query.view = 'all';
+  lib.query.genre = null;
+  lib.query.folder = { source, path };
   clearSelection();
   void reload();
 }

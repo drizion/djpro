@@ -7,7 +7,7 @@ use djpro_core::{history::Origin, ids::TrackId};
 use djpro_db::{
     edit::{self, ActionSummary, Edit, Field},
     history::{self, EntityHistoryEntry},
-    query::{self, GenreCount, TrackPage, TrackQuery, TrackRow},
+    query::{self, GenreCount, SourceFolders, TrackPage, TrackQuery, TrackRow},
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -26,6 +26,12 @@ pub(crate) fn library_query(state: State<'_, AppState>, query: TrackQuery) -> Ip
 #[tauri::command]
 pub(crate) fn genres_list(state: State<'_, AppState>) -> IpcResult<Vec<GenreCount>> {
     state.with_db(|c| query::genres_with_counts(c))
+}
+
+/// Pastas adicionadas e suas subpastas, com o total de faixas de cada uma.
+#[tauri::command]
+pub(crate) fn folders_list(state: State<'_, AppState>) -> IpcResult<Vec<SourceFolders>> {
+    state.with_db(|c| query::folder_tree(c))
 }
 
 #[derive(Debug, Deserialize)]

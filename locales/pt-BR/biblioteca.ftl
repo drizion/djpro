@@ -515,3 +515,8 @@ grid-first-hint = Marca o playhead como o primeiro tempo do compasso (corrige o 
 gar-bpm-placeholder = sem BPM
 gar-bpm-detect = Detectar BPM
 gar-bpm-detecting = Detectando BPM…
+
+folders-add = Adicionar pasta
+folders-add-hint = Escolha uma pasta de músicas; ela será escaneada e entra na biblioteca.
+folders-expand = Mostrar subpastas
+folders-collapse = Ocultar subpastas

@@ -6,6 +6,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { ipc, isIpcError, type FolderPreview, type WorkspaceDto } from '../ipc';
 import { tError } from '../i18n';
 import { go } from './router.svelte';
+import { startScan } from './scan.svelte';
 
 export const workspace = $state<{
   current: WorkspaceDto | null;
@@ -72,4 +73,11 @@ export async function addSource(dir: string): Promise<void> {
 export async function removeSource(index: number): Promise<void> {
   const path = sourceAbsolute(index);
   if (await run(() => ipc.workspaceRemoveSource(index))) delete workspace.previews[path];
+}
+
+/** Na Biblioteca: escolhe uma pasta, junta à área e escaneia (as faixas já conhecidas são puladas). */
+export async function addFolderAndScan(): Promise<void> {
+  const dir = await open({ directory: true, multiple: false });
+  if (typeof dir !== 'string') return;
+  if (await run(() => ipc.workspaceAddSource(dir))) await startScan();
 }

@@ -82,9 +82,19 @@ export type SortColumn =
   | 'format'
   | 'added';
 
+export type FolderFilter = { source: number; path: string };
+
+/** Pasta com o total de faixas dentro dela (subpastas incluídas); `path` relativo à fonte. */
+export type FolderCount = { path: string; tracks: number };
+
+/** Pasta raiz adicionada à área, com as pastas internas que têm faixas. */
+export type SourceFolders = { id: number; root_path: string; tracks: number; folders: FolderCount[] };
+
 export type TrackQuery = {
   view: View;
   genre: number | null;
+  /** Pasta escolhida na lateral (com subpastas). */
+  folder: FolderFilter | null;
   search: string;
   sort: SortColumn;
   descending: boolean;
@@ -355,6 +365,7 @@ export const ipc = {
   libraryStats: () => invoke<LibraryStats>('library_stats'),
   libraryQuery: (query: TrackQuery) => invoke<TrackPage>('library_query', { query }),
   genresList: () => invoke<GenreCount[]>('genres_list'),
+  foldersList: () => invoke<SourceFolders[]>('folders_list'),
   tracksUpdate: (ids: number[], edits: Edit[], origin?: 'garimpo', screen?: string) =>
     invoke<ChangeResult>('tracks_update', { ids, edits, origin, screen }),
   historyUndo: () => invoke<ChangeResult>('history_undo'),

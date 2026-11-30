@@ -46,6 +46,7 @@
   function openFiltered(h: Health): void {
     lib.query.view = h.view ?? 'all';
     lib.query.genre = null;
+    lib.query.folder = null;
     lib.query.search = h.search ?? '';
     go('library');
   }

@@ -51,7 +51,10 @@ pub(crate) struct Beatgrid {
 
 /// Beatgrid detectado pelo módulo de BPM ou marcado pelo usuário, se houver.
 #[tauri::command]
-pub(crate) fn track_beatgrid(state: State<'_, AppState>, track: TrackId) -> IpcResult<Option<Beatgrid>> {
+pub(crate) fn track_beatgrid(
+    state: State<'_, AppState>,
+    track: TrackId,
+) -> IpcResult<Option<Beatgrid>> {
     state.with_db(|c| {
         let json = suggestions::artifact(c, track, "bpm", "beatgrid")?
             .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
@@ -75,7 +78,14 @@ pub(crate) fn track_beatgrid_set(
     let ms = first_beat_ms.max(0.0);
     let blob = serde_json::json!({ "first_beat_ms": ms, "phrase_start_ms": ms, "manual": true });
     state.with_db(|c| {
-        suggestions::save_artifact(c, track, "bpm", "user", "beatgrid", blob.to_string().as_bytes())?;
+        suggestions::save_artifact(
+            c,
+            track,
+            "bpm",
+            "user",
+            "beatgrid",
+            blob.to_string().as_bytes(),
+        )?;
         Ok(())
     })
 }

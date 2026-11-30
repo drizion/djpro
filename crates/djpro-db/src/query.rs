@@ -62,11 +62,20 @@ impl SortColumn {
     }
 }
 
+/// Pasta escolhida na navegação: todas as faixas dela, subpastas incluídas.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct FolderFilter {
+    pub source: i64,
+    /// Caminho relativo à fonte, com `/`; vazio = a fonte inteira.
+    pub path: String,
+}
+
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default)]
 pub struct TrackQuery {
     pub view: View,
     pub genre: Option<GenreId>,
+    pub folder: Option<FolderFilter>,
     pub search: String,
     pub sort: SortColumn,
     pub descending: bool,
@@ -160,6 +169,23 @@ fn where_clause(q: &TrackQuery) -> (String, Vec<Box<dyn ToSql>>) {
             "(t.genre_id = ?{0} OR t.genre_id IN (SELECT id FROM genre WHERE parent_id = ?{0}))",
             params.len()
         ));
+    }
+
+    if let Some(f) = &q.folder {
+        params.push(Box::new(f.source));
+        conds.push(format!("t.source_id = ?{}", params.len()));
+        if !f.path.is_empty() {
+            let prefix = format!("{}/", f.path.trim_matches('/'));
+            params.push(Box::new(
+                i64::try_from(prefix.chars().count()).unwrap_or(i64::MAX),
+            ));
+            params.push(Box::new(prefix));
+            conds.push(format!(
+                "substr(t.rel_path, 1, ?{}) = ?{}",
+                params.len() - 1,
+                params.len()
+            ));
+        }
     }
 
     let mut words: Vec<String> = Vec::new();
@@ -287,6 +313,59 @@ pub fn tracks_by_ids(conn: &Connection, ids: &[TrackId]) -> Result<Vec<TrackRow>
         if let Some(row) = stmt.query_map([id.0], map_row)?.next() {
             out.push(row?);
         }
+    }
+    Ok(out)
+}
+
+/// Pasta (qualquer profundidade) com o total de faixas dentro dela, subpastas incluídas.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct FolderCount {
+    /// Caminho relativo à fonte, com `/`.
+    pub path: String,
+    pub tracks: i64,
+}
+
+/// Fonte (pasta raiz adicionada) com a árvore de pastas que têm faixas.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SourceFolders {
+    pub id: i64,
+    pub root_path: String,
+    pub tracks: i64,
+    /// Ordenadas por caminho, então cada pasta vem logo antes das suas subpastas.
+    pub folders: Vec<FolderCount>,
+}
+
+/// Árvore de pastas por fonte, para a navegação lateral. Não conta faixas ausentes.
+pub fn folder_tree(conn: &Connection) -> Result<Vec<SourceFolders>> {
+    let mut out: Vec<SourceFolders> = Vec::new();
+    let mut src = conn.prepare("SELECT id, root_path FROM source ORDER BY id")?;
+    let sources = src.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    let mut paths =
+        conn.prepare("SELECT rel_path FROM track WHERE source_id = ?1 AND status != 'missing'")?;
+    for s in sources {
+        let (id, root_path) = s?;
+        let mut counts: std::collections::BTreeMap<String, i64> = std::collections::BTreeMap::new();
+        let mut tracks = 0;
+        for rel in paths.query_map([id], |r| r.get::<_, String>(0))? {
+            tracks += 1;
+            let rel = rel?;
+            // Cada diretório ancestral do arquivo recebe a faixa.
+            let mut end = 0;
+            while let Some(i) = rel[end..].find('/') {
+                end += i;
+                *counts.entry(rel[..end].to_owned()).or_default() += 1;
+                end += 1;
+            }
+        }
+        out.push(SourceFolders {
+            id,
+            root_path,
+            tracks,
+            folders: counts
+                .into_iter()
+                .map(|(path, tracks)| FolderCount { path, tracks })
+                .collect(),
+        });
     }
     Ok(out)
 }
@@ -424,6 +503,46 @@ mod tests {
         )
         .unwrap();
         conn
+    }
+
+    #[test]
+    fn folder_filter_includes_subfolders_and_tree_counts() {
+        let conn = seed();
+        conn.execute(
+            "UPDATE track SET rel_path = 'House/' || rel_path WHERE rel_path IN ('a.wav','b.mp3')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE track SET rel_path = 'House/Deep/' || rel_path WHERE rel_path = 'c.mp3'",
+            [],
+        )
+        .unwrap();
+        let source = conn
+            .query_row("SELECT id FROM source", [], |r| r.get(0))
+            .unwrap();
+        let in_folder = |path: &str| {
+            let q = TrackQuery {
+                folder: Some(FolderFilter {
+                    source,
+                    path: path.into(),
+                }),
+                ..Default::default()
+            };
+            list_tracks(&conn, &q).unwrap().total
+        };
+        assert_eq!(in_folder("House"), 3);
+        assert_eq!(in_folder("House/Deep"), 1);
+        assert_eq!(in_folder("Hou"), 0, "prefixo parcial não é pasta");
+        assert_eq!(in_folder(""), 4);
+        let tree = folder_tree(&conn).unwrap();
+        assert_eq!(tree[0].tracks, 4);
+        let got: Vec<_> = tree[0]
+            .folders
+            .iter()
+            .map(|f| (f.path.as_str(), f.tracks))
+            .collect();
+        assert_eq!(got, [("House", 3), ("House/Deep", 1)]);
     }
 
     fn titles(conn: &Connection, q: &TrackQuery) -> Vec<String> {

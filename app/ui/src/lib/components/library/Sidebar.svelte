@@ -5,8 +5,9 @@
   import Icon, { type IconName } from '../ui/Icon.svelte';
   import { fmt, t } from '../../i18n';
   import type { View } from '../../ipc';
-  import { lib, setView } from '../../stores/library.svelte';
-  import { sourceAbsolute, workspace } from '../../stores/workspace.svelte';
+  import { lib, setFolder, setView } from '../../stores/library.svelte';
+  import { addFolderAndScan, sourceAbsolute, workspace } from '../../stores/workspace.svelte';
+  import type { SourceFolders } from '../../ipc';
 
   const views = $derived<{ view: View; key: string; icon: IconName; count: number | undefined; warn?: boolean }[]>([
     { view: 'all', key: 'lib-view-all', icon: 'music', count: lib.stats?.total },
@@ -18,6 +19,25 @@
     { view: 'missing', key: 'lib-view-missing', icon: 'trash', count: lib.stats?.missing_files },
   ]);
 
+  /** Pastas abertas na árvore, por `fonte:caminho`. */
+  let open = $state<Record<string, boolean>>({});
+
+  const baseName = (p: string): string => p.replace(/[\/]+$/, '').split(/[\/]/).pop() || p;
+  const depth = (path: string): number => path.split('/').length - 1;
+  const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+
+  /** Pastas visíveis de uma fonte: só as que têm todos os ancestrais abertos. */
+  function visible(src: SourceFolders): SourceFolders['folders'] {
+    return src.folders.filter((f) => {
+      for (let p = parentOf(f.path); p !== ''; p = parentOf(p)) if (!open[`${src.id}:${p}`]) return false;
+      return true;
+    });
+  }
+  const hasChildren = (src: SourceFolders, path: string): boolean =>
+    src.folders.some((f) => f.path.startsWith(path + '/'));
+  const isOn = (src: number, path: string): boolean =>
+    lib.query.folder?.source === src && lib.query.folder.path === path;
+
   const visibleViews = $derived(
     views.filter((v) => v.view === 'all' || v.view === 'no-genre' || v.view === 'no-bpm' || v.view === 'dirty' || v.view === 'review' || (v.count ?? 0) > 0),
   );
@@ -27,7 +47,7 @@
   <h3>{t('lib-section-library')}</h3>
   {#each visibleViews as v (v.view)}
     <button
-      class:on={lib.query.view === v.view && lib.query.genre === null}
+      class:on={lib.query.view === v.view && lib.query.genre === null && lib.query.folder === null}
       onclick={() => setView(v.view)}
     >
       <span class="ico" class:warn={v.warn}><Icon name={v.icon} /></span>
@@ -44,7 +64,7 @@
       </button>
     </h3>
     {#each lib.genres as g (g.id)}
-      <button class:on={lib.query.genre === g.id} onclick={() => setView('all', g.id)}>
+      <button class:on={lib.query.genre === g.id && lib.query.folder === null} onclick={() => setView('all', g.id)}>
         <span class="dot" style:background={g.color}></span>
         {g.name}
         <span class="n num">{fmt.number(g.tracks)}</span>
@@ -52,12 +72,40 @@
     {/each}
   {/if}
 
-  {#if workspace.current?.config.sources.length}
-    <h3>{t('lib-section-folders')}</h3>
-    {#each workspace.current.config.sources as _, i (i)}
+  <h3 class="with-action">
+    {t('lib-section-folders')}
+    <button class="manage" aria-label={t('folders-add')} title={t('folders-add-hint')} onclick={addFolderAndScan}>
+      <Icon name="folderPlus" size={14} />
+    </button>
+  </h3>
+  {#each lib.folders as src (src.id)}
+    <button class="src" class:on={isOn(src.id, '')} title={src.root_path} onclick={() => setFolder(src.id, '')}>
+      <Icon name="folder" />
+      <span class="name">{baseName(src.root_path)}</span>
+      <span class="n num">{fmt.number(src.tracks)}</span>
+    </button>
+    {#each visible(src) as f (f.path)}
+      {@const key = `${src.id}:${f.path}`}
+      <div class="row" style:padding-left="{8 + (depth(f.path) + 1) * 14}px" class:on={isOn(src.id, f.path)}>
+        {#if hasChildren(src, f.path)}
+          <button
+            class="twisty"
+            class:open={open[key]}
+            aria-label={open[key] ? t('folders-collapse') : t('folders-expand')}
+            onclick={() => (open[key] = !open[key])}
+          ><Icon name="chevron" size={12} /></button>
+        {:else}<span class="twisty"></span>{/if}
+        <button class="sub" title={f.path} onclick={() => setFolder(src.id, f.path)}>
+          <span class="name">{baseName(f.path)}</span>
+          <span class="n num">{fmt.number(f.tracks)}</span>
+        </button>
+      </div>
+    {/each}
+  {:else}
+    {#each workspace.current?.config.sources ?? [] as _, i (i)}
       <div class="folder"><Icon name="folder" /> <span>{sourceAbsolute(i)}</span></div>
     {/each}
-  {/if}
+  {/each}
 </aside>
 
 <style>
@@ -139,6 +187,58 @@
   }
   .folder {
     cursor: default;
+  }
+  .src {
+    padding-right: 8px;
+  }
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    height: 28px;
+    padding-right: 0;
+    border-radius: var(--radius-md);
+  }
+  .row:hover {
+    background: var(--surface-2);
+  }
+  .row.on {
+    background: var(--surface-3);
+  }
+  .row.on .name {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .row .sub {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0 8px 0 2px;
+    background: none;
+  }
+  .twisty {
+    flex: none;
+    width: 16px;
+    height: 100%;
+    padding: 0;
+    justify-content: center;
+    background: none;
+    color: var(--text-dim);
+  }
+  button.twisty:hover {
+    background: none;
+    color: var(--text);
+  }
+  .twisty :global(svg) {
+    transition: transform 0.12s;
+  }
+  .twisty.open :global(svg) {
+    transform: rotate(90deg);
   }
   .folder span {
     overflow: hidden;
