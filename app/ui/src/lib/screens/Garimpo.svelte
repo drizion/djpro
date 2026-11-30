@@ -367,9 +367,9 @@
     gap: 14px;
     height: 100%;
     overflow-y: auto;
-    padding: 14px 28px 20px;
-    max-width: 1080px;
-    margin: 0 auto;
+    /* A página ocupa a largura toda (a barra de rolagem fica na borda da janela) e o conteúdo
+       fica centralizado em até 1080 px. */
+    padding: 14px max(28px, calc((100% - 1080px) / 2 + 28px)) 20px;
   }
   /* Em janela baixa a página rola; os blocos não podem ser espremidos uns sobre os outros. */
   .page > :global(*) {
