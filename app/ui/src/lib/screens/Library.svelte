@@ -11,9 +11,21 @@
   import WaveformPanel from '../components/library/WaveformPanel.svelte';
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
+  import Splitter from '../components/ui/Splitter.svelte';
   import { fmt, t } from '../i18n';
   import { ipc, onBpmEvents } from '../ipc';
   import type { TrackRow } from '../ipc';
+  import {
+    DIVIDER,
+    LIMITS,
+    fit,
+    layout,
+    maxWidth,
+    resetLayout,
+    setWaveDetail,
+    setWidth,
+    toggle,
+  } from '../stores/layout.svelte';
   import {
     acceptSuggestions,
     analyzeBpm,
@@ -45,6 +57,9 @@
   const single = $derived(selectedCount === 1 ? selectedRows()[0] : undefined);
 
   let bpmRange = $state<BpmRange>('default');
+  /** Largura do contêiner dos painéis; os limites dos painéis dependem dela. */
+  let total = $state(1280);
+  $effect(() => fit(total));
 
   onMount(() => {
     void initLibrary();
@@ -93,8 +108,21 @@
 <svelte:window {onkeydown} />
 
 <AppShell active="library">
-  <div class="layout">
-    <Sidebar onmanage={() => (genresOpen = true)} />
+  <div class="layout" bind:clientWidth={total}>
+    {#if layout.show.sidebar}
+      <div class="side" style:width="{layout.sidebar}px">
+        <Sidebar onmanage={() => (genresOpen = true)} />
+      </div>
+      <Splitter
+        orientation="vertical"
+        label={t('layout-resize-sidebar')}
+        value={layout.sidebar}
+        min={LIMITS.sidebar.min}
+        max={maxWidth('sidebar', total)}
+        onchange={(v) => setWidth('sidebar', v, total)}
+        onreset={() => setWidth('sidebar', LIMITS.sidebar.def, total)}
+      />
+    {/if}
     <section class="main">
       <div class="toolbar">
         <label class="search">
@@ -134,15 +162,47 @@
             {t(lib.writing ? 'tags-writing' : 'tags-write', { count: lib.pending })}
           </Button>
         </div>
+        <span class="views" role="group" aria-label={t('layout-views')}>
+          <button class="vt" class:on={layout.show.sidebar} aria-pressed={layout.show.sidebar} title={t('layout-toggle-sidebar')} aria-label={t('layout-toggle-sidebar')} onclick={() => toggle('sidebar')}><Icon name="panelLeft" /></button>
+          <button class="vt" class:on={layout.show.wave} aria-pressed={layout.show.wave} title={t('layout-toggle-wave')} aria-label={t('layout-toggle-wave')} onclick={() => toggle('wave')}><Icon name="panelBottom" /></button>
+          <button class="vt" class:on={layout.show.inspector} aria-pressed={layout.show.inspector} title={t('layout-toggle-inspector')} aria-label={t('layout-toggle-inspector')} onclick={() => toggle('inspector')}><Icon name="panelRight" /></button>
+          <button class="vt" title={t('layout-reset')} aria-label={t('layout-reset')} onclick={resetLayout}><Icon name="reset" /></button>
+        </span>
         <span class="count">
           {#if selectedCount}{t('lib-selected', { count: selectedCount })} · {/if}
           {t('lib-count', { shown: fmt.number(lib.total), total: fmt.number(lib.stats?.total ?? lib.total) })}
         </span>
       </div>
       <TrackTable bind:this={table} />
-      <WaveformPanel row={single} />
+      {#if layout.show.wave}
+        <Splitter
+          orientation="horizontal"
+          label={t('layout-resize-wave')}
+          value={layout.waveDetail}
+          min={LIMITS.waveDetail.min}
+          max={LIMITS.waveDetail.max}
+          invert
+          onchange={setWaveDetail}
+          onreset={() => setWaveDetail(LIMITS.waveDetail.def)}
+        />
+        <WaveformPanel row={single} />
+      {/if}
     </section>
-    <Inspector onhistory={(row) => (historyRow = row)} />
+    {#if layout.show.inspector}
+      <Splitter
+        orientation="vertical"
+        label={t('layout-resize-inspector')}
+        value={layout.inspector}
+        min={LIMITS.inspector.min}
+        max={maxWidth('inspector', total)}
+        invert
+        onchange={(v) => setWidth('inspector', v, total)}
+        onreset={() => setWidth('inspector', LIMITS.inspector.def, total)}
+      />
+      <div class="insp" style:width="{layout.inspector}px">
+        <Inspector onhistory={(row) => (historyRow = row)} />
+      </div>
+    {/if}
   </div>
 
   {#snippet status()}
@@ -166,27 +226,65 @@
 
 <style>
   .layout {
-    display: grid;
-    grid-template-columns: 216px 1fr 316px;
+    display: flex;
     height: 100%;
+    min-width: 0;
+    overflow: hidden;
   }
-  .main {
-    display: grid;
-    grid-template-rows: 50px 1fr auto;
+  .side,
+  .insp {
+    flex: none;
     min-width: 0;
     min-height: 0;
+    overflow: hidden;
+  }
+  .main {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .main > :global(.table) {
+    flex: 1 1 0;
   }
   .toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
-    padding: 0 12px;
+    gap: 6px 12px;
+    padding: 8px 12px;
+  }
+  .views {
+    display: flex;
+    gap: 2px;
+  }
+  .vt {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    background: none;
+    border: 0;
+    border-radius: var(--radius-md);
+    color: var(--text-dim);
+    cursor: pointer;
+  }
+  .vt:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+  .vt.on {
+    color: var(--accent);
   }
   .search {
     display: flex;
     align-items: center;
     gap: 8px;
-    width: 420px;
+    flex: 1 1 160px;
+    max-width: 420px;
+    min-width: 0;
     height: 30px;
     padding: 0 10px;
     background: var(--surface-1);
@@ -211,6 +309,7 @@
   }
   .bpm {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     margin-left: auto;
@@ -234,9 +333,9 @@
   }
   .write {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
-    margin-left: auto;
+    gap: 6px 12px;
   }
   .auto {
     display: flex;

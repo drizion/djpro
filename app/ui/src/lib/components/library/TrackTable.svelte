@@ -70,6 +70,7 @@
 </script>
 
 <div class="table" role="grid" aria-rowcount={lib.total}>
+ <div class="inner">
   <div class="head" role="row">
     <span class="c-dot"></span>
     {#each cols as c (c.label)}
@@ -133,21 +134,31 @@
       <p class="empty">{t('lib-empty')}</p>
     {/if}
   </div>
+ </div>
 </div>
 
 <style>
+  /* Larguras mínimas das colunas somadas: abaixo disso a tabela rola na horizontal em vez
+     de passar por cima dos painéis vizinhos. */
   .table {
+    min-width: 0;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .inner {
     display: grid;
     grid-template-rows: 28px 1fr;
     height: 100%;
+    min-width: 740px;
     min-height: 0;
   }
   .head,
   .row {
     display: grid;
-    grid-template-columns: 22px minmax(160px, 2fr) minmax(120px, 1.4fr) 130px 70px 50px 96px 60px 80px;
+    grid-template-columns: 22px minmax(120px, 2fr) minmax(90px, 1.4fr) 110px 64px 44px 90px 54px 72px;
     align-items: center;
-    column-gap: 10px;
+    column-gap: 8px;
     padding: 0 12px 0 4px;
   }
   .head {

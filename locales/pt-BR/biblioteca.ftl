@@ -494,3 +494,12 @@ chk-verdict-known = Já tem
 chk-verdict-better = Melhor
 chk-verdict-same-or-worse = Igual ou pior
 chk-verdict-new = Novo
+
+layout-views = Painéis
+layout-toggle-sidebar = Mostrar ou ocultar a barra lateral
+layout-toggle-wave = Mostrar ou ocultar a waveform
+layout-toggle-inspector = Mostrar ou ocultar o inspetor
+layout-reset = Restaurar o layout padrão
+layout-resize-sidebar = Arraste para mudar a largura da barra lateral (duplo clique restaura)
+layout-resize-inspector = Arraste para mudar a largura do inspetor (duplo clique restaura)
+layout-resize-wave = Arraste para mudar a altura da waveform (duplo clique restaura)

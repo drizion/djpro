@@ -16,6 +16,7 @@ body {
   font-size: 13px;
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
+  overflow: hidden; /* rolagem é de cada painel, nunca da janela */
   user-select: none; /* app desktop: texto selecionável só onde fizer sentido */
 }
 

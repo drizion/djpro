@@ -101,3 +101,4 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 | `rusqlite` com SQLite embutido | Mesmo SQLite (com FTS5) em todos os SOs |
 | Tipos TS escritos à mão por ora | Geração via `ts-rs` (feature `ts` do core) entra quando a superfície de IPC crescer |
 | Inter Tight + JetBrains Mono, empacotadas | Funciona offline; mesma tipografia do protótipo |
+| Layout da Biblioteca em flex + `Splitter` (`stores/layout.svelte.ts`) | Painéis com largura/altura em `localStorage`, limites mínimo/máximo, coluna central nunca abaixo de 420 px (`fit` ao encolher a janela), painéis ocultáveis e duplo clique restaura. A tabela rola na horizontal em vez de transbordar sobre o Inspetor; `html/body` não rolam (cada painel rola) |

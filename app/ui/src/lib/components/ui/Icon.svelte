@@ -30,6 +30,10 @@
     play: 'M7 4v16l13-8z',
     pause: 'M7 4h3v16H7zM14 4h3v16h-3z',
     minus: 'M5 12h14',
+    panelLeft: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9 5v14',
+    panelRight: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM15 5v14',
+    panelBottom: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3 14h18',
+    reset: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
   } as const;
   export type IconName = keyof typeof icons;
 </script>

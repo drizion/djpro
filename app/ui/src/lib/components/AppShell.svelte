@@ -34,11 +34,12 @@
         <button
           class:on={tab.id === active}
           disabled={!tab.ready}
-          title={tab.ready ? '' : t('soon')}
+          title={tab.ready ? t(tab.key) : t('soon')}
+          aria-label={t(tab.key)}
           onclick={() => tab.id !== active && go(['duplicates', 'conversion', 'export', 'integrations', 'garimpo'].includes(tab.id) ? (tab.id as 'duplicates') : 'library')}
         >
           <Icon name={tab.icon} />
-          {t(tab.key)}
+          <span class="lbl">{t(tab.key)}</span>
         </button>
       {/each}
     </nav>
@@ -66,6 +67,7 @@
 
 <style>
   .shell {
+    min-width: 0;
     display: grid;
     grid-template-rows: 48px 1fr 28px;
     height: 100%;
@@ -75,6 +77,8 @@
     align-items: center;
     gap: 10px;
     padding: 0 16px;
+    min-width: 0;
+    overflow: hidden;
     background: var(--surface-1);
     border-bottom: 1px solid var(--border);
     color: var(--text-muted);
@@ -90,12 +94,31 @@
     background: var(--border);
   }
   .file {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--text);
+  }
+  .top > :global(*) {
+    flex-shrink: 0;
+  }
+  .top > .file {
+    flex-shrink: 1;
   }
   nav {
     display: flex;
     gap: 4px;
-    margin-left: 80px;
+    margin-left: 24px;
+  }
+  /* Janela estreita: as abas ficam só com o ícone (o nome aparece na dica). */
+  @media (max-width: 1100px) {
+    nav .lbl {
+      display: none;
+    }
+    nav button {
+      padding: 0 9px;
+    }
   }
   nav button {
     display: flex;

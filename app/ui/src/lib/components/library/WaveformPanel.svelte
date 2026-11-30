@@ -18,6 +18,7 @@
     togglePlay,
     wave,
   } from '../../stores/waveform.svelte';
+  import { layout } from '../../stores/layout.svelte';
   import { formatTime, mixBands, parseColor, peak, type Rgb } from '../../waveform';
 
   let { row, keys = true }: { row: TrackRow | undefined; keys?: boolean } = $props();
@@ -27,7 +28,7 @@
   let width = $state(800);
   const SLOTS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
   const OVERVIEW_H = 48;
-  const DETAIL_H = 112;
+  const DETAIL_H = $derived(layout.waveDetail);
 
   $effect(() => {
     const id = row?.id ?? null;

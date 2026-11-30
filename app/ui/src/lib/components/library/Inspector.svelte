@@ -172,6 +172,8 @@
 
 <style>
   .inspector {
+    position: relative;
+    box-sizing: border-box;
     height: 100%;
     overflow-y: auto;
     padding: 16px;
