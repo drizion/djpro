@@ -75,3 +75,4 @@ result-convert-button = { $count ->
     [one] Converter 1 faixa
    *[other] Converter { $count } faixas
 }
+home-recent-forget = Tirar da lista (não apaga o arquivo)

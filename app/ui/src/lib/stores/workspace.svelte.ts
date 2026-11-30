@@ -5,6 +5,7 @@
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { ipc, isIpcError, type FolderPreview, type WorkspaceDto } from '../ipc';
 import { tError } from '../i18n';
+import { parseRecents, withRecent, withoutRecent, type Recent } from '../recents';
 import { go } from './router.svelte';
 import { startScan } from './scan.svelte';
 
@@ -14,6 +15,20 @@ export const workspace = $state<{
   /** Prévia por caminho absoluto da pasta; `null` enquanto conta. */
   previews: Record<string, FolderPreview | null>;
 }>({ current: null, error: null, previews: {} });
+
+const RECENTS_KEY = 'djpro.recents';
+
+/** Áreas abertas por último, da mais recente à mais antiga (guardadas no aparelho). */
+export const recents = $state<{ list: Recent[] }>({ list: parseRecents(localStorage.getItem(RECENTS_KEY)) });
+
+function saveRecents(list: Recent[]): void {
+  recents.list = list;
+  localStorage.setItem(RECENTS_KEY, JSON.stringify(list));
+}
+
+export function forgetRecent(path: string): void {
+  saveRecents(withoutRecent(recents.list, path));
+}
 
 const FILTER = [{ name: 'DJPro', extensions: ['djpro'] }];
 
@@ -37,13 +52,24 @@ export async function createWorkspace(): Promise<void> {
   const file = await save({ filters: FILTER, defaultPath: 'Minha área.djpro' });
   if (!file) return;
   const name = file.split(/[\\/]/).pop()?.replace(/\.djpro$/i, '') ?? 'DJPro';
-  if (await run(() => ipc.workspaceCreate(file, name))) go('wizard-folder');
+  if (await run(() => ipc.workspaceCreate(file, name))) {
+    saveRecents(withRecent(recents.list, file, Date.now()));
+    go('wizard-folder');
+  }
 }
 
 export async function openWorkspace(): Promise<void> {
   const file = await open({ filters: FILTER, multiple: false, directory: false });
   if (typeof file !== 'string') return;
-  if (await run(() => ipc.workspaceOpen(file))) go('library');
+  await openPath(file);
+}
+
+/** Abre a área de trabalho de um caminho (a lista de recentes e o seletor usam isto). */
+export async function openPath(file: string): Promise<void> {
+  if (await run(() => ipc.workspaceOpen(file))) {
+    saveRecents(withRecent(recents.list, file, Date.now()));
+    go('library');
+  }
 }
 
 /** Caminho absoluto de uma fonte (relativo ao .djpro quando não é absoluto). */

@@ -2,7 +2,7 @@
 <script lang="ts">
   import Icon from '../components/ui/Icon.svelte';
   import { t } from '../i18n';
-  import { createWorkspace, openWorkspace, workspace } from '../stores/workspace.svelte';
+  import { createWorkspace, forgetRecent, openPath, openWorkspace, recents, workspace } from '../stores/workspace.svelte';
 </script>
 
 <main class="home">
@@ -38,7 +38,20 @@
 
   <section class="recent">
     <h2>{t('home-recent')}</h2>
-    <p class="hint">{t('home-recent-empty')}</p>
+    {#each recents.list as r (r.path)}
+      <div class="recent-row">
+        <button class="open" onclick={() => openPath(r.path)}>
+          <Icon name="file" size={18} />
+          <span class="nm">{r.name}</span>
+          <span class="pth">{r.path}</span>
+        </button>
+        <button class="forget" aria-label={t('home-recent-forget')} title={t('home-recent-forget')} onclick={() => forgetRecent(r.path)}>
+          <Icon name="x" size={12} />
+        </button>
+      </div>
+    {:else}
+      <p class="hint">{t('home-recent-empty')}</p>
+    {/each}
   </section>
 
   <footer class="hint">{t('home-drop-hint')}</footer>
@@ -124,6 +137,60 @@
     letter-spacing: 1px;
     text-transform: uppercase;
     color: var(--text-dim);
+  }
+  .recent-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: var(--radius-md);
+  }
+  .recent-row:hover {
+    background: var(--surface-1);
+  }
+  .open {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 8px 10px;
+    background: none;
+    border: 0;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+  .nm {
+    font-weight: 600;
+    font-size: 13.5px;
+    white-space: nowrap;
+  }
+  .pth {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--text-dim);
+    font-size: 11.5px;
+  }
+  .forget {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    color: var(--text-dim);
+    cursor: pointer;
+    opacity: 0;
+  }
+  .recent-row:hover .forget,
+  .forget:focus-visible {
+    opacity: 1;
+  }
+  .forget:hover {
+    color: var(--danger);
   }
   footer {
     margin-top: auto;
