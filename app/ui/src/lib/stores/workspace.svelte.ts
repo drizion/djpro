@@ -54,10 +54,14 @@ export function sourceAbsolute(index: number): string {
   return src.absolute_hint ?? src.path;
 }
 
+/** Abre o seletor do sistema e devolve as pastas escolhidas (uma ou várias). */
+async function pickFolders(): Promise<string[]> {
+  const picked = await open({ directory: true, multiple: true });
+  return Array.isArray(picked) ? picked : typeof picked === 'string' ? [picked] : [];
+}
+
 export async function addSourceFromDialog(): Promise<void> {
-  const dir = await open({ directory: true, multiple: false });
-  if (typeof dir !== 'string') return;
-  await addSource(dir);
+  for (const dir of await pickFolders()) await addSource(dir);
 }
 
 export async function addSource(dir: string): Promise<void> {
@@ -82,7 +86,9 @@ export async function removeSource(index: number): Promise<void> {
 
 /** Na Biblioteca: escolhe uma pasta, junta à área e escaneia (as faixas já conhecidas são puladas). */
 export async function addFolderAndScan(): Promise<void> {
-  const dir = await open({ directory: true, multiple: false });
-  if (typeof dir !== 'string') return;
-  if (await run(() => ipc.workspaceAddSource(dir))) await startScan();
+  const dirs = await pickFolders();
+  let added = false;
+  // Cada pasta vira uma fonte própria (aparece separada na lateral); um escaneamento só.
+  for (const dir of dirs) added = (await run(() => ipc.workspaceAddSource(dir))) || added;
+  if (added) await startScan();
 }

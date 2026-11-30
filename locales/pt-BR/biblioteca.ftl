@@ -517,7 +517,7 @@ gar-bpm-detect = Detectar BPM
 gar-bpm-detecting = Detectando BPM…
 
 folders-add = Adicionar pasta
-folders-add-hint = Escolha uma pasta de músicas; ela será escaneada e entra na biblioteca.
+folders-add-hint = Escolha uma ou mais pastas de músicas; cada uma entra separada na biblioteca e é escaneada.
 folders-expand = Mostrar subpastas
 folders-collapse = Ocultar subpastas
 
