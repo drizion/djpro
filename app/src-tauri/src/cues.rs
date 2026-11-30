@@ -42,24 +42,38 @@ fn result(
     })
 }
 
-/// Primeiro tempo do beatgrid (ms do arquivo), detectado pelo BPM ou marcado pelo usuário.
+/// Beatgrid da faixa (ms do arquivo): tempo 1 do primeiro compasso e início de frase.
+#[derive(Debug, Serialize)]
+pub(crate) struct Beatgrid {
+    first_beat_ms: f64,
+    phrase_start_ms: Option<f64>,
+}
+
+/// Beatgrid detectado pelo módulo de BPM ou marcado pelo usuário, se houver.
 #[tauri::command]
-pub(crate) fn track_beatgrid(state: State<'_, AppState>, track: TrackId) -> IpcResult<Option<f64>> {
+pub(crate) fn track_beatgrid(state: State<'_, AppState>, track: TrackId) -> IpcResult<Option<Beatgrid>> {
     state.with_db(|c| {
-        Ok(suggestions::artifact(c, track, "bpm", "beatgrid")?
-            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-            .and_then(|v| v.get("first_beat_ms").and_then(serde_json::Value::as_f64)))
+        let json = suggestions::artifact(c, track, "bpm", "beatgrid")?
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+        Ok(json.and_then(|v| {
+            Some(Beatgrid {
+                first_beat_ms: v.get("first_beat_ms")?.as_f64()?,
+                phrase_start_ms: v.get("phrase_start_ms").and_then(serde_json::Value::as_f64),
+            })
+        }))
     })
 }
 
-/// O usuário corrige o primeiro tempo (ex.: grid errado). Dado derivado: não entra no histórico.
+/// O usuário corrige o tempo 1 (e, com ele, o início das frases). Dado derivado: não entra no
+/// histórico.
 #[tauri::command]
 pub(crate) fn track_beatgrid_set(
     state: State<'_, AppState>,
     track: TrackId,
     first_beat_ms: f64,
 ) -> IpcResult<()> {
-    let blob = serde_json::json!({ "first_beat_ms": first_beat_ms.max(0.0), "manual": true });
+    let ms = first_beat_ms.max(0.0);
+    let blob = serde_json::json!({ "first_beat_ms": ms, "phrase_start_ms": ms, "manual": true });
     state.with_db(|c| {
         suggestions::save_artifact(c, track, "bpm", "user", "beatgrid", blob.to_string().as_bytes())?;
         Ok(())

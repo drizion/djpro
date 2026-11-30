@@ -10,6 +10,12 @@
 //! 4. O pente de batidas varre BPM e fase em volta do candidato e escolhe o que mais coincide
 //!    com os ataques ao longo da faixa. A fase vira o primeiro tempo (beatgrid aproximado).
 //!
+//! 5. **Compasso e frase**: com a grade de batidas pronta, descobre-se qual batida é o tempo 1.
+//!    Cada batida recebe uma pontuação de "novidade" (o quanto o espectro depois dela difere
+//!    do de antes, em janelas de 1 compasso e de 4 compassos) e de energia nos graves. Os
+//!    inícios de compasso e de frase de 16 tempos são onde o som muda mais e o grave bate mais
+//!    forte; vence o alinhamento (0–15) com a maior evidência somada.
+//!
 //! A "faixa de BPM" é o que corrige a oitava: um drum & bass a 174 BPM precisa de 160–180, ou
 //! cai em 87.
 
@@ -25,7 +31,7 @@ use rustfft::{FftPlanner, num_complex::Complex};
 use crate::Error;
 
 /// Versão do algoritmo. Mudou → as detecções antigas podem ser refeitas.
-pub const BPM_VERSION: &str = "bpm-1";
+pub const BPM_VERSION: &str = "bpm-2";
 
 const FFT_SIZE: usize = 1024;
 const HOP: usize = 128;
@@ -42,6 +48,13 @@ const LOW_WEIGHT: f32 = 6.0;
 /// Atraso médio medido entre o centro da janela e o ataque do bumbo (faixas sintéticas).
 const ATTACK_DELAY_MS: f64 = 33.0;
 const CONFIDENCE_SLOPE: f64 = 0.6;
+/// Faixas de frequência (Hz) em que a energia é resumida para achar compasso e frase.
+const BAND_EDGES_HZ: [f64; 6] = [0.0, 150.0, 400.0, 1_000.0, 2_500.0, 4_000.0];
+const BANDS: usize = 5;
+/// Peso de cada faixa na novidade: graves e médios graves (bumbo, baixo) decidem mais.
+const BAND_WEIGHT: [f32; BANDS] = [2.0, 1.5, 1.0, 0.7, 0.4];
+const BEATS_PER_BAR: usize = 4;
+const BEATS_PER_PHRASE: usize = 16;
 
 /// Faixa de BPM aceita. Quanto mais estreita, menos erros de oitava.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,12 +78,14 @@ pub struct BpmResult {
     pub bpm: f64,
     /// 0.0 a 1.0: o quanto as batidas se destacam do resto da faixa.
     pub confidence: f32,
-    /// Posição aproximada do primeiro tempo, em ms.
+    /// Primeiro **tempo 1 de compasso** (downbeat) da faixa, em ms.
     pub first_beat_ms: f64,
+    /// Início de uma frase de 16 tempos (4 compassos), em ms; `None` se a faixa é curta demais.
+    pub phrase_start_ms: Option<f64>,
 }
 
 /// Curva de fluxo espectral (um valor por passo) e a taxa dela em Hz.
-fn onset_envelope(pcm: &[f32], rate: u32) -> (Vec<f32>, f64) {
+fn onset_envelope(pcm: &[f32], rate: u32) -> (Vec<f32>, f64, Vec<[f32; BANDS]>) {
     let factor = (rate / TARGET_RATE).max(1) as usize;
     let eff_rate = f64::from(rate) / factor as f64;
     let low: Vec<f32> = pcm
@@ -91,6 +106,18 @@ fn onset_envelope(pcm: &[f32], rate: u32) -> (Vec<f32>, f64) {
     let frames = low.len().saturating_sub(FFT_SIZE) / HOP + 1;
     let mut prev = vec![0f32; bins];
     let mut flux = Vec::with_capacity(frames);
+    let bin_hz = eff_rate / FFT_SIZE as f64;
+    let band_of = |k: usize| -> Option<usize> {
+        let hz = k as f64 * bin_hz;
+        (0..BANDS).find(|&b| hz >= BAND_EDGES_HZ[b] && hz < BAND_EDGES_HZ[b + 1])
+    };
+    let mut band_count = [0f32; BANDS];
+    for k in 1..bins {
+        if let Some(b) = band_of(k) {
+            band_count[b] += 1.0;
+        }
+    }
+    let mut bands = Vec::with_capacity(frames);
     let mut buf = vec![Complex::new(0.0, 0.0); FFT_SIZE];
     for f in 0..frames {
         let start = f * HOP;
@@ -99,8 +126,12 @@ fn onset_envelope(pcm: &[f32], rate: u32) -> (Vec<f32>, f64) {
         }
         fft.process(&mut buf);
         let mut sum = 0.0;
+        let mut band = [0f32; BANDS];
         for k in 1..bins {
             let mag = (1.0 + 1_000.0 * buf[k].norm()).ln();
+            if let Some(b) = band_of(k) {
+                band[b] += mag;
+            }
             // O primeiro passo só inicializa a referência: não há ataque para comparar.
             if f > 0 {
                 sum += (mag - prev[k]).max(0.0) * if k <= low_bins { LOW_WEIGHT } else { 1.0 };
@@ -108,6 +139,10 @@ fn onset_envelope(pcm: &[f32], rate: u32) -> (Vec<f32>, f64) {
             prev[k] = mag;
         }
         flux.push(sum);
+        for (b, v) in band.iter_mut().enumerate() {
+            *v /= band_count[b].max(1.0);
+        }
+        bands.push(band);
     }
 
     // Tira a média local (~0,5 s) e normaliza: ficam só os ataques.
@@ -135,7 +170,7 @@ fn onset_envelope(pcm: &[f32], rate: u32) -> (Vec<f32>, f64) {
             *x /= sd;
         }
     }
-    (env, frame_rate)
+    (env, frame_rate, bands)
 }
 
 /// Pontuação do pente: média da curva nas posições `phase + k * period`.
@@ -170,6 +205,140 @@ fn best_phase(env: &[f32], bpm: f64, frame_rate: f64, phase_step: f64) -> (f64, 
     best
 }
 
+/// Soma acumulada por faixa, para médias de qualquer intervalo em tempo constante.
+fn prefix_sums(bands: &[[f32; BANDS]]) -> Vec<[f64; BANDS]> {
+    let mut out = Vec::with_capacity(bands.len() + 1);
+    let mut acc = [0f64; BANDS];
+    out.push(acc);
+    for f in bands {
+        for (a, v) in acc.iter_mut().zip(f) {
+            *a += f64::from(*v);
+        }
+        out.push(acc);
+    }
+    out
+}
+
+fn band_mean(pre: &[[f64; BANDS]], from: usize, to: usize) -> [f64; BANDS] {
+    let to = to.min(pre.len() - 1);
+    let from = from.min(to);
+    let n = (to - from).max(1) as f64;
+    let mut m = [0f64; BANDS];
+    for (b, v) in m.iter_mut().enumerate() {
+        *v = (pre[to][b] - pre[from][b]) / n;
+    }
+    m
+}
+
+/// (valor − média) / desvio; tudo zero se não há variação.
+fn zscore(v: &[f64]) -> Vec<f64> {
+    let n = v.len().max(1) as f64;
+    let mean = v.iter().sum::<f64>() / n;
+    let sd = (v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n).sqrt();
+    if sd < 1e-9 {
+        vec![0.0; v.len()]
+    } else {
+        v.iter().map(|x| (x - mean) / sd).collect()
+    }
+}
+
+/// Média por classe de resto `n % modulo` (`None` se alguma classe tem menos de `min_samples`).
+fn mean_by_residue(values: &[Option<f64>], modulo: usize, min_samples: usize) -> Option<Vec<f64>> {
+    let mut sum = vec![0.0; modulo];
+    let mut cnt = vec![0usize; modulo];
+    for (n, v) in values.iter().enumerate() {
+        if let Some(v) = v {
+            sum[n % modulo] += v;
+            cnt[n % modulo] += 1;
+        }
+    }
+    if cnt.iter().any(|&c| c < min_samples) {
+        return None;
+    }
+    Some(sum.iter().zip(&cnt).map(|(s, &c)| s / c as f64).collect())
+}
+
+/// Índices (entre as batidas numeradas desde 0) do tempo 1 do compasso e do início de frase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Downbeat {
+    /// 0..4: a batida `n` é tempo 1 quando `n % 4 == bar`.
+    bar: usize,
+    /// 0..16: a batida `n` abre uma frase quando `n % 16 == phrase`.
+    phrase: Option<usize>,
+}
+
+/// Escolhe qual batida é o tempo 1 olhando a faixa inteira (veja o item 5 do cabeçalho).
+fn find_downbeat(bands: &[[f32; BANDS]], period: f64, phase: f64) -> Downbeat {
+    let pre = prefix_sums(bands);
+    let beats = if period > 0.0 {
+        ((bands.len() as f64 - phase) / period).floor().max(0.0) as usize
+    } else {
+        0
+    };
+    let at = |n: usize| (phase + n as f64 * period).round().max(0.0) as usize;
+    // Novidade na batida `n`: diferença ponderada entre as `w` batidas depois e as `w` antes.
+    let novelty = |w: usize| -> Vec<Option<f64>> {
+        (0..beats)
+            .map(|n| {
+                if n < w || n + w > beats {
+                    return None;
+                }
+                let before = band_mean(&pre, at(n - w), at(n));
+                let after = band_mean(&pre, at(n), at(n + w));
+                Some(
+                    (0..BANDS)
+                        .map(|b| f64::from(BAND_WEIGHT[b]) * (after[b] - before[b]).abs())
+                        .sum(),
+                )
+            })
+            .collect()
+    };
+    // Grave logo após a batida (o bumbo/baixo do tempo 1 costuma ser o mais forte do compasso).
+    let low: Vec<Option<f64>> = (0..beats)
+        .map(|n| {
+            let m = band_mean(&pre, at(n), at(n) + (period * 0.5) as usize + 1);
+            Some(m[0] + 0.5 * m[1])
+        })
+        .collect();
+
+    let z_nov = mean_by_residue(&novelty(BEATS_PER_BAR), BEATS_PER_BAR, 2).map(|v| zscore(&v));
+    let z_low = mean_by_residue(&low, BEATS_PER_BAR, 2).map(|v| zscore(&v));
+    let bar_score = |q: usize| -> f64 {
+        z_nov.as_ref().map_or(0.0, |z| z[q]) + 0.5 * z_low.as_ref().map_or(0.0, |z| z[q])
+    };
+
+    // Frase: precisa de dados suficientes em cada um dos 16 alinhamentos.
+    let phrase_nov = mean_by_residue(&novelty(BEATS_PER_PHRASE), BEATS_PER_PHRASE, 1)
+        .or_else(|| mean_by_residue(&novelty(BEATS_PER_PHRASE / 2), BEATS_PER_PHRASE, 2));
+    if let Some(pn) = phrase_nov {
+        let zp = zscore(&pn);
+        // Mudanças pontuais (prato, entrada de baixo) aparecem melhor na janela de 1 compasso.
+        let zq = mean_by_residue(&novelty(BEATS_PER_BAR), BEATS_PER_PHRASE, 1)
+            .map_or_else(|| vec![0.0; BEATS_PER_PHRASE], |v| zscore(&v));
+        // Pratos e entradas de baixo no começo da frase deixam o primeiro tempo mais cheio.
+        let loud: Vec<Option<f64>> = (0..beats)
+            .map(|n| {
+                let m = band_mean(&pre, at(n), at(n) + period as usize + 1);
+                Some(m.iter().sum())
+            })
+            .collect();
+        let ze = mean_by_residue(&loud, BEATS_PER_PHRASE, 1)
+            .map_or_else(|| vec![0.0; BEATS_PER_PHRASE], |v| zscore(&v));
+        let score = |p: usize| zp[p] + zq[p] + ze[p] + 0.8 * bar_score(p % BEATS_PER_BAR);
+        let best = (0..BEATS_PER_PHRASE)
+            .max_by(|&a, &b| score(a).total_cmp(&score(b)))
+            .unwrap_or(0);
+        return Downbeat {
+            bar: best % BEATS_PER_BAR,
+            phrase: Some(best),
+        };
+    }
+    let bar = (0..BEATS_PER_BAR)
+        .max_by(|&a, &b| bar_score(a).total_cmp(&bar_score(b)))
+        .unwrap_or(0);
+    Downbeat { bar, phrase: None }
+}
+
 /// Estima o BPM de uma faixa a partir do PCM mono.
 ///
 /// # Errors
@@ -179,7 +348,7 @@ pub fn analyze(pcm: &[f32], sample_rate: u32, cfg: &BpmConfig) -> Result<BpmResu
     if duration_ms < MIN_DURATION_MS {
         return Err(Error::TooShort(duration_ms));
     }
-    let (env, fr) = onset_envelope(pcm, sample_rate);
+    let (env, fr, bands) = onset_envelope(pcm, sample_rate);
 
     // 1. Busca grossa: o pente de batidas (com a melhor fase) em cada andamento da faixa, com
     //    uma preferência leve por perto de 120 BPM para decidir entre meio e dobro.
@@ -225,13 +394,20 @@ pub fn analyze(pcm: &[f32], sample_rate: u32, cfg: &BpmConfig) -> Result<BpmResu
     #[allow(clippy::cast_possible_truncation)]
     let confidence = (1.0 - (-(contrast - 1.0) * CONFIDENCE_SLOPE).exp()).clamp(0.0, 1.0) as f32;
 
+    // 4. Qual batida é o tempo 1 (compasso) e onde começam as frases.
+    let period = fr * 60.0 / top_bpm;
+    let down = find_downbeat(&bands, period, top_phase);
     // O fluxo é máximo quando o ataque está no centro da janela: meia janela depois do passo.
-    let first_beat_ms =
-        (top_phase / fr + (FFT_SIZE as f64 / 2.0) / (fr * HOP as f64)) * 1000.0 + ATTACK_DELAY_MS;
+    let to_ms = |n: usize| {
+        let frame = top_phase + n as f64 * period;
+        ((frame / fr + (FFT_SIZE as f64 / 2.0) / (fr * HOP as f64)) * 1000.0 + ATTACK_DELAY_MS)
+            .max(0.0)
+    };
     Ok(BpmResult {
         bpm: (top_bpm * 100.0).round() / 100.0,
         confidence,
-        first_beat_ms: first_beat_ms.max(0.0),
+        first_beat_ms: to_ms(down.bar),
+        phrase_start_ms: down.phrase.map(to_ms),
     })
 }
 
@@ -289,6 +465,59 @@ mod tests {
             k += 1;
         }
         out
+    }
+
+    /// Faixa com estrutura: nota de baixo no tempo 1 de cada compasso e um prato (crash) no
+    /// início de cada frase de 4 compassos. `offset` é o primeiro tempo 1.
+    fn phrased_track(bpm: f64, seconds: f64, offset: f64) -> Vec<f32> {
+        let mut out = track(bpm, seconds, offset);
+        let beat = 60.0 / bpm;
+        let mut seed = 777u32;
+        let mut bar = 0u32;
+        loop {
+            let t = offset + f64::from(bar) * 4.0 * beat;
+            if t >= seconds {
+                break;
+            }
+            let at = (t * f64::from(RATE)) as usize;
+            for i in 0..(0.4 * f64::from(RATE)) as usize {
+                if let Some(s) = out.get_mut(at + i) {
+                    let tt = i as f32 / RATE as f32;
+                    *s += (std::f32::consts::TAU * 73.0 * tt).sin() * (-tt * 6.0).exp() * 0.7;
+                }
+            }
+            if bar.is_multiple_of(4) {
+                for i in 0..(0.9 * f64::from(RATE)) as usize {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let n = (seed >> 8) as f32 / 8_388_608.0 - 1.0;
+                    if let Some(s) = out.get_mut(at + i) {
+                        *s += n * (-(i as f32) / 9_000.0).exp() * 0.5;
+                    }
+                }
+            }
+            bar += 1;
+        }
+        out
+    }
+
+    /// Distância circular de `a` a `b` dentro de um período.
+    fn circ(a: f64, b: f64, period: f64) -> f64 {
+        let d = (a - b).rem_euclid(period);
+        d.min(period - d)
+    }
+
+    #[test]
+    fn first_beat_is_the_bar_downbeat_and_phrases_are_found() {
+        let bpm = 124.0;
+        let beat_ms = 60_000.0 / bpm;
+        for offset in [0.2, 0.55, 1.1] {
+            let r = bpm_of(&phrased_track(bpm, 70.0, offset), &BpmConfig::default());
+            let bar = circ(r.first_beat_ms, offset * 1000.0, 4.0 * beat_ms);
+            assert!(bar < 40.0, "offset {offset}: tempo 1 em {} ms", r.first_beat_ms);
+            let phrase = r.phrase_start_ms.unwrap();
+            let p = circ(phrase, offset * 1000.0, 16.0 * beat_ms);
+            assert!(p < 40.0, "offset {offset}: frase em {phrase} ms");
+        }
     }
 
     fn bpm_of(pcm: &[f32], cfg: &BpmConfig) -> BpmResult {

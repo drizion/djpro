@@ -52,7 +52,13 @@ impl Module for BpmModule {
                     )
                 })
                 .collect(),
-            details: Some(format!("{{\"first_beat_ms\":{:.1}}}", r.first_beat_ms)),
+            details: Some(match r.phrase_start_ms {
+                Some(p) => format!(
+                    "{{\"first_beat_ms\":{:.1},\"phrase_start_ms\":{p:.1}}}",
+                    r.first_beat_ms
+                ),
+                None => format!("{{\"first_beat_ms\":{:.1}}}", r.first_beat_ms),
+            }),
         }])
     }
 }

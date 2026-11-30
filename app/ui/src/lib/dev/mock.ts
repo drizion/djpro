@@ -263,7 +263,7 @@ export function installMockBackend(): void {
             { id: 'traktor', name: 'Traktor', available: false },
           ];
         case 'track_beatgrid':
-          return 120 + (Number(a.track) % 7) * 11;
+          return { first_beat_ms: 120 + (Number(a.track) % 7) * 11, phrase_start_ms: 120 + (Number(a.track) % 7) * 11 + 8 * 480 };
         case 'track_beatgrid_set':
           return null;
         case 'cue_list':

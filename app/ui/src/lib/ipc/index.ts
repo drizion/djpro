@@ -187,6 +187,9 @@ export type BpmDone = { analyzed: number; failed: number; canceled: boolean };
 export type RekordboxReport = { tracks: number; playlists: number; path: string };
 
 /** Cue points (spec §10.7.2). Posições em ms do arquivo. */
+/** Beatgrid (ms do arquivo): tempo 1 do primeiro compasso e início de frase de 16 tempos. */
+export type Beatgrid = { first_beat_ms: number; phrase_start_ms: number | null };
+
 export type Cue = {
   id: number;
   kind: 'hot' | 'memory' | 'loop';
@@ -401,7 +404,7 @@ export const ipc = {
   exportCancel: () => invoke<void>('export_cancel'),
   rekordboxExport: (config: ExportConfig, copiesRoot: string | null, output: string) =>
     invoke<RekordboxReport>('rekordbox_export', { config, copiesRoot, output }),
-  trackBeatgrid: (track: number) => invoke<number | null>('track_beatgrid', { track }),
+  trackBeatgrid: (track: number) => invoke<Beatgrid | null>('track_beatgrid', { track }),
   trackBeatgridSet: (track: number, firstBeatMs: number) =>
     invoke<void>('track_beatgrid_set', { track, firstBeatMs }),
   cueList: (track: number) => invoke<Cue[]>('cue_list', { track }),

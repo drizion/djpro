@@ -25,6 +25,8 @@ export const wave = $state({
   bpm: null as number | null,
   /** Primeiro tempo do grid em ms do arquivo (detectado ou marcado pelo usuário). */
   firstBeat: null as number | null,
+  /** Início de uma frase de 16 tempos (ms do arquivo), se conhecido. */
+  phraseStart: null as number | null,
   showGrid: true,
   /** Cues grudam no tempo mais próximo do grid. */
   snap: true,
@@ -47,6 +49,7 @@ export async function setFirstBeat(): Promise<void> {
   try {
     await ipc.trackBeatgridSet(id, ms);
     wave.firstBeat = ms;
+    wave.phraseStart = ms;
   } catch (e) {
     toast(isIpcError(e) ? t(`erro-${e.code}`) : t('erro-desconhecido'), 'error');
   }
@@ -129,6 +132,7 @@ export async function loadWaveform(id: number | null): Promise<void> {
   wave.trackId = id;
   wave.cues = [];
   wave.firstBeat = null;
+  wave.phraseStart = null;
   wave.data = null;
   wave.error = null;
   wave.position = 0;
@@ -146,7 +150,8 @@ export async function loadWaveform(id: number | null): Promise<void> {
     if (mine === generation) {
       wave.data = data;
       wave.cues = cues;
-      wave.firstBeat = first;
+      wave.firstBeat = first?.first_beat_ms ?? null;
+      wave.phraseStart = first?.phrase_start_ms ?? null;
     }
   } catch (e) {
     if (mine === generation) wave.error = isIpcError(e) ? e.code : 'desconhecido';

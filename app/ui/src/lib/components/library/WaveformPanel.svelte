@@ -99,6 +99,13 @@
   }
 
   /** Linhas de tempo (finas) e de compasso (grossas) do grid, só quando há espaço para ler. */
+  /** A batida é início de frase (de 16 tempos) a partir do ponto conhecido; sem ele, não marca. */
+  function isPhraseStart(ms: number, bpm: number): boolean {
+    if (wave.phraseStart == null) return false;
+    const beats = (ms - wave.phraseStart) / (60_000 / bpm);
+    return Math.abs(beats - Math.round(beats)) < 0.05 && Math.round(beats) % 16 === 0;
+  }
+
   function drawGrid(ctx: CanvasRenderingContext2D, center: number): void {
     const bpm = wave.bpm as number;
     const pxPerMs = width / (wave.zoom * 1000);
@@ -112,19 +119,26 @@
     const barColor = cs.getPropertyValue('--danger');
     for (const b of beatsBetween(gridStart(), bpm, wave.position - half, wave.position + half)) {
       const bar = b.index === 0;
+      const phrase = bar && isPhraseStart(b.ms, bpm);
       if (!bar && beatPx < 5) continue;
       const x = Math.round(center + (b.ms - wave.position) * pxPerMs);
       if (bar) {
         ctx.globalAlpha = 1;
         ctx.fillStyle = barColor;
-        ctx.fillRect(x - 1, 0, 2, DETAIL_H);
-        for (const y of [0, DETAIL_H]) {
+        ctx.fillRect(x - 1, 0, phrase ? 4 : 2, DETAIL_H);
+        for (const y of phrase ? [] : [0, DETAIL_H]) {
           ctx.beginPath();
           ctx.moveTo(x - 5, y);
           ctx.lineTo(x + 5, y);
           ctx.lineTo(x, y + (y === 0 ? 6 : -6));
           ctx.closePath();
           ctx.fill();
+        }
+        if (phrase) {
+          ctx.fillRect(x - 1, 0, 22, 13);
+          ctx.fillStyle = cs.getPropertyValue('--bg');
+          ctx.font = '700 9px sans-serif';
+          ctx.fillText('▶ 1', x + 2, 10);
         }
       } else {
         ctx.globalAlpha = 0.6;
@@ -166,7 +180,7 @@
 
   // Redesenha ao mudar dados, posição, zoom ou largura.
   $effect(() => {
-    void [wave.data, wave.position, wave.zoom, width, wave.cues, wave.bpm, wave.firstBeat, wave.showGrid, DETAIL_H];
+    void [wave.data, wave.position, wave.zoom, width, wave.cues, wave.bpm, wave.firstBeat, wave.phraseStart, wave.showGrid, DETAIL_H];
     drawOverview();
     drawDetail();
   });
