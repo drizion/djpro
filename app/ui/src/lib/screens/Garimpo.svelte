@@ -52,6 +52,24 @@
   let newGenre = $state<string | null>(null);
   let input = $state<HTMLInputElement>();
   let bpmRange = $state<BpmRange>('default');
+  /** Menu flutuante aberto: opções da sessão, faixa de BPM ou lista de atalhos. */
+  let menu = $state<'options' | 'range' | 'keys' | null>(null);
+  /** Painel lateral com os números da sessão (lembra a escolha). */
+  let panel = $state(localStorage.getItem('djpro.garimpo.panel') === '1');
+
+  function togglePanel(): void {
+    panel = !panel;
+    localStorage.setItem('djpro.garimpo.panel', panel ? '1' : '0');
+  }
+
+  const toggleMenu = (m: 'options' | 'range' | 'keys'): void => {
+    menu = menu === m ? null : m;
+  };
+
+  /** Clique fora do menu aberto fecha. */
+  function onwindowclick(e: MouseEvent): void {
+    if (menu && !(e.target as HTMLElement | null)?.closest('[data-pop]')) menu = null;
+  }
 
   onMount(() => {
     void refreshSidebar();
@@ -79,6 +97,8 @@
   );
   const progress = $derived(gar.queue.length ? (gar.index + 1) / gar.queue.length : 0);
   const summary = $derived(gar.summary ? summarize() : null);
+  /** Números da sessão para o painel lateral. */
+  const live = $derived(panel ? summarize() : null);
 
   const RATING_KEYS = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT'];
 
@@ -100,6 +120,10 @@
 
   function onkeydown(e: KeyboardEvent): void {
     if (summary) return;
+    if (e.key === 'Escape' && menu) {
+      menu = null;
+      return;
+    }
     const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
     if (typing) {
       if (e.key === 'Escape') newGenre = null;
@@ -191,141 +215,242 @@
   }
 </script>
 
-<svelte:window {onkeydown} {onkeyup} />
+<svelte:window {onkeydown} {onkeyup} onclick={onwindowclick} />
 
 <AppShell active="garimpo">
-  <div class="page">
-    <header>
-      <h1>{t('gar-title')}</h1>
-      <label class="filter">
-        {t('gar-filter')}
-        <select value={gar.filter} onchange={(e) => start(e.currentTarget.value as Filter)}>
-          {#each FILTERS as f (f)}<option value={f}>{t(`gar-filter-${f}`)}</option>{/each}
-        </select>
-      </label>
-      <label class="auto">
-        <input type="checkbox" checked={gar.autoplay} onchange={(e) => setAutoplay(e.currentTarget.checked)} />
-        {t('gar-autoplay')}
-      </label>
-      <label class="auto" title={t('gar-shuffle-hint')}>
-        <input type="checkbox" checked={gar.shuffle} onchange={(e) => setShuffle(e.currentTarget.checked)} />
-        {t('gar-shuffle')}
-      </label>
-      <label class="auto">
-        <input type="checkbox" checked={gar.showMarked} onchange={(e) => setShowMarked(e.currentTarget.checked)} />
-        {t('gar-show-marked')}
-      </label>
-      <span class="count num">{gar.queue.length ? gar.index + 1 : 0} / {gar.queue.length}</span>
-      <progress max="1" value={progress}></progress>
-      <Button kind="ghost" onclick={() => (gar.summary = true)}>{t('gar-finish')}</Button>
-    </header>
-
-    {#if gar.loading}
-      <p class="msg">{t('gar-loading')}</p>
-    {:else if !row}
-      <p class="msg">{t('gar-empty')}</p>
-    {:else}
-      <div class="stage">
-        <div class="card">
-          <div class="cover" style:--g={row.genre_color ?? 'var(--surface-3)'}>
-            <Icon name="music" size={72} />
-            {#if row.review}<span class="flag"><Icon name="trash" size={14} /> {t('gar-marked')}</span>{/if}
-          </div>
-          <h2>{row.artist ? `${row.artist} — ` : ''}{row.title ?? row.rel_path.split('/').pop()}</h2>
-          <p class="meta num">{meta}</p>
-          {#if row.genre}<p class="genre"><i style:background={row.genre_color ?? 'var(--text-dim)'}></i>{row.genre}</p>{/if}
-        </div>
-        <aside class="next">
-          {#if nextRow()}
-            <span class="label">{t('gar-next')}</span>
-            <strong>{nextRow()?.title ?? nextRow()?.rel_path.split('/').pop()}</strong>
-            <span class="muted">{nextRow()?.artist ?? ''}</span>
-          {/if}
-        </aside>
-      </div>
-
-      <WaveformPanel {row} keys={false} />
-
-      <div class="rating">
-        <Stars size={30} value={row.rating} onchange={(n) => setRating(n)} />
-        <span class="hint">{t('gar-rating-hint')}</span>
-      </div>
-
-      <div class="bpmrow">
-        <span class="label">{t('field-bpm')}</span>
-        {#key row.id + ':' + (row.bpm ?? '')}
-          <input
-            class="num"
-            inputmode="decimal"
-            autocomplete="off"
-            value={row.bpm != null ? row.bpm.toFixed(2) : ''}
-            placeholder={t('gar-bpm-placeholder')}
-            aria-label={t('field-bpm')}
-            onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-            onblur={(e) => setBpm(e.currentTarget.value)}
-          />
-        {/key}
-        {#if lib.bpmJob}
-          <span class="detecting" role="status"><i class="spin"></i>{t('gar-bpm-detecting')}</span>
-        {:else}
-          <select bind:value={bpmRange} aria-label={t('bpm-range')} title={t('bpm-range')}>
-            {#each Object.keys(bpmRanges) as r (r)}<option value={r}>{t(`bpm-range-${r}`)}</option>{/each}
+  <div class="wrap">
+    <div class="main">
+      <!-- Sessão: filtro, opções e progresso. A configuração fica toda em "Opções". -->
+      <header class="bar">
+        <label class="filter">
+          {t('gar-filter')}
+          <select value={gar.filter} onchange={(e) => start(e.currentTarget.value as Filter)}>
+            {#each FILTERS as f (f)}<option value={f}>{t(`gar-filter-${f}`)}</option>{/each}
           </select>
-          {#if suggestion}
-            <span title={t('gar-bpm-redetect-hint')}><Button kind="outline" icon="reset" onclick={() => redetectBpm(bpmRange)}>{t('gar-bpm-redetect')}</Button></span>
-          {:else}
-            <Button kind="outline" icon="waveform" onclick={() => detectBpm(bpmRange)}>{t('gar-bpm-detect')}</Button>
-          {/if}
-          <kbd>B</kbd>
-        {/if}
-        {#if suggestion}
-          <span class="sug">
-            <Icon name="sparkle" size={14} /> {t('gar-suggestion')}
-            <button onclick={acceptSuggestion}>{Number(suggestion.value_json).toFixed(0)} BPM · {Math.round(suggestion.confidence * 100)}%</button>
-            <kbd>A</kbd>
-          </span>
-          {#if lowConfidence && alternatives.length}
-            <span class="sug alts">
-              {t('gar-bpm-alternatives')}
-              {#each alternatives as alt (alt[0])}
-                <button onclick={() => acceptAlternative(alt[0])}>{alt[0].toFixed(0)} BPM</button>
-              {/each}
-            </span>
-          {/if}
-        {/if}
-      </div>
-
-      <div class="favs">
-        <span class="label">{t('gar-favorites')}</span>
-        {#each favorites as g, i (g.id)}
-          <button class:on={row.genre === g.name} onclick={() => setGenre(g.name)}>
-            <kbd>{i + 1}</kbd><i style:background={g.color}></i>{g.name}
+        </label>
+        <div class="anchor" data-pop>
+          <button class="pill" aria-haspopup="true" aria-expanded={menu === 'options'} onclick={() => toggleMenu('options')}>
+            <Icon name="settings" size={14} />{t('gar-options')}<Icon name="down" size={12} />
           </button>
-        {/each}
-        {#if newGenre === null}
-          <button class="plus" onclick={openNewGenre}><kbd>G</kbd>+ {t('gar-new-genre')}</button>
+          {#if menu === 'options'}
+            <div class="pop options" role="group" aria-label={t('gar-options')}>
+              <span class="label">{t('gar-options-title')}</span>
+              <label class="opt">
+                <input type="checkbox" checked={gar.autoplay} onchange={(e) => setAutoplay(e.currentTarget.checked)} />
+                <span><b>{t('gar-autoplay')}</b><small>{t('gar-autoplay-hint')}</small></span>
+              </label>
+              <label class="opt">
+                <input type="checkbox" checked={gar.shuffle} onchange={(e) => setShuffle(e.currentTarget.checked)} />
+                <span><b>{t('gar-shuffle')}</b><small>{t('gar-shuffle-hint')}</small></span>
+              </label>
+              <label class="opt">
+                <input type="checkbox" checked={gar.showMarked} onchange={(e) => setShowMarked(e.currentTarget.checked)} />
+                <span><b>{t('gar-show-marked')}</b><small>{t('gar-show-marked-hint')}</small></span>
+              </label>
+            </div>
+          {/if}
+        </div>
+        <span class="count num">{gar.queue.length ? gar.index + 1 : 0} / {gar.queue.length}</span>
+        <progress max="1" value={progress}></progress>
+        <Button kind="ghost" onclick={() => (gar.summary = true)}>{t('gar-finish')}</Button>
+        <button
+          class="pill sq"
+          class:on={panel}
+          aria-pressed={panel}
+          aria-label={t('gar-panel')}
+          title={t('gar-panel')}
+          onclick={togglePanel}
+        ><Icon name="panelRight" size={15} /></button>
+      </header>
+
+      <div class="scroll">
+        {#if gar.loading}
+          <p class="msg">{t('gar-loading')}</p>
+        {:else if !row}
+          <p class="msg">{t('gar-empty')}</p>
         {:else}
-          <input
-            bind:this={input}
-            bind:value={newGenre}
-            list="gar-genres"
-            placeholder={t('gar-genre-placeholder')}
-            onkeydown={(e) => e.key === 'Enter' && commitNewGenre()}
-            onblur={() => (newGenre = null)}
-          />
-          <datalist id="gar-genres">
-            {#each lib.genres as g (g.id)}<option value={g.name}></option>{/each}
-          </datalist>
+          <div class="col">
+            <!-- A faixa: capa pequena e identificação numa linha só -->
+            <div class="track">
+              <div class="cover" style:--g={row.genre_color ?? 'var(--surface-3)'}>
+                <Icon name="music" size={30} />
+                {#if row.review}<span class="flag" title={t('gar-marked')}><Icon name="trash" size={11} /></span>{/if}
+              </div>
+              <div class="ident">
+                <h2>{row.title ?? row.rel_path.split('/').pop()}</h2>
+                {#if row.artist}<p class="artist">{row.artist}</p>{/if}
+                <p class="meta num">{meta}</p>
+              </div>
+              {#if row.review}<span class="marked"><Icon name="trash" size={13} />{t('gar-marked')}</span>{/if}
+            </div>
+
+            <WaveformPanel {row} keys={false} />
+
+            <!-- Classificar: nota, gênero e BPM em três linhas -->
+            <section class="classify">
+              <div class="line">
+                <span class="label">{t('field-rating')}</span>
+                <div class="content">
+                  <Stars size={28} value={row.rating} onchange={(n) => setRating(n)} />
+                  <span class="hint">{t('gar-rating-hint')}</span>
+                </div>
+              </div>
+
+              <div class="line">
+                <span class="label">{t('field-genre')}</span>
+                <div class="content wrap-chips">
+                  {#if row.genre && !favorites.some((g) => g.name === row.genre)}
+                    <span class="chip on static"><i style:background={row.genre_color ?? 'var(--text-dim)'}></i>{row.genre}</span>
+                  {/if}
+                  {#each favorites as g, i (g.id)}
+                    <button class="chip" class:on={row.genre === g.name} onclick={() => setGenre(g.name)}>
+                      <kbd>{i + 1}</kbd><i style:background={g.color}></i>{g.name}
+                    </button>
+                  {/each}
+                  {#if newGenre === null}
+                    <button class="chip plus" onclick={openNewGenre}>+ {t('gar-new-genre')} <kbd>G</kbd></button>
+                  {:else}
+                    <input
+                      class="newgenre"
+                      bind:this={input}
+                      bind:value={newGenre}
+                      list="gar-genres"
+                      autocomplete="off"
+                      placeholder={t('gar-genre-placeholder')}
+                      onkeydown={(e) => e.key === 'Enter' && commitNewGenre()}
+                      onblur={() => (newGenre = null)}
+                    />
+                    <datalist id="gar-genres">
+                      {#each lib.genres as g (g.id)}<option value={g.name}></option>{/each}
+                    </datalist>
+                  {/if}
+                </div>
+              </div>
+
+              <div class="line">
+                <span class="label">{t('field-bpm')}</span>
+                <div class="content col2">
+                  <div class="bpmline">
+                    {#if row.bpm != null || !suggestion}
+                      {#key row.id + ':' + (row.bpm ?? '')}
+                        <span class="bpmbox">
+                          <input
+                            class="num"
+                            inputmode="decimal"
+                            autocomplete="off"
+                            value={row.bpm != null ? row.bpm.toFixed(2) : ''}
+                            placeholder={t('gar-bpm-placeholder')}
+                            aria-label={t('field-bpm')}
+                            onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                            onblur={(e) => setBpm(e.currentTarget.value)}
+                          />
+                          <span class="unit">BPM</span>
+                        </span>
+                      {/key}
+                    {/if}
+
+                    {#if lib.bpmJob}
+                      <span class="detecting" role="status"><i class="spin"></i>{t('gar-bpm-detecting')}</span>
+                    {:else}
+                      {#if suggestion}
+                        <span class="sugbox" class:low={lowConfidence}>
+                          <Icon name="sparkle" size={14} />
+                          <span class="num val">{Number(suggestion.value_json).toFixed(2)}</span>
+                          <span class="unit">BPM</span>
+                          <span class="num conf">{Math.round(suggestion.confidence * 100)}%</span>
+                        </span>
+                        <button class="okbtn" aria-label={t('bpm-accept')} title="{t('bpm-accept')} (A)" onclick={acceptSuggestion}>
+                          <Icon name="check" size={16} stroke={2.4} />
+                        </button>
+                      {/if}
+                      <span class="split" data-pop>
+                        <button class="act" title={suggestion ? t('gar-bpm-redetect-hint') : undefined} onclick={() => (suggestion ? redetectBpm(bpmRange) : detectBpm(bpmRange))}>
+                          <Icon name={suggestion ? 'reset' : 'waveform'} size={14} />
+                          {suggestion ? t('gar-bpm-redetect-short') : t('gar-bpm-detect')}
+                          <kbd>B</kbd>
+                        </button>
+                        <button class="chev" aria-haspopup="true" aria-expanded={menu === 'range'} aria-label={t('bpm-range')} title={t('bpm-range')} onclick={() => toggleMenu('range')}>
+                          <Icon name="down" size={12} />
+                        </button>
+                        {#if menu === 'range'}
+                          <div class="pop range" role="radiogroup" aria-label={t('bpm-range')}>
+                            <span class="label">{t('bpm-range')}</span>
+                            {#each Object.keys(bpmRanges) as r (r)}
+                              <label class="radio" class:on={bpmRange === r}>
+                                <input type="radio" name="gar-bpm-range" value={r} bind:group={bpmRange} />
+                                {t(`bpm-range-${r}`)}
+                              </label>
+                            {/each}
+                          </div>
+                        {/if}
+                      </span>
+                    {/if}
+                  </div>
+
+                  {#if suggestion && lowConfidence && alternatives.length && !lib.bpmJob}
+                    <div class="alts">
+                      <span class="label">{t('gar-bpm-alternatives')}</span>
+                      {#each alternatives as alt (alt[0])}
+                        <button class="chip small" onclick={() => acceptAlternative(alt[0])}>
+                          <span class="num">{alt[0].toFixed(0)}</span><span class="unit">BPM</span><span class="num dim">{Math.round(alt[1] * 100)}%</span>
+                        </button>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              </div>
+            </section>
+
+            <div class="actions">
+              <Button kind="ghost" icon="undo" onclick={undoLast}>{t('gar-undo')}</Button>
+              <Button kind="ghost" icon="trash" onclick={toggleRemove}>{row.review ? t('gar-unmark') : t('gar-mark')}</Button>
+              <Button kind="ghost" onclick={next}>{t('gar-skip')}</Button>
+              <Button kind="primary" icon="check" onclick={next}>{t('gar-next-button')}</Button>
+            </div>
+
+            <div class="foot">
+              {#if nextRow()}
+                <span class="label">{t('gar-next')}</span>
+                <b>{nextRow()?.title ?? nextRow()?.rel_path.split('/').pop()}</b>
+                <span class="muted">{nextRow()?.artist ?? ''}</span>
+              {/if}
+              <span class="anchor" data-pop style="margin-left:auto">
+                <button class="pill small" aria-haspopup="true" aria-expanded={menu === 'keys'} onclick={() => toggleMenu('keys')}>
+                  <Icon name="help" size={13} />{t('gar-shortcuts')}
+                </button>
+                {#if menu === 'keys'}
+                  <div class="pop keys" role="dialog" aria-label={t('gar-shortcuts')}>
+                    <span class="label">{t('gar-shortcuts')}</span>
+                    <p>{t('gar-keys')}</p>
+                  </div>
+                {/if}
+              </span>
+            </div>
+          </div>
         {/if}
       </div>
+    </div>
 
-      <div class="actions">
-        <Button kind="ghost" icon="undo" onclick={undoLast}>{t('gar-undo')}</Button>
-        <Button kind="ghost" icon="trash" onclick={toggleRemove}>{row.review ? t('gar-unmark') : t('gar-mark')}</Button>
-        <Button kind="ghost" onclick={next}>{t('gar-skip')}</Button>
-        <Button kind="primary" icon="check" onclick={next}>{t('gar-next-button')}</Button>
-      </div>
-      <p class="keys">{t('gar-keys')}</p>
+    <!-- Painel da sessão: fica fora do caminho até ser chamado -->
+    {#if panel}
+      <aside class="side" aria-label={t('gar-session')}>
+        <div class="box">
+          <h3>{t('gar-session')}</h3>
+          {#if live}
+            <dl>
+              <div><dt>{t('gar-sum-visited')}</dt><dd class="num">{live.visited}</dd></div>
+              <div><dt>{t('gar-sum-genres')}</dt><dd class="num">{live.genres}</dd></div>
+              <div><dt>{t('gar-sum-rated')}</dt><dd class="num">{live.rated}</dd></div>
+              <div><dt>{t('gar-sum-removed')}</dt><dd class="num">{live.removed}</dd></div>
+              <div><dt>{t('gar-sum-per-track')}</dt><dd class="num">{live.perTrack}s</dd></div>
+            </dl>
+            {#if live.byGenre.length}
+              <h4>{t('gar-sum-by-genre')}</h4>
+              <ul class="bygenre">{#each live.byGenre.slice(0, 6) as [g, n] (g)}<li><span>{g}</span><b class="num">{n}</b></li>{/each}</ul>
+            {/if}
+          {/if}
+        </div>
+      </aside>
     {/if}
 
     {#if summary}
@@ -360,132 +485,209 @@
   </div>
 </AppShell>
 
+
+
 <style>
-  .page {
+  .wrap {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+  }
+  .main {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    height: 100%;
-    overflow-y: auto;
-    /* A página ocupa a largura toda (a barra de rolagem fica na borda da janela) e o conteúdo
-       fica centralizado em até 1080 px. */
-    padding: 14px max(28px, calc((100% - 1080px) / 2 + 28px)) 20px;
   }
-  /* Em janela baixa a página rola; os blocos não podem ser espremidos uns sobre os outros. */
-  .page > :global(*) {
-    flex-shrink: 0;
-  }
-  header {
+  .bar {
+    flex: none;
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
+    height: 52px;
+    padding: 0 24px;
+    border-bottom: 1px solid var(--border);
   }
-  h1 {
-    margin: 0;
-    font-size: 16px;
-  }
-  .filter,
-  .auto {
+  .filter {
     display: flex;
     align-items: center;
-    gap: 6px;
-    color: var(--text-muted);
-    font-size: 12px;
+    gap: 8px;
+    color: var(--text-dim);
+    font-size: 12.5px;
   }
   .filter select {
-    height: 26px;
-    padding: 0 6px;
-    background: var(--surface-1);
+    height: 30px;
+    padding: 0 8px;
+    background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     color: var(--text);
     font: inherit;
-    font-size: 12px;
+    font-size: 12.5px;
   }
-  .auto input {
-    accent-color: var(--accent);
+  .anchor {
+    position: relative;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .pill:hover,
+  .pill.on,
+  .pill[aria-expanded='true'] {
+    border-color: var(--accent);
+  }
+  .pill.sq {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+    color: var(--text-muted);
+  }
+  .pill.small {
+    height: 26px;
+    padding: 0 10px;
+    font-size: 12px;
+    color: var(--text-muted);
+    border-radius: 6px;
   }
   .count {
     margin-left: auto;
-    color: var(--text-muted);
-    font-size: 12.5px;
+    font-size: 14px;
+    font-weight: 600;
   }
-  header progress {
-    width: 160px;
+  .bar progress {
+    width: 140px;
     height: 6px;
     accent-color: var(--accent);
+  }
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
   }
   .msg {
     margin: 100px 0;
     text-align: center;
     color: var(--text-dim);
   }
-  .stage {
-    display: grid;
-    grid-template-columns: 1fr 180px;
-    gap: 20px;
-    align-items: center;
-  }
-  .card {
+  .col {
+    width: min(760px, 100%);
+    margin: 0 auto;
+    padding: 24px 28px 28px;
     display: flex;
     flex-direction: column;
+    gap: 20px;
+  }
+  .col > :global(*) {
+    flex-shrink: 0;
+  }
+
+  /* Faixa */
+  .track {
+    display: flex;
     align-items: center;
-    gap: 6px;
-    text-align: center;
+    gap: 16px;
   }
   .cover {
     position: relative;
+    flex: none;
     display: grid;
     place-items: center;
-    width: 220px;
-    height: 220px;
-    border-radius: 14px;
+    width: 72px;
+    height: 72px;
+    border-radius: 10px;
     background: linear-gradient(135deg, color-mix(in srgb, var(--g) 70%, var(--bg)), var(--surface-2));
     color: color-mix(in srgb, var(--g) 40%, white);
-    box-shadow: 0 12px 40px rgb(0 0 0 / 0.4);
   }
   .flag {
     position: absolute;
-    top: 8px;
-    right: 8px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 8px;
-    border-radius: 999px;
+    top: -4px;
+    right: -4px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
     background: var(--danger);
     color: white;
-    font-size: 11px;
-    font-weight: 600;
+  }
+  .ident {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
   }
   h2 {
-    margin: 8px 0 0;
-    font-size: 20px;
+    margin: 0;
+    font-size: 22px;
+    line-height: 28px;
+    overflow-wrap: anywhere;
+  }
+  .artist {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 14px;
   }
   .meta {
     margin: 0;
-    color: var(--text-muted);
-    font-size: 13px;
+    color: var(--text-dim);
+    font-size: 11.5px;
   }
-  .genre {
-    display: flex;
+  .marked {
+    margin-left: auto;
+    display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin: 0;
-    font-size: 12.5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--danger) 18%, transparent);
+    color: var(--danger);
+    font-size: 11.5px;
+    font-weight: 600;
   }
-  .genre i,
-  .favs i {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
+
+  /* Classificar */
+  .classify {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
   }
-  .next {
+  .line {
+    display: grid;
+    grid-template-columns: 88px 1fr;
+    align-items: start;
+    padding: 16px 24px;
+  }
+  .line + .line {
+    border-top: 1px solid var(--border);
+  }
+  .line > .label {
+    padding-top: 9px;
+  }
+  .content {
     display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .content.wrap-chips {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .content.col2 {
     flex-direction: column;
-    gap: 4px;
-    opacity: 0.7;
-    font-size: 12px;
+    align-items: flex-start;
+    gap: 12px;
   }
   .label {
     font-size: 10px;
@@ -494,58 +696,184 @@
     text-transform: uppercase;
     color: var(--text-dim);
   }
-  .muted {
-    color: var(--text-muted);
-  }
-  .rating {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-  }
   .hint {
+    margin-left: auto;
     color: var(--text-dim);
-    font-size: 11.5px;
+    font: 11px var(--font-mono);
+    letter-spacing: 1px;
   }
-  .bpmrow {
-    display: flex;
-    flex-wrap: wrap;
+  .chip {
+    display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 10px;
-    font-size: 12.5px;
-  }
-  .bpmrow .label {
-    color: var(--text-dim);
-    font-size: 10.5px;
-    font-weight: 600;
-    letter-spacing: 0.5px;
-    text-transform: uppercase;
-  }
-  .bpmrow input {
-    width: 84px;
-    height: 28px;
-    padding: 0 8px;
-    background: var(--surface-1);
+    gap: 8px;
+    height: 30px;
+    padding: 0 12px;
+    background: var(--surface-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: 999px;
     color: var(--text);
+    font: inherit;
     font-size: 12.5px;
-    user-select: text;
+    font-weight: 500;
+    cursor: pointer;
   }
-  .bpmrow input:focus {
-    outline: none;
+  .chip.static {
+    cursor: default;
+  }
+  .chip i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+  .chip:hover,
+  .chip.on {
     border-color: var(--accent);
   }
-  .bpmrow select {
+  .chip.on {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .chip.plus {
+    background: transparent;
+    border-style: dashed;
+    color: var(--text-muted);
+  }
+  .chip.small {
     height: 28px;
-    padding: 0 6px;
-    background: var(--surface-1);
+    gap: 6px;
+  }
+  .newgenre {
+    height: 30px;
+    padding: 0 12px;
+    background: var(--bg);
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    outline: none;
+  }
+  kbd {
+    padding: 0 5px;
+    min-width: 18px;
+    text-align: center;
+    background: var(--surface-3);
+    border-radius: 4px;
+    color: var(--text-muted);
+    font: 10.5px var(--font-mono);
+  }
+  .dim {
+    color: var(--text-dim);
+    font-size: 11px;
+  }
+  .unit {
+    color: var(--text-dim);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+  }
+
+  /* BPM */
+  .bpmline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .bpmbox,
+  .sugbox {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: 34px;
+    padding: 0 14px;
+    background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
+  }
+  .bpmbox input {
+    width: 72px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 500;
+    user-select: text;
+  }
+  .bpmbox input:focus {
+    outline: none;
+  }
+  .bpmbox:focus-within {
+    border-color: var(--accent);
+  }
+  .sugbox {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .sugbox .val {
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .sugbox .conf {
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .sugbox.low .conf {
+    color: var(--warning);
+  }
+  .okbtn {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    background: var(--accent);
+    border: 0;
+    border-radius: var(--radius-md);
+    color: var(--accent-contrast);
+    cursor: pointer;
+  }
+  .split {
+    position: relative;
+    display: inline-flex;
+  }
+  .split .act,
+  .split .chev {
+    height: 34px;
+    background: transparent;
+    border: 1px solid var(--border);
     color: var(--text-muted);
     font: inherit;
-    font-size: 12px;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .split .act {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    border-radius: var(--radius-md) 0 0 var(--radius-md);
+  }
+  .split .chev {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    border-left: 0;
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  }
+  .split .act:hover,
+  .split .chev:hover {
+    color: var(--text);
+    border-color: var(--accent);
+  }
+  .alts {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .alts .label {
+    margin-right: 4px;
   }
   .detecting {
     display: inline-flex;
@@ -571,78 +899,139 @@
       animation-duration: 3s;
     }
   }
-  .sug {
+
+  /* Menus flutuantes */
+  .pop {
+    position: absolute;
+    z-index: 30;
     display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    color: var(--accent);
-    font-size: 12.5px;
-  }
-  .sug button {
-    padding: 3px 12px;
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    border: 1px solid var(--accent);
-    border-radius: 999px;
-    color: var(--accent);
-    font: inherit;
-    cursor: pointer;
-  }
-  .favs {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-  }
-  .favs button {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 12px;
-    background: var(--surface-1);
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px 16px;
+    background: var(--surface-2);
     border: 1px solid var(--border);
-    border-radius: 999px;
-    color: var(--text);
-    font-size: 12.5px;
+    border-radius: 10px;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.55);
+  }
+  .pop.options {
+    top: calc(100% + 8px);
+    left: 0;
+    width: 300px;
+  }
+  .pop.range {
+    bottom: calc(100% + 8px);
+    left: 0;
+    width: 250px;
+  }
+  .pop.keys {
+    bottom: calc(100% + 8px);
+    right: 0;
+    width: 340px;
+  }
+  .pop.keys p {
+    margin: 6px 0 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.7;
+  }
+  .opt {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 8px 0;
     cursor: pointer;
   }
-  .favs button:hover,
-  .favs button.on {
-    border-color: var(--accent);
+  .opt input {
+    margin: 2px 0 0;
+    accent-color: var(--accent);
   }
-  .favs button.on {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  .opt b {
+    display: block;
+    font-weight: 500;
   }
-  .favs input {
-    height: 30px;
-    padding: 0 12px;
-    background: var(--bg);
-    border: 1px solid var(--accent);
-    border-radius: 999px;
-    color: var(--text);
-    font: inherit;
-    font-size: 12.5px;
-    outline: none;
-  }
-  kbd {
-    padding: 0 5px;
-    background: var(--surface-3);
-    border-radius: 4px;
-    color: var(--text-dim);
-    font: 10.5px var(--font-mono);
-  }
-  .actions {
-    display: flex;
-    justify-content: center;
-    gap: 10px;
-  }
-  .keys {
-    margin: 0;
-    text-align: center;
+  .opt small {
+    display: block;
+    margin-top: 2px;
     color: var(--text-dim);
     font-size: 11px;
   }
+  .radio {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 28px;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .radio.on {
+    color: var(--text);
+  }
+  .radio input {
+    accent-color: var(--accent);
+  }
+
+  /* Ações e rodapé */
+  .actions {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+  }
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--text-muted);
+    font-size: 12.5px;
+  }
+  .foot b {
+    font-weight: 500;
+    color: var(--text);
+  }
+  .muted {
+    color: var(--text-dim);
+  }
+
+  /* Painel lateral */
+  .side {
+    flex: none;
+    width: 300px;
+    padding: 16px;
+    background: var(--surface-1);
+    border-left: 1px solid var(--border);
+    overflow-y: auto;
+  }
+  .box {
+    padding: 16px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+  .side h3 {
+    margin: 0 0 10px;
+    font-size: 13px;
+  }
+  .side h4 {
+    margin: 16px 0 6px;
+    font-size: 10px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  dl {
+    margin: 0;
+  }
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 0;
+    color: var(--text-muted);
+  }
+  dd {
+    margin: 0;
+    color: var(--text);
+  }
+
+  /* Resumo final */
   .backdrop {
     position: fixed;
     inset: 0;
