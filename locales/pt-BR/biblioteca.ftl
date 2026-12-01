@@ -600,3 +600,5 @@ gar-f-min = BPM mínimo
 gar-f-max = BPM máximo
 gar-f-remove = Tirar filtro
 gar-f-clear = Limpar filtros
+gar-f-genre-search = Buscar gênero…
+gar-f-no-genre = Nenhum gênero com esse nome

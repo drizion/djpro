@@ -90,6 +90,22 @@
   const bpmLabel = ([a, b]: [number, number]): string => `${a}–${b} BPM`;
   const baseName = (p: string): string => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
 
+  // Gêneros do filtro: só os favoritos (e os já escolhidos) até pedir "Ler mais"; a busca olha todos.
+  let genreText = $state('');
+  let genresOpen = $state(localStorage.getItem('djpro.garimpo.genresOpen') === '1');
+  const shownGenres = $derived.by(() => {
+    const q = genreText.trim().toLowerCase();
+    if (q) return lib.genres.filter((g) => g.name.toLowerCase().includes(q));
+    if (genresOpen) return lib.genres;
+    return lib.genres.filter((g) => g.favorite || refine.genres.includes(g.id));
+  });
+  const hiddenGenres = $derived(lib.genres.length - shownGenres.length);
+
+  function toggleGenresOpen(): void {
+    genresOpen = !genresOpen;
+    localStorage.setItem('djpro.garimpo.genresOpen', genresOpen ? '1' : '0');
+  }
+
   function searchArtists(): void {
     clearTimeout(artistTimer);
     artistTimer = setTimeout(() => {
@@ -328,12 +344,20 @@
 
               <div class="fgroup">
                 <span class="label">{t('gar-f-genres')}</span>
+                <input class="search" autocomplete="off" placeholder={t('gar-f-genre-search')} bind:value={genreText} />
                 <div class="fchips">
-                  {#each lib.genres as g (g.id)}
+                  {#each shownGenres as g (g.id)}
                     <button class="chip small" class:on={refine.genres.includes(g.id)} aria-pressed={refine.genres.includes(g.id)} onclick={() => toggleRefine('genres', g.id)}>
                       <i style:background={g.color}></i>{g.name}<span class="dim num">{g.tracks}</span>
                     </button>
+                  {:else}
+                    <span class="dim">{t('gar-f-no-genre')}</span>
                   {/each}
+                  {#if !genreText.trim() && (hiddenGenres > 0 || genresOpen)}
+                    <button class="link" aria-expanded={genresOpen} onclick={toggleGenresOpen}>
+                      {genresOpen ? t('genres-less') : t('genres-more', { count: hiddenGenres })}
+                    </button>
+                  {/if}
                 </div>
               </div>
 
