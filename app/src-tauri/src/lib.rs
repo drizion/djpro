@@ -115,8 +115,9 @@ pub fn run() {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod tests {
-    /// Sem `connect-src` com `ipc:`, o WebView do app instalado bloqueia o canal binário dos
+    /// Sem `connect-src` com `ipc:`, o `WebView` do app instalado bloqueia o canal binário dos
     /// comandos (waveform) e o tocador; em desenvolvimento a política não vale, então o erro só
     /// aparecia na versão instalada.
     #[test]
