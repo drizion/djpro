@@ -90,11 +90,20 @@ export type FolderCount = { path: string; tracks: number };
 /** Pasta raiz adicionada à área, com as pastas internas que têm faixas. */
 export type SourceFolders = { id: number; root_path: string; tracks: number; folders: FolderCount[] };
 
+/** Artista com o total de faixas. */
+export type ArtistCount = { name: string; tracks: number };
+
 export type TrackQuery = {
   view: View;
   genre: number | null;
   /** Pasta escolhida na lateral (com subpastas). */
   folder: FolderFilter | null;
+  /** Qualquer um destes gêneros (filtro avançado do Garimpo). */
+  genres?: number[];
+  /** Qualquer um destes artistas. */
+  artists?: string[];
+  /** BPM dentro de qualquer uma destas faixas [mín, máx]. */
+  bpm_ranges?: [number, number][];
   search: string;
   sort: SortColumn;
   descending: boolean;
@@ -393,6 +402,7 @@ export const ipc = {
   libraryQuery: (query: TrackQuery) => invoke<TrackPage>('library_query', { query }),
   genresList: () => invoke<GenreCount[]>('genres_list'),
   foldersList: () => invoke<SourceFolders[]>('folders_list'),
+  artistsList: (search: string, limit = 40) => invoke<ArtistCount[]>('artists_list', { search, limit }),
   tracksUpdate: (ids: number[], edits: Edit[], origin?: 'garimpo', screen?: string) =>
     invoke<ChangeResult>('tracks_update', { ids, edits, origin, screen }),
   historyUndo: () => invoke<ChangeResult>('history_undo'),

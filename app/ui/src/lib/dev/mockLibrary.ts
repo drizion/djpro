@@ -156,6 +156,14 @@ export const mockLibrary = {
       const prefix = q.folder.path ? `${q.folder.path}/` : '';
       list = list.filter((t) => t.rel_path.startsWith(prefix));
     }
+    if (q.genres?.length) list = list.filter((t) => t.genre_id != null && q.genres?.includes(t.genre_id));
+    if (q.artists?.length) {
+      const names = q.artists.map((a) => a.toLowerCase());
+      list = list.filter((t) => t.artist != null && names.includes(t.artist.toLowerCase()));
+    }
+    if (q.bpm_ranges?.length) {
+      list = list.filter((t) => t.bpm != null && q.bpm_ranges?.some(([a, b]) => t.bpm! >= Math.min(a, b) && t.bpm! <= Math.max(a, b)));
+    }
     if (q.genre != null) list = list.filter((t) => t.genre_id === q.genre);
     for (const w of q.search.toLowerCase().split(/\s+/).filter(Boolean)) {
       const bpm = /^bpm:(\d+)-(\d+)$/.exec(w);
@@ -183,6 +191,17 @@ export const mockLibrary = {
       return q.descending ? -c : c;
     });
     return { total: list.length, rows: list.slice(q.offset, q.offset + (q.limit || 200)).map((t) => ({ ...t })) };
+  },
+
+  artists(search: string, limit: number): { name: string; tracks: number }[] {
+    const counts = new Map<string, number>();
+    for (const t of tracks) if (t.artist && t.status !== 'missing') counts.set(t.artist, (counts.get(t.artist) ?? 0) + 1);
+    const q = search.trim().toLowerCase();
+    return [...counts]
+      .filter(([n]) => n.toLowerCase().includes(q))
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, limit)
+      .map(([name, n]) => ({ name, tracks: n }));
   },
 
   folders(): SourceFolders[] {

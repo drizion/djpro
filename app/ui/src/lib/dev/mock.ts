@@ -198,6 +198,8 @@ export function installMockBackend(): void {
           return { version: 'dev', locale: 'pt-BR' };
         case 'library_query':
           return mockLibrary.query(a.query as TrackQuery);
+        case 'artists_list':
+          return mockLibrary.artists(String(a.search ?? ''), Number(a.limit ?? 40));
         case 'folders_list':
           return mockLibrary.folders();
         case 'genres_list':

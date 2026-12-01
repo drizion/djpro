@@ -10,7 +10,7 @@
 //! - `sem:genero`, `sem:bpm`, `sem:artista`, `sem:titulo`, `sem:nota`.
 
 use djpro_core::ids::{GenreId, TrackId};
-use rusqlite::{Connection, ToSql};
+use rusqlite::{Connection, ToSql, params};
 
 use crate::Result;
 
@@ -76,6 +76,12 @@ pub struct TrackQuery {
     pub view: View,
     pub genre: Option<GenreId>,
     pub folder: Option<FolderFilter>,
+    /// Qualquer um destes gêneros (subgêneros incluídos). Soma-se ao `genre`, se houver.
+    pub genres: Vec<GenreId>,
+    /// Qualquer um destes artistas (nome exato, sem diferenciar maiúsculas).
+    pub artists: Vec<String>,
+    /// BPM dentro de qualquer uma destas faixas (mín, máx), extremos incluídos.
+    pub bpm_ranges: Vec<(f64, f64)>,
     pub search: String,
     pub sort: SortColumn,
     pub descending: bool,
@@ -164,6 +170,47 @@ fn folder_condition(f: &FolderFilter, conds: &mut Vec<String>, params: &mut Vec<
     }
 }
 
+/// Filtros avançados do Garimpo: vários gêneros, artistas e faixas de BPM. Dentro de cada grupo
+/// vale "ou"; entre grupos, "e".
+fn refine_conditions(q: &TrackQuery, conds: &mut Vec<String>, params: &mut Vec<Box<dyn ToSql>>) {
+    if !q.genres.is_empty() {
+        let first = params.len() + 1;
+        let marks: Vec<String> = (0..q.genres.len())
+            .map(|i| format!("?{}", first + i))
+            .collect();
+        for g in &q.genres {
+            params.push(Box::new(g.0));
+        }
+        let list = marks.join(",");
+        conds.push(format!(
+            "(t.genre_id IN ({list}) OR t.genre_id IN (SELECT id FROM genre WHERE parent_id IN ({list})))"
+        ));
+    }
+    if !q.artists.is_empty() {
+        let first = params.len() + 1;
+        let marks: Vec<String> = (0..q.artists.len())
+            .map(|i| format!("?{}", first + i))
+            .collect();
+        for a in &q.artists {
+            params.push(Box::new(a.clone()));
+        }
+        conds.push(format!("t.artist COLLATE NOCASE IN ({})", marks.join(",")));
+    }
+    if !q.bpm_ranges.is_empty() {
+        let mut parts = Vec::new();
+        for (a, b) in &q.bpm_ranges {
+            params.push(Box::new(a.min(*b)));
+            params.push(Box::new(a.max(*b)));
+            parts.push(format!(
+                "t.bpm BETWEEN ?{} AND ?{}",
+                params.len() - 1,
+                params.len()
+            ));
+        }
+        conds.push(format!("({})", parts.join(" OR ")));
+    }
+}
+
 /// Monta o WHERE a partir da visão, do gênero e da busca.
 fn where_clause(q: &TrackQuery) -> (String, Vec<Box<dyn ToSql>>) {
     let mut conds: Vec<String> =
@@ -193,6 +240,7 @@ fn where_clause(q: &TrackQuery) -> (String, Vec<Box<dyn ToSql>>) {
     if let Some(f) = &q.folder {
         folder_condition(f, &mut conds, &mut params);
     }
+    refine_conditions(q, &mut conds, &mut params);
 
     let mut words: Vec<String> = Vec::new();
     for token in q.search.split_whitespace() {
@@ -375,6 +423,44 @@ pub fn folder_tree(conn: &Connection) -> Result<Vec<SourceFolders>> {
         });
     }
     Ok(out)
+}
+
+/// Artista com o total de faixas, para o filtro do Garimpo.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ArtistCount {
+    pub name: String,
+    pub tracks: i64,
+}
+
+/// Artistas da biblioteca (os mais frequentes primeiro). `search` filtra por trecho do nome.
+///
+/// # Errors
+/// Falha de banco.
+pub fn artists(conn: &Connection, search: &str, limit: u32) -> Result<Vec<ArtistCount>> {
+    let pattern = format!(
+        "%{}%",
+        search
+            .trim()
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    );
+    let mut stmt = conn.prepare(
+        "SELECT artist, count(*) AS n FROM track t
+         WHERE artist IS NOT NULL AND artist != '' AND artist LIKE ?1 ESCAPE '\\'
+           AND t.status != 'missing'
+           AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
+         GROUP BY artist COLLATE NOCASE
+         ORDER BY n DESC, artist COLLATE NOCASE
+         LIMIT ?2",
+    )?;
+    let rows = stmt.query_map(params![pattern, limit.min(500)], |r| {
+        Ok(ArtistCount {
+            name: r.get(0)?,
+            tracks: r.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Gênero com contagem de faixas, para a navegação lateral e o gerenciador (spec §11).
@@ -585,6 +671,58 @@ mod tests {
             })
             .unwrap();
         assert!((bpm - 99.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn advanced_filters_combine_with_or_inside_and_and_between_groups() {
+        let conn = seed();
+        let genre = |n: &str| -> GenreId {
+            GenreId(
+                conn.query_row(
+                    "SELECT id FROM genre WHERE name = ?1 COLLATE NOCASE",
+                    [n],
+                    |r| r.get(0),
+                )
+                .unwrap(),
+            )
+        };
+        let t = |q: TrackQuery| {
+            let mut v = titles(&conn, &q);
+            v.sort();
+            v
+        };
+        // Dois gêneros: "ou".
+        let both = t(TrackQuery {
+            genres: vec![genre("Tech House"), genre("House")],
+            ..Default::default()
+        });
+        assert_eq!(both, ["Hypnotized", "Jealous", "Losing It"]);
+        // Artistas: nome exato sem diferenciar caixa.
+        let by_artist = t(TrackQuery {
+            artists: vec!["fisher".into(), "MOCHAKK".into()],
+            ..Default::default()
+        });
+        assert_eq!(by_artist, ["Jealous", "Losing It"]);
+        // Faixas de BPM: várias, e as faixas sem BPM ficam de fora.
+        let bpm = t(TrackQuery {
+            bpm_ranges: vec![(121.0, 123.0), (127.0, 129.0)],
+            ..Default::default()
+        });
+        assert_eq!(bpm, ["Afraid", "Jealous"]);
+        // Grupos diferentes combinam com "e".
+        let both_groups = t(TrackQuery {
+            genres: vec![genre("Tech House")],
+            bpm_ranges: vec![(127.0, 129.0)],
+            ..Default::default()
+        });
+        assert_eq!(both_groups, ["Jealous"]);
+
+        let list = artists(&conn, "", 10).unwrap();
+        assert_eq!(list.len(), 4);
+        assert_eq!(
+            artists(&conn, "disco", 10).unwrap()[0].name,
+            "Purple Disco Machine"
+        );
     }
 
     fn titles(conn: &Connection, q: &TrackQuery) -> Vec<String> {

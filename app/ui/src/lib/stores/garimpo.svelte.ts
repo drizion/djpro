@@ -2,7 +2,7 @@
  * Garimpo (spec §12): triagem rápida, uma faixa por vez. Cada decisão é uma edição comum
  * (origem "garimpo") e entra no histórico, então Ctrl+Z desfaz como em qualquer lugar.
  */
-import { ipc, type TrackQuery, type TrackRow } from '../ipc';
+import { ipc, type FolderFilter, type TrackQuery, type TrackRow } from '../ipc';
 import { shuffled } from '../shuffle';
 import {
   acceptSuggestions,
@@ -45,11 +45,51 @@ export const gar = $state({
   summary: false,
 });
 
+/** Filtros avançados da sessão, somados ao filtro principal. Dentro de cada grupo vale "ou". */
+export type Refine = { genres: number[]; artists: string[]; bpm: [number, number][]; folder: FolderFilter | null };
+export const refine = $state<Refine>({ genres: [], artists: [], bpm: [], folder: null });
+
+/** Quantos filtros avançados estão ligados. */
+export const refineCount = (): number =>
+  refine.genres.length + refine.artists.length + refine.bpm.length + (refine.folder ? 1 : 0);
+
+function toggle<T>(list: T[], item: T, same: (a: T, b: T) => boolean = (a, b) => a === b): T[] {
+  return list.some((x) => same(x, item)) ? list.filter((x) => !same(x, item)) : [...list, item];
+}
+
+/** Liga/desliga um item de um dos filtros e refaz a fila. */
+export function toggleRefine(kind: 'genres' | 'artists' | 'bpm', value: number | string | [number, number]): void {
+  if (kind === 'genres') refine.genres = toggle(refine.genres, value as number);
+  else if (kind === 'artists') refine.artists = toggle(refine.artists, value as string, (a, b) => a.toLowerCase() === b.toLowerCase());
+  else refine.bpm = toggle(refine.bpm, value as [number, number], (a, b) => a[0] === b[0] && a[1] === b[1]);
+  void start();
+}
+
+export function setRefineFolder(folder: FolderFilter | null): void {
+  refine.folder = folder;
+  void start();
+}
+
+export function clearRefine(): void {
+  Object.assign(refine, { genres: [], artists: [], bpm: [], folder: null });
+  void start();
+}
+
 export const current = (): TrackRow | undefined => gar.queue[gar.index];
 export const nextRow = (): TrackRow | undefined => gar.queue[gar.index + 1];
 
 function queryFor(filter: Filter, offset: number): TrackQuery {
-  const base = { genre: null, folder: null, sort: 'artist', descending: false, offset, limit: PAGE } as const;
+  const base: Omit<TrackQuery, 'view' | 'search'> = {
+    genre: null,
+    folder: refine.folder,
+    genres: [...refine.genres],
+    artists: [...refine.artists],
+    bpm_ranges: refine.bpm.map(([a, b]) => [a, b] as [number, number]),
+    sort: 'artist',
+    descending: false,
+    offset,
+    limit: PAGE,
+  };
   switch (filter) {
     case 'no-genre':
       return { ...base, view: 'no-genre', search: '' };

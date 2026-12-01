@@ -8,7 +8,7 @@
   import WaveformPanel from '../components/library/WaveformPanel.svelte';
   import { fmt, t } from '../i18n';
   import { isFirstBeatKey } from '../shortcuts';
-  import { onBpmEvents } from '../ipc';
+  import { ipc, onBpmEvents, type ArtistCount } from '../ipc';
   import { go } from '../stores/router.svelte';
   import {
     bpmPref,
@@ -23,10 +23,13 @@
   import {
     FILTERS,
     acceptAlternative,
+    clearRefine,
     acceptSuggestion,
     current,
     detectBpm,
     redetectBpm,
+    refine,
+    refineCount,
     gar,
     jumpBars,
     jumpToPreview,
@@ -39,10 +42,12 @@
     setShowMarked,
     setShuffle,
     setBpm,
+    setRefineFolder,
     setGenre,
     setRating,
     start,
     summarize,
+    toggleRefine,
     toggleRemove,
     undoLast,
     type Filter,
@@ -53,7 +58,7 @@
   let input = $state<HTMLInputElement>();
   let bpmRange = $state<BpmRange>('default');
   /** Menu flutuante aberto: opções da sessão, faixa de BPM ou lista de atalhos. */
-  let menu = $state<'options' | 'range' | 'keys' | null>(null);
+  let menu = $state<'options' | 'range' | 'keys' | 'filters' | null>(null);
   /** Painel lateral com os números da sessão (lembra a escolha). */
   let panel = $state(localStorage.getItem('djpro.garimpo.panel') === '1');
 
@@ -62,9 +67,66 @@
     localStorage.setItem('djpro.garimpo.panel', panel ? '1' : '0');
   }
 
-  const toggleMenu = (m: 'options' | 'range' | 'keys'): void => {
+  const toggleMenu = (m: 'options' | 'range' | 'keys' | 'filters'): void => {
     menu = menu === m ? null : m;
   };
+
+  // ---- Filtros avançados: gêneros, faixas de BPM, pasta e artistas ----
+  const BPM_PRESETS: [number, number][] = [
+    [60, 100],
+    [100, 115],
+    [115, 124],
+    [124, 130],
+    [130, 140],
+    [140, 180],
+  ];
+  let customMin = $state('');
+  let customMax = $state('');
+  let artistText = $state('');
+  let artistResults = $state<ArtistCount[]>([]);
+  let artistTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const sameRange = (a: [number, number], b: [number, number]): boolean => a[0] === b[0] && a[1] === b[1];
+  const bpmLabel = ([a, b]: [number, number]): string => `${a}–${b} BPM`;
+  const baseName = (p: string): string => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
+
+  function searchArtists(): void {
+    clearTimeout(artistTimer);
+    artistTimer = setTimeout(() => {
+      void ipc.artistsList(artistText, 30).then((r) => (artistResults = r)).catch(() => {});
+    }, 150);
+  }
+
+  function openFilters(): void {
+    toggleMenu('filters');
+    if (menu === 'filters' && !artistResults.length) searchArtists();
+  }
+
+  function addCustomRange(): void {
+    const a = Number(customMin.replace(',', '.'));
+    const b = Number(customMax.replace(',', '.'));
+    if (!(a > 0 && b > 0)) return;
+    const range: [number, number] = [Math.min(a, b), Math.max(a, b)];
+    if (!refine.bpm.some((r) => sameRange(r, range))) toggleRefine('bpm', range);
+    customMin = customMax = '';
+  }
+
+  /** Pastas da biblioteca em lista plana, com o recuo da profundidade. */
+  const folderOptions = $derived(
+    lib.folders.flatMap((src) => [
+      { value: `${src.id}:`, label: baseName(src.root_path), depth: 0 },
+      ...src.folders.map((f) => ({ value: `${src.id}:${f.path}`, label: baseName(f.path), depth: f.path.split('/').length })),
+    ]),
+  );
+  const folderValue = $derived(refine.folder ? `${refine.folder.source}:${refine.folder.path}` : '');
+  const folderName = $derived(folderOptions.find((o) => o.value === folderValue)?.label ?? '');
+  const genreName = (id: number): string => lib.genres.find((g) => g.id === id)?.name ?? String(id);
+
+  function pickFolder(value: string): void {
+    if (!value) return setRefineFolder(null);
+    const i = value.indexOf(':');
+    setRefineFolder({ source: Number(value.slice(0, i)), path: value.slice(i + 1) });
+  }
 
   /** Clique fora do menu aberto fecha. */
   function onwindowclick(e: MouseEvent): void {
@@ -124,7 +186,7 @@
       menu = null;
       return;
     }
-    const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
+    const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement | null)?.tagName ?? '');
     if (typing) {
       if (e.key === 'Escape') newGenre = null;
       return;
@@ -250,6 +312,82 @@
             </div>
           {/if}
         </div>
+        <div class="anchor" data-pop>
+          <button class="pill" class:on={refineCount() > 0} aria-haspopup="true" aria-expanded={menu === 'filters'} onclick={openFilters}>
+            <Icon name="search" size={14} />{t('gar-filters')}
+            {#if refineCount() > 0}<span class="badge num">{refineCount()}</span>{/if}
+            <Icon name="down" size={12} />
+          </button>
+          {#if menu === 'filters'}
+            <div class="pop filters" role="dialog" aria-label={t('gar-filters-title')}>
+              <div class="fhead">
+                <span class="label">{t('gar-filters-title')}</span>
+                {#if refineCount() > 0}<button class="link" onclick={clearRefine}>{t('gar-f-clear')}</button>{/if}
+              </div>
+              <p class="fhint">{t('gar-f-hint')}</p>
+
+              <div class="fgroup">
+                <span class="label">{t('gar-f-genres')}</span>
+                <div class="fchips">
+                  {#each lib.genres as g (g.id)}
+                    <button class="chip small" class:on={refine.genres.includes(g.id)} aria-pressed={refine.genres.includes(g.id)} onclick={() => toggleRefine('genres', g.id)}>
+                      <i style:background={g.color}></i>{g.name}<span class="dim num">{g.tracks}</span>
+                    </button>
+                  {/each}
+                </div>
+              </div>
+
+              <div class="fgroup">
+                <span class="label">{t('gar-f-bpm')}</span>
+                <div class="fchips">
+                  {#each BPM_PRESETS as r (r[0])}
+                    <button class="chip small" class:on={refine.bpm.some((x) => sameRange(x, r))} aria-pressed={refine.bpm.some((x) => sameRange(x, r))} onclick={() => toggleRefine('bpm', r)}>
+                      <span class="num">{r[0]}–{r[1]}</span>
+                    </button>
+                  {/each}
+                  {#each refine.bpm.filter((x) => !BPM_PRESETS.some((p) => sameRange(p, x))) as r (r[0] + '-' + r[1])}
+                    <button class="chip small on" aria-label={t('gar-f-remove')} onclick={() => toggleRefine('bpm', r)}>
+                      <span class="num">{r[0]}–{r[1]}</span><Icon name="x" size={11} />
+                    </button>
+                  {/each}
+                </div>
+                <div class="custom">
+                  <input class="num" inputmode="decimal" autocomplete="off" placeholder="mín" aria-label={t('gar-f-min')} bind:value={customMin} onkeydown={(e) => e.key === 'Enter' && addCustomRange()} />
+                  <span>–</span>
+                  <input class="num" inputmode="decimal" autocomplete="off" placeholder="máx" aria-label={t('gar-f-max')} bind:value={customMax} onkeydown={(e) => e.key === 'Enter' && addCustomRange()} />
+                  <button class="link" onclick={addCustomRange}>{t('gar-f-add')}</button>
+                </div>
+              </div>
+
+              <div class="fgroup">
+                <span class="label">{t('gar-f-folder')}</span>
+                <select value={folderValue} aria-label={t('gar-f-folder')} onchange={(e) => pickFolder(e.currentTarget.value)}>
+                  <option value="">{t('gar-f-all-folders')}</option>
+                  {#each folderOptions as o (o.value)}
+                    <option value={o.value}>{'\u2003'.repeat(o.depth)}{o.label}</option>
+                  {/each}
+                </select>
+              </div>
+
+              <div class="fgroup">
+                <span class="label">{t('gar-f-artists')}</span>
+                {#if refine.artists.length}
+                  <div class="fchips">
+                    {#each refine.artists as a (a)}
+                      <button class="chip small on" aria-label="{t('gar-f-remove')}: {a}" onclick={() => toggleRefine('artists', a)}>{a}<Icon name="x" size={11} /></button>
+                    {/each}
+                  </div>
+                {/if}
+                <input class="search" autocomplete="off" placeholder={t('gar-f-artist-search')} bind:value={artistText} oninput={searchArtists} />
+                <div class="artists">
+                  {#each artistResults.filter((a) => !refine.artists.some((x) => x.toLowerCase() === a.name.toLowerCase())) as a (a.name)}
+                    <button class="chip small" onclick={() => toggleRefine('artists', a.name)}>{a.name}<span class="dim num">{a.tracks}</span></button>
+                  {/each}
+                </div>
+              </div>
+            </div>
+          {/if}
+        </div>
         <span class="count num">{gar.queue.length ? gar.index + 1 : 0} / {gar.queue.length}</span>
         <progress max="1" value={progress}></progress>
         <Button kind="ghost" onclick={() => (gar.summary = true)}>{t('gar-finish')}</Button>
@@ -262,6 +400,24 @@
           onclick={togglePanel}
         ><Icon name="panelRight" size={15} /></button>
       </header>
+
+      {#if refineCount() > 0}
+        <div class="active" role="group" aria-label={t('gar-filters-title')}>
+          {#each refine.genres as id (id)}
+            <button class="chip small on" onclick={() => toggleRefine('genres', id)}>{t('gar-f-genres')}: {genreName(id)}<Icon name="x" size={11} /></button>
+          {/each}
+          {#each refine.bpm as r (r[0] + '-' + r[1])}
+            <button class="chip small on" onclick={() => toggleRefine('bpm', r)}>{bpmLabel(r)}<Icon name="x" size={11} /></button>
+          {/each}
+          {#if refine.folder}
+            <button class="chip small on" onclick={() => setRefineFolder(null)}>{t('gar-f-folder')}: {folderName}<Icon name="x" size={11} /></button>
+          {/if}
+          {#each refine.artists as a (a)}
+            <button class="chip small on" onclick={() => toggleRefine('artists', a)}>{a}<Icon name="x" size={11} /></button>
+          {/each}
+          <button class="link" onclick={clearRefine}>{t('gar-f-clear')}</button>
+        </div>
+      {/if}
 
       <div class="scroll">
         {#if gar.loading}
@@ -968,6 +1124,99 @@
   }
   .radio input {
     accent-color: var(--accent);
+  }
+
+  /* Filtros avançados */
+  .badge {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 9px;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .pop.filters {
+    top: calc(100% + 8px);
+    left: 0;
+    width: 480px;
+    max-width: calc(100vw - 32px);
+    max-height: min(70vh, 640px);
+    overflow-y: auto;
+    gap: 0;
+  }
+  .fhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .fhint {
+    margin: 4px 0 8px;
+    color: var(--text-dim);
+    font-size: 11px;
+  }
+  .fgroup {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+  }
+  .fchips,
+  .artists {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .artists {
+    max-height: 120px;
+    overflow-y: auto;
+  }
+  .fgroup select,
+  .fgroup .search,
+  .custom input {
+    height: 30px;
+    padding: 0 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+  }
+  .fgroup .search:focus,
+  .custom input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .custom {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .custom input {
+    width: 74px;
+  }
+  .link {
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--accent);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .active {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 24px;
+    border-bottom: 1px solid var(--border);
   }
 
   /* Ações e rodapé */

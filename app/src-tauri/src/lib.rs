@@ -53,6 +53,7 @@ pub fn run() {
             library::library_query,
             library::genres_list,
             library::folders_list,
+            library::artists_list,
             library::tracks_update,
             library::history_undo,
             library::history_redo,

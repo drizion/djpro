@@ -7,7 +7,7 @@ use djpro_core::{history::Origin, ids::TrackId};
 use djpro_db::{
     edit::{self, ActionSummary, Edit, Field},
     history::{self, EntityHistoryEntry},
-    query::{self, GenreCount, SourceFolders, TrackPage, TrackQuery, TrackRow},
+    query::{self, ArtistCount, GenreCount, SourceFolders, TrackPage, TrackQuery, TrackRow},
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -26,6 +26,16 @@ pub(crate) fn library_query(state: State<'_, AppState>, query: TrackQuery) -> Ip
 #[tauri::command]
 pub(crate) fn genres_list(state: State<'_, AppState>) -> IpcResult<Vec<GenreCount>> {
     state.with_db(|c| query::genres_with_counts(c))
+}
+
+/// Artistas da biblioteca para o filtro do Garimpo; `search` filtra por trecho do nome.
+#[tauri::command]
+pub(crate) fn artists_list(
+    state: State<'_, AppState>,
+    search: Option<String>,
+    limit: Option<u32>,
+) -> IpcResult<Vec<ArtistCount>> {
+    state.with_db(|c| query::artists(c, search.as_deref().unwrap_or(""), limit.unwrap_or(60)))
 }
 
 /// Pastas adicionadas e suas subpastas, com o total de faixas de cada uma.
