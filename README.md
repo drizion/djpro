@@ -1,31 +1,113 @@
 # DJPro
 
-Gerenciador de biblioteca de músicas para DJs: escaneia pastas, organiza metadados, converte para formatos compatíveis com o equipamento (ex.: MP3 320 para XDJ), exporta em estruturas de pastas configuráveis e sincroniza com o Rekordbox.
+Gerenciador de biblioteca de músicas para DJs. Escaneia suas pastas, organiza metadados, detecta BPM e tempo 1, classifica as faixas num fluxo rápido (Garimpo), converte para formatos compatíveis com o equipamento (ex.: MP3 320 para XDJ), exporta em estruturas de pastas configuráveis e leva tudo para o Rekordbox.
 
-> Status: scaffold inicial (Fase 0). Ver o roadmap na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
+[![CI](https://github.com/drizion/djpro/actions/workflows/ci.yml/badge.svg)](https://github.com/drizion/djpro/actions/workflows/ci.yml)
+[![Versão](https://img.shields.io/github/v/release/drizion/djpro?include_prereleases&label=vers%C3%A3o)](https://github.com/drizion/djpro/releases)
 
-## Requisitos
+**Nada é apagado dos seus arquivos.** Toda alteração fica no histórico e pode ser desfeita; "excluir" manda para a lixeira do sistema.
+
+## Instalar
+
+Baixe o instalador na página de **[Releases](https://github.com/drizion/djpro/releases)**:
+
+| Sistema | Arquivo | Situação |
+|---|---|---|
+| Windows 10/11 (64 bits) | `DJPro_x.y.z_x64-setup.exe` | disponível |
+| macOS, Linux | — | ainda não há instalador; dá para [rodar pelo código](#rodar-pelo-código) |
+
+1. Abra a [última versão](https://github.com/drizion/djpro/releases/latest) (ou a mais recente da lista, enquanto só existirem pré-lançamentos) e baixe o `.exe` em **Assets**.
+2. Execute. A instalação é por usuário e não pede administrador.
+3. Abra o DJPro, crie uma área de trabalho e escolha uma ou mais pastas de músicas.
+
+> O instalador ainda **não é assinado**: o Windows SmartScreen pode mostrar "O Windows protegeu o computador". Clique em **Mais informações → Executar assim mesmo**.
+
+## O que já funciona
+
+- **Áreas de trabalho** (`.djpro`): várias pastas de músicas por área, com subpastas; pastas podem ser tiradas do fluxo sem perder o que já foi analisado; lista de áreas recentes.
+- **Biblioteca**: tabela rápida (milhares de faixas), busca com sintaxe (`bpm:124-128 genero:house nota>=3`), filtros, navegação por gênero (favoritos e "ler mais") e por pasta, painéis redimensionáveis e ocultáveis.
+- **Metadados**: edição na tabela e em lote, extrair artista e título do nome do arquivo, gravação nas tags dos arquivos com progresso e botão de parar, histórico completo com desfazer/refazer.
+- **Waveform e cues**: waveform com grade de tempos, tempo 1 e frases, atalho `'` para marcar o primeiro tempo, hot cues e cues de memória ligados à gravação (valem para o WAV e para o MP3 convertido).
+- **BPM**: detecção automática com tempo 1 e início de frase, sugestões que você aceita ou recusa, reanálise "não é esse", BPMs alternativos quando a confiança é baixa e **BPMs favoritos** que ajudam a decidir.
+- **Garimpo**: triagem uma faixa por vez, quase toda pelo teclado, com filtros avançados (vários gêneros, faixas de BPM, notas, pasta e artistas) e modo aleatório.
+- **Gêneros**: favoritos com atalho, apelidos, subgêneros e mesclagem.
+- **Duplicatas**: idênticas, mesmo áudio, mesma música e "versão?", por assinatura do áudio; resolver manda as cópias para a lixeira.
+- **Conversão** (preset Compatível XDJ) e **exportação** com construtor visual de pastas e nomes, com prévia ao vivo.
+- **Rekordbox**: gerar `rekordbox.xml` e importar a coleção de volta (campos vazios e cues).
+- **Levar análises para outra biblioteca** (ex.: do pendrive principal para o de backup): as faixas são reconhecidas pela assinatura do áudio, mesmo com outro nome ou em outra pasta.
+- Temas, idioma português (pt-BR) e linha de comando (`djpro`).
+
+## Andamento
+
+Roadmap completo na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
+
+**Fase 0 — Fundação**: concluída.
+
+**Fase 1 — MVP**: quase toda concluída.
+
+- [x] Área de trabalho `.djpro` e assistente de primeira execução
+- [x] Biblioteca com tabela, busca, filtros, player de prévia e waveform
+- [x] Edição inline e em massa, extração do nome do arquivo, gravação de tags
+- [x] Histórico global com desfazer/refazer
+- [x] Gerenciador de gêneros
+- [x] Conversão com preset Compatível XDJ
+- [x] Exportação com construtor de pastas e nomes
+- [x] Módulos: assinatura, nome do arquivo, waveform, BPM
+- [x] Cue points ligados à gravação, com exportação para o Rekordbox
+- [x] Central de duplicatas e "Verificar pasta antes de importar"
+- [x] Modo Garimpo (desktop)
+- [x] Rekordbox via XML (importar e exportar)
+- [x] Relocalização de arquivos (núcleo e linha de comando `relink`/`remap-source`)
+- [ ] Capa dos álbuns (ver, trocar, aplicar em lote)
+- [ ] Loops na waveform
+- [ ] Comparar A/B nas duplicatas
+- [ ] Similaridade básica entre faixas ("Parecidas")
+- [ ] Assistente visual para reconectar pastas
+
+**Fase 2 — v1.0** (próxima): tom, energia/drop e loudness, sugestão de gênero, listas inteligentes, perfis de exportação, editor de paleta completo, exportação incremental.
+
+**Fase 3 — Expansão**: Garimpo no celular, Serato, VirtualDJ, Engine DJ e Traktor, módulos de terceiros, novos idiomas.
+
+Instalador atual: só Windows, sem assinatura digital.
+
+## Rodar pelo código
+
+Requisitos:
 
 - Rust estável (1.90+)
 - Node 24+ e pnpm
 - Dependências do Tauri 2 para o seu sistema: <https://v2.tauri.app/start/prerequisites/>
 
-## Rodando
-
 ```sh
 pnpm --dir app/ui install
-pnpm --dir app/ui tauri dev        # aplicativo
-cargo run -p djpro-cli -- --help   # linha de comando
+pnpm --dir app/ui tauri dev           # aplicativo completo
+pnpm --dir app/ui dev                 # só a interface no navegador (abra /?mock para dados simulados)
+cargo run -p djpro-cli -- --help      # linha de comando
+```
+
+Verificações (as mesmas do CI):
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets
+cargo test --workspace
+pnpm --dir app/ui check && pnpm --dir app/ui test && pnpm --dir app/ui lint:i18n
 ```
 
 ## Estrutura
 
 ```
-crates/        núcleo em Rust (domínio, banco, i18n, módulos, integrações, CLI)
-app/src-tauri  aplicativo Tauri (ponte entre núcleo e UI)
+crates/        núcleo em Rust (domínio, banco, análise, i18n, módulos, integrações, CLI)
+app/src-tauri  aplicativo Tauri (ponte entre núcleo e interface)
 app/ui         interface em Svelte 5
-locales/       traduções Fluent (.ftl), compartilhadas por Rust e UI
+locales/       traduções Fluent (.ftl), compartilhadas por Rust e interface
 docs/          especificação e arquitetura
 ```
 
-Detalhes e padrões de código: [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
+- Produto: [docs/ESPECIFICACAO.md](docs/ESPECIFICACAO.md)
+- Código, camadas e decisões: [docs/ARQUITETURA.md](docs/ARQUITETURA.md)
+- Regras para quem contribui (e para agentes): [CLAUDE.md](CLAUDE.md)
+
+## Licença
+
+Ainda não definida: o código é de uso privado do autor por enquanto. O codificador de MP3 (LAME) é LGPL-3.0, usado como biblioteca; veja a nota na especificação (§18).
