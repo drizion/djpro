@@ -25,6 +25,13 @@ allow = [
 ]
 confidence-threshold = 0.9
 
+# LAME (codificador de MP3) é LGPL-3.0: aceito só para estas duas crates, ligadas dinamicamente ao
+# produto como biblioteca; qualquer outra dependência LGPL continua sendo recusada (spec §18).
+exceptions = [
+  { allow = ["LGPL-3.0"], crate = "mp3lame-encoder" },
+  { allow = ["LGPL-3.0"], crate = "mp3lame-sys" },
+]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
