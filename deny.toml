@@ -25,6 +25,9 @@ allow = [
 ]
 confidence-threshold = 0.9
 
+# As crates do próprio DJPro (publish = false, sem licença pública) não entram na checagem.
+private = { ignore = true }
+
 # LAME (codificador de MP3) é LGPL-3.0: aceito só para estas duas crates, ligadas dinamicamente ao
 # produto como biblioteca; qualquer outra dependência LGPL continua sendo recusada (spec §18).
 exceptions = [

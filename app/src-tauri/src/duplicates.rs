@@ -163,6 +163,7 @@ pub(crate) async fn duplicates_resolve(
 }
 
 /// Restaura da lixeira os arquivos de `paths` (o mais recente de cada caminho).
+#[cfg(not(target_os = "macos"))]
 fn restore(paths: &[PathBuf]) -> Result<(), String> {
     let items = trash::os_limited::list().map_err(|e| e.to_string())?;
     let mut chosen = Vec::new();
@@ -175,6 +176,12 @@ fn restore(paths: &[PathBuf]) -> Result<(), String> {
         chosen.push(found.clone());
     }
     trash::os_limited::restore_all(chosen).map_err(|e| e.to_string())
+}
+
+/// A biblioteca de lixeira não restaura itens no macOS: o usuário recupera pelo Finder.
+#[cfg(target_os = "macos")]
+fn restore(_paths: &[PathBuf]) -> Result<(), String> {
+    Err("restaurar da lixeira não é suportado no macOS: recupere os arquivos pelo Finder".into())
 }
 
 fn delete_all(paths: &[PathBuf]) -> Result<(), String> {

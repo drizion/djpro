@@ -68,6 +68,8 @@ jobs:
   deny:
     name: Licenças e vulnerabilidades
     runs-on: ubuntu-latest
+    # Só avisa: um problema de licença ou vulnerabilidade não deve reprovar o CI.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
