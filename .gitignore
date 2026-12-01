@@ -8,3 +8,6 @@ app/src-tauri/gen/
 *.log
 .env
 .claude/settings.local.json
+
+# Dados de demonstração com a biblioteca real (só local)
+app/ui/public/demo/
