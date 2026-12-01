@@ -113,3 +113,31 @@ pub fn run() {
         std::process::exit(1);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// Sem `connect-src` com `ipc:`, o WebView do app instalado bloqueia o canal binário dos
+    /// comandos (waveform) e o tocador; em desenvolvimento a política não vale, então o erro só
+    /// aparecia na versão instalada.
+    #[test]
+    fn csp_allows_the_ipc_and_asset_protocols() {
+        let conf = include_str!("../tauri.conf.json");
+        let csp = conf
+            .lines()
+            .find(|l| l.contains("\"csp\""))
+            .expect("tauri.conf.json tem csp");
+        for needed in [
+            "connect-src",
+            "ipc:",
+            "http://ipc.localhost",
+            "media-src",
+            "asset:",
+            "http://asset.localhost",
+        ] {
+            assert!(
+                csp.contains(needed),
+                "a política de segurança precisa de {needed}"
+            );
+        }
+    }
+}
