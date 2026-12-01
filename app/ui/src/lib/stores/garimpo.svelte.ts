@@ -46,23 +46,50 @@ export const gar = $state({
 });
 
 /** Filtros avançados da sessão, somados ao filtro principal. Dentro de cada grupo vale "ou". */
-export type Refine = { genres: number[]; artists: string[]; bpm: [number, number][]; folder: FolderFilter | null };
-export const refine = $state<Refine>({ genres: [], artists: [], bpm: [], folder: null });
+export type Refine = {
+  genres: number[];
+  artists: string[];
+  bpm: [number, number][];
+  ratings: number[];
+  folder: FolderFilter | null;
+};
+export const refine = $state<Refine>({ genres: [], artists: [], bpm: [], ratings: [], folder: null });
 
 /** Quantos filtros avançados estão ligados. */
 export const refineCount = (): number =>
-  refine.genres.length + refine.artists.length + refine.bpm.length + (refine.folder ? 1 : 0);
+  refine.genres.length + refine.artists.length + refine.bpm.length + refine.ratings.length + (refine.folder ? 1 : 0);
 
 function toggle<T>(list: T[], item: T, same: (a: T, b: T) => boolean = (a, b) => a === b): T[] {
   return list.some((x) => same(x, item)) ? list.filter((x) => !same(x, item)) : [...list, item];
 }
 
 /** Liga/desliga um item de um dos filtros e refaz a fila. */
-export function toggleRefine(kind: 'genres' | 'artists' | 'bpm', value: number | string | [number, number]): void {
-  if (kind === 'genres') refine.genres = toggle(refine.genres, value as number);
-  else if (kind === 'artists') refine.artists = toggle(refine.artists, value as string, (a, b) => a.toLowerCase() === b.toLowerCase());
-  else refine.bpm = toggle(refine.bpm, value as [number, number], (a, b) => a[0] === b[0] && a[1] === b[1]);
-  void start();
+export function toggleRefine(kind: 'genres' | 'artists' | 'bpm' | 'ratings', value: number | string | [number, number]): void {
+  let adding = false;
+  if (kind === 'genres') {
+    adding = !refine.genres.includes(value as number);
+    refine.genres = toggle(refine.genres, value as number);
+  } else if (kind === 'artists') {
+    refine.artists = toggle(refine.artists, value as string, (a, b) => a.toLowerCase() === b.toLowerCase());
+  } else if (kind === 'ratings') {
+    adding = !refine.ratings.includes(value as number);
+    refine.ratings = toggle(refine.ratings, value as number);
+  } else {
+    const v = value as [number, number];
+    adding = !refine.bpm.some((r) => r[0] === v[0] && r[1] === v[1]);
+    refine.bpm = toggle(refine.bpm, v, (a, b) => a[0] === b[0] && a[1] === b[1]);
+  }
+  // Escolher um gênero (BPM, nota) contradiz o filtro principal "Sem gênero" (BPM, nota): ele sai.
+  const conflicting: Record<string, Filter> = { genres: 'no-genre', bpm: 'no-bpm', ratings: 'no-rating' };
+  void start(adding && conflicting[kind] === gar.filter ? 'all' : gar.filter);
+}
+
+/** Troca o filtro principal; escolher "Sem gênero" (BPM, nota) tira o filtro avançado que o contradiz. */
+export function setFilter(filter: Filter): void {
+  if (filter === 'no-genre') refine.genres = [];
+  if (filter === 'no-bpm') refine.bpm = [];
+  if (filter === 'no-rating') refine.ratings = [];
+  void start(filter);
 }
 
 export function setRefineFolder(folder: FolderFilter | null): void {
@@ -71,7 +98,7 @@ export function setRefineFolder(folder: FolderFilter | null): void {
 }
 
 export function clearRefine(): void {
-  Object.assign(refine, { genres: [], artists: [], bpm: [], folder: null });
+  Object.assign(refine, { genres: [], artists: [], bpm: [], ratings: [], folder: null });
   void start();
 }
 
@@ -84,6 +111,7 @@ function queryFor(filter: Filter, offset: number): TrackQuery {
     folder: refine.folder,
     genres: [...refine.genres],
     artists: [...refine.artists],
+    ratings: [...refine.ratings],
     bpm_ranges: refine.bpm.map(([a, b]) => [a, b] as [number, number]),
     sort: 'artist',
     descending: false,

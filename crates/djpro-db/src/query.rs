@@ -80,6 +80,8 @@ pub struct TrackQuery {
     pub genres: Vec<GenreId>,
     /// Qualquer um destes artistas (nome exato, sem diferenciar maiúsculas).
     pub artists: Vec<String>,
+    /// Qualquer uma destas notas (0 = sem nota).
+    pub ratings: Vec<u8>,
     /// BPM dentro de qualquer uma destas faixas (mín, máx), extremos incluídos.
     pub bpm_ranges: Vec<(f64, f64)>,
     pub search: String,
@@ -195,6 +197,16 @@ fn refine_conditions(q: &TrackQuery, conds: &mut Vec<String>, params: &mut Vec<B
             params.push(Box::new(a.clone()));
         }
         conds.push(format!("t.artist COLLATE NOCASE IN ({})", marks.join(",")));
+    }
+    if !q.ratings.is_empty() {
+        let first = params.len() + 1;
+        let marks: Vec<String> = (0..q.ratings.len())
+            .map(|i| format!("?{}", first + i))
+            .collect();
+        for r in &q.ratings {
+            params.push(Box::new(i64::from(*r)));
+        }
+        conds.push(format!("t.rating IN ({})", marks.join(",")));
     }
     if !q.bpm_ranges.is_empty() {
         let mut parts = Vec::new();
@@ -716,6 +728,18 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(both_groups, ["Jealous"]);
+
+        // Notas: "ou" entre elas (0 = sem nota).
+        let rated = t(TrackQuery {
+            ratings: vec![4],
+            ..Default::default()
+        });
+        assert_eq!(rated, ["Hypnotized", "Losing It"]);
+        let rated_or_none = t(TrackQuery {
+            ratings: vec![4, 0],
+            ..Default::default()
+        });
+        assert_eq!(rated_or_none.len(), 4);
 
         let list = artists(&conn, "", 10).unwrap();
         assert_eq!(list.len(), 4);

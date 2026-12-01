@@ -42,6 +42,7 @@
     setShowMarked,
     setShuffle,
     setBpm,
+    setFilter,
     setRefineFolder,
     setGenre,
     setRating,
@@ -302,7 +303,7 @@
       <header class="bar">
         <label class="filter">
           {t('gar-filter')}
-          <select value={gar.filter} onchange={(e) => start(e.currentTarget.value as Filter)}>
+          <select value={gar.filter} onchange={(e) => setFilter(e.currentTarget.value as Filter)}>
             {#each FILTERS as f (f)}<option value={f}>{t(`gar-filter-${f}`)}</option>{/each}
           </select>
         </label>
@@ -358,6 +359,18 @@
                       {genresOpen ? t('genres-less') : t('genres-more', { count: hiddenGenres })}
                     </button>
                   {/if}
+                </div>
+              </div>
+
+              <div class="fgroup">
+                <span class="label">{t('field-rating')}</span>
+                <div class="fchips">
+                  <button class="chip small" class:on={refine.ratings.includes(0)} aria-pressed={refine.ratings.includes(0)} onclick={() => toggleRefine('ratings', 0)}>{t('gar-filter-no-rating')}</button>
+                  {#each [1, 2, 3, 4, 5] as n (n)}
+                    <button class="chip small" class:on={refine.ratings.includes(n)} aria-pressed={refine.ratings.includes(n)} aria-label="{n} ★" onclick={() => toggleRefine('ratings', n)}>
+                      <span class="stars-label">{'★'.repeat(n)}</span>
+                    </button>
+                  {/each}
                 </div>
               </div>
 
@@ -429,6 +442,9 @@
         <div class="active" role="group" aria-label={t('gar-filters-title')}>
           {#each refine.genres as id (id)}
             <button class="chip small on" onclick={() => toggleRefine('genres', id)}>{t('gar-f-genres')}: {genreName(id)}<Icon name="x" size={11} /></button>
+          {/each}
+          {#each refine.ratings as n (n)}
+            <button class="chip small on" onclick={() => toggleRefine('ratings', n)}>{n === 0 ? t('gar-filter-no-rating') : '★'.repeat(n)}<Icon name="x" size={11} /></button>
           {/each}
           {#each refine.bpm as r (r[0] + '-' + r[1])}
             <button class="chip small on" onclick={() => toggleRefine('bpm', r)}>{bpmLabel(r)}<Icon name="x" size={11} /></button>
@@ -1223,6 +1239,10 @@
   }
   .custom input {
     width: 74px;
+  }
+  .stars-label {
+    color: var(--warning);
+    letter-spacing: 1px;
   }
   .link {
     padding: 0;

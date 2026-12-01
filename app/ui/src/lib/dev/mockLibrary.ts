@@ -161,6 +161,7 @@ export const mockLibrary = {
       const names = q.artists.map((a) => a.toLowerCase());
       list = list.filter((t) => t.artist != null && names.includes(t.artist.toLowerCase()));
     }
+    if (q.ratings?.length) list = list.filter((t) => q.ratings?.includes(t.rating));
     if (q.bpm_ranges?.length) {
       list = list.filter((t) => t.bpm != null && q.bpm_ranges?.some(([a, b]) => t.bpm! >= Math.min(a, b) && t.bpm! <= Math.max(a, b)));
     }

@@ -102,6 +102,8 @@ export type TrackQuery = {
   genres?: number[];
   /** Qualquer um destes artistas. */
   artists?: string[];
+  /** Qualquer uma destas notas (0 = sem nota). */
+  ratings?: number[];
   /** BPM dentro de qualquer uma destas faixas [mín, máx]. */
   bpm_ranges?: [number, number][];
   search: string;
