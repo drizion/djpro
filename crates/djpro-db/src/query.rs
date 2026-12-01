@@ -475,6 +475,33 @@ pub fn artists(conn: &Connection, search: &str, limit: u32) -> Result<Vec<Artist
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// BPM (arredondado) com o total de faixas, para sugerir os "BPMs favoritos".
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct BpmCount {
+    pub bpm: i64,
+    pub tracks: i64,
+}
+
+/// BPMs mais comuns da biblioteca (os mais frequentes primeiro).
+///
+/// # Errors
+/// Falha de banco.
+pub fn common_bpms(conn: &Connection, limit: u32) -> Result<Vec<BpmCount>> {
+    let mut stmt = conn.prepare(
+        "SELECT CAST(round(bpm) AS INTEGER) AS b, count(*) AS n FROM track t
+         WHERE bpm IS NOT NULL AND t.status != 'missing'
+           AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
+         GROUP BY b ORDER BY n DESC, b LIMIT ?1",
+    )?;
+    let rows = stmt.query_map([limit.min(50)], |r| {
+        Ok(BpmCount {
+            bpm: r.get(0)?,
+            tracks: r.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// Gênero com contagem de faixas, para a navegação lateral e o gerenciador (spec §11).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct GenreCount {
@@ -740,6 +767,14 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(rated_or_none.len(), 4);
+
+        let common = common_bpms(&conn, 5).unwrap();
+        assert_eq!(
+            common.iter().map(|b| b.tracks).sum::<i64>(),
+            3,
+            "só as faixas com BPM"
+        );
+        assert!(common.iter().any(|b| b.bpm == 125));
 
         let list = artists(&conn, "", 10).unwrap();
         assert_eq!(list.len(), 4);

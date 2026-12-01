@@ -208,7 +208,12 @@ export type BpmOptions = {
   ids: number[] | null;
   /** Andamentos recusados: a análise devolve um diferente deles (reanálise). */
   exclude_bpm?: number[];
+  /** BPMs favoritos: desempatam candidatos parecidos e viram alternativas. */
+  favorite_bpm?: number[];
 };
+
+/** BPM (arredondado) com o total de faixas. */
+export type BpmCount = { bpm: number; tracks: number };
 export type BpmDone = { analyzed: number; failed: number; canceled: boolean };
 
 /** Resultado de gerar o rekordbox.xml (spec §14.2). */
@@ -404,6 +409,7 @@ export const ipc = {
   libraryQuery: (query: TrackQuery) => invoke<TrackPage>('library_query', { query }),
   genresList: () => invoke<GenreCount[]>('genres_list'),
   foldersList: () => invoke<SourceFolders[]>('folders_list'),
+  bpmCommon: (limit = 8) => invoke<BpmCount[]>('bpm_common', { limit }),
   artistsList: (search: string, limit = 40) => invoke<ArtistCount[]>('artists_list', { search, limit }),
   tracksUpdate: (ids: number[], edits: Edit[], origin?: 'garimpo', screen?: string) =>
     invoke<ChangeResult>('tracks_update', { ids, edits, origin, screen }),

@@ -194,6 +194,12 @@ export const mockLibrary = {
     return { total: list.length, rows: list.slice(q.offset, q.offset + (q.limit || 200)).map((t) => ({ ...t })) };
   },
 
+  commonBpms(limit: number): { bpm: number; tracks: number }[] {
+    const counts = new Map<number, number>();
+    for (const t of tracks) if (t.bpm != null && t.status !== 'missing') counts.set(Math.round(t.bpm), (counts.get(Math.round(t.bpm)) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, limit).map(([bpm, n]) => ({ bpm, tracks: n }));
+  },
+
   artists(search: string, limit: number): { name: string; tracks: number }[] {
     const counts = new Map<string, number>();
     for (const t of tracks) if (t.artist && t.status !== 'missing') counts.set(t.artist, (counts.get(t.artist) ?? 0) + 1);

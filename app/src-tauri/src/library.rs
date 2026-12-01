@@ -7,7 +7,9 @@ use djpro_core::{history::Origin, ids::TrackId};
 use djpro_db::{
     edit::{self, ActionSummary, Edit, Field},
     history::{self, EntityHistoryEntry},
-    query::{self, ArtistCount, GenreCount, SourceFolders, TrackPage, TrackQuery, TrackRow},
+    query::{
+        self, ArtistCount, BpmCount, GenreCount, SourceFolders, TrackPage, TrackQuery, TrackRow,
+    },
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -26,6 +28,15 @@ pub(crate) fn library_query(state: State<'_, AppState>, query: TrackQuery) -> Ip
 #[tauri::command]
 pub(crate) fn genres_list(state: State<'_, AppState>) -> IpcResult<Vec<GenreCount>> {
     state.with_db(|c| query::genres_with_counts(c))
+}
+
+/// BPMs mais comuns da biblioteca, para sugerir como favoritos nos Ajustes.
+#[tauri::command]
+pub(crate) fn bpm_common(
+    state: State<'_, AppState>,
+    limit: Option<u32>,
+) -> IpcResult<Vec<BpmCount>> {
+    state.with_db(|c| query::common_bpms(c, limit.unwrap_or(8)))
 }
 
 /// Artistas da biblioteca para o filtro do Garimpo; `search` filtra por trecho do nome.

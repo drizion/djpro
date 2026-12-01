@@ -41,6 +41,9 @@ pub(crate) struct BpmOptions {
     /// Andamentos já recusados: a análise devolve um diferente deles (reanálise).
     #[serde(default)]
     exclude_bpm: Vec<f64>,
+    /// BPMs favoritos do usuário (ajudam a decidir e viram alternativas).
+    #[serde(default)]
+    favorite_bpm: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -139,6 +142,12 @@ fn run(
             max_bpm: options.max_bpm,
         },
         exclude: options.exclude_bpm.clone(),
+        favorites: options
+            .favorite_bpm
+            .iter()
+            .copied()
+            .filter(|b| (30.0..=320.0).contains(b))
+            .collect(),
     };
 
     let (tx, rx) = std::sync::mpsc::channel();

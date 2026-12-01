@@ -350,6 +350,22 @@ const EXCLUDE_TOLERANCE: f64 = 0.03;
 /// Separação mínima (fração) entre andamentos sugeridos como alternativas.
 const ALTERNATIVE_SPACING: f64 = 0.06;
 const MAX_ALTERNATIVES: usize = 3;
+/// BPMs favoritos do DJ: quanto a pontuação de um andamento perto de um favorito sobe (no máximo).
+const FAVORITE_BOOST: f64 = 0.15;
+/// Largura (fração do andamento) em que o favorito ainda ajuda; fora disso a ajuda some.
+const FAVORITE_WIDTH: f64 = 0.015;
+/// Se o resultado cai a menos disto (em BPM) de um favorito, vira exatamente o favorito.
+const FAVORITE_SNAP_BPM: f64 = 0.15;
+
+/// Multiplicador de pontuação de um andamento: 1,0 longe dos favoritos até `1 + FAVORITE_BOOST` em
+/// cima de um. É só um desempate favorável; um andamento fraco não vira o escolhido por isso.
+fn favorite_factor(bpm: f64, favorites: &[f64]) -> f64 {
+    let w = favorites
+        .iter()
+        .map(|&f| (-0.5 * ((bpm - f) / (f * FAVORITE_WIDTH)).powi(2)).exp())
+        .fold(0.0, f64::max);
+    1.0 + FAVORITE_BOOST * w
+}
 
 fn near(a: f64, b: f64, tolerance: f64) -> bool {
     (a - b).abs() <= b * tolerance
@@ -374,6 +390,22 @@ pub fn analyze_excluding(
     cfg: &BpmConfig,
     exclude: &[f64],
 ) -> Result<BpmResult, Error> {
+    analyze_with(pcm, sample_rate, cfg, exclude, &[])
+}
+
+/// Como [`analyze_excluding`], também com os BPMs **favoritos** do DJ: andamentos perto deles
+/// ganham um pequeno bônus (desempate entre candidatos parecidos, como 98 e 130), um resultado a
+/// menos de 0,15 BPM de um favorito é ajustado para ele e os favoritos viram alternativas.
+///
+/// # Errors
+/// [`Error::TooShort`] para faixas com menos de 8 s.
+pub fn analyze_with(
+    pcm: &[f32],
+    sample_rate: u32,
+    cfg: &BpmConfig,
+    exclude: &[f64],
+    favorites: &[f64],
+) -> Result<BpmResult, Error> {
     let excluded = |bpm: f64| exclude.iter().any(|&e| near(bpm, e, EXCLUDE_TOLERANCE));
     let duration_ms = pcm.len() as u64 * 1000 / u64::from(sample_rate.max(1));
     if duration_ms < MIN_DURATION_MS {
@@ -396,7 +428,7 @@ pub fn analyze_excluding(
         let score = own + 0.5 * double + 0.25 * half;
         background.push(own);
         let prior = (-0.5 * ((bpm / PRIOR_CENTER).log2() / PRIOR_SIGMA_OCTAVES).powi(2)).exp();
-        let weighted = score * (0.7 + 0.3 * prior);
+        let weighted = score * (0.7 + 0.3 * prior) * favorite_factor(bpm, favorites);
         curve.push((bpm, weighted));
         if !excluded(bpm) && weighted > best.1 {
             best = (bpm, weighted);
@@ -420,6 +452,14 @@ pub fn analyze_excluding(
         candidate += 0.05;
     }
 
+    // Perto de um favorito, o resultado é o favorito (mesmo valor exato em toda a biblioteca).
+    if let Some(&fav) = favorites
+        .iter()
+        .find(|&&f| (top_bpm - f).abs() <= FAVORITE_SNAP_BPM)
+    {
+        top_bpm = fav;
+    }
+
     // 3. Confiança: o quanto o melhor andamento se destaca dos demais. Com ruído (ou música sem
     //    pulso) todos os andamentos pontuam parecido e o contraste fica perto de 1.
     let mean_bg = background.iter().sum::<f64>() / background.len().max(1) as f64;
@@ -432,7 +472,34 @@ pub fn analyze_excluding(
     let confidence = (1.0 - (-(contrast - 1.0) * CONFIDENCE_SLOPE).exp()).clamp(0.0, 1.0) as f32;
 
     // Alternativas: os outros picos da curva, longe do escolhido e entre si.
-    let alternatives = alternative_peaks(&curve, top_bpm, best.1, confidence, &excluded);
+    let mut alternatives = alternative_peaks(&curve, top_bpm, best.1, confidence, &excluded);
+    // Os favoritos dentro da faixa viram alternativas (no lugar de um pico vizinho, se houver), com
+    // a força que têm na curva.
+    for &fav in favorites {
+        if !(cfg.min_bpm..=cfg.max_bpm).contains(&fav)
+            || near(fav, top_bpm, ALTERNATIVE_SPACING)
+            || excluded(fav)
+        {
+            continue;
+        }
+        let nearest = curve
+            .iter()
+            .min_by(|x, y| (x.0 - fav).abs().total_cmp(&(y.0 - fav).abs()))
+            .map_or(0.0, |c| c.1);
+        let ratio = if best.1 > 1e-9 {
+            (nearest / best.1).min(1.0)
+        } else {
+            0.0
+        };
+        let peak = alternatives
+            .iter()
+            .filter(|&&(o, _)| near(fav, o, ALTERNATIVE_SPACING))
+            .map(|&(_, c)| c)
+            .fold(0.0_f32, f32::max);
+        alternatives.retain(|&(o, _)| !near(fav, o, ALTERNATIVE_SPACING));
+        alternatives.push((fav, (confidence * ratio as f32).max(peak)));
+    }
+    alternatives.sort_by(|a, b| b.1.total_cmp(&a.1));
 
     // 4. Qual batida é o tempo 1 (compasso) e onde começam as frases.
     let period = fr * 60.0 / top_bpm;
@@ -605,6 +672,33 @@ mod tests {
             let p = circ(phrase, offset * 1000.0, 16.0 * beat_ms);
             assert!(p < 40.0, "offset {offset}: frase em {phrase} ms");
         }
+    }
+
+    #[test]
+    fn favorites_snap_close_results_and_boost_only_nearby_tempos() {
+        // Perto de um favorito o bônus é máximo; longe, nenhum.
+        let near = favorite_factor(130.0, &[130.0]);
+        assert!((near - (1.0 + FAVORITE_BOOST)).abs() < 1e-9);
+        assert!((favorite_factor(98.0, &[130.0]) - 1.0).abs() < 1e-6);
+        assert!((favorite_factor(100.0, &[]) - 1.0).abs() < 1e-12);
+
+        // O resultado de uma faixa de 130,1 BPM vira exatamente o favorito 130.
+        let pcm = track(130.1, 40.0, 0.2);
+        let r = analyze_with(&pcm, RATE, &BpmConfig::default(), &[], &[130.0]).unwrap();
+        assert!((r.bpm - 130.0).abs() < f64::EPSILON, "{}", r.bpm);
+        // Sem favoritos, fica o valor medido.
+        let plain = analyze(&pcm, RATE, &BpmConfig::default()).unwrap();
+        assert!((plain.bpm - 130.0).abs() < 1.0);
+
+        // Favorito que não é o andamento da faixa vira alternativa, nunca o resultado.
+        let other = analyze_with(&pcm, RATE, &BpmConfig::default(), &[], &[98.0]).unwrap();
+        assert!((other.bpm - 130.0).abs() < 1.0, "{}", other.bpm);
+        assert!(
+            other
+                .alternatives
+                .iter()
+                .any(|&(b, _)| (b - 98.0).abs() < 0.01)
+        );
     }
 
     #[test]

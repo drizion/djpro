@@ -122,7 +122,7 @@
             {#if sug}
               <span class="c-bpm sug num" title={t('bpm-suggested-hint', { percent: Math.round(sug.confidence * 100) })}>
                 <Icon name="sparkle" size={12} />
-                <span>{Number(sug.value_json).toFixed(0)}</span>
+                <span>{Number.isInteger(Number(sug.value_json)) ? Number(sug.value_json) : Number(sug.value_json).toFixed(1)}</span>
                 <button
                   class="mini ok"
                   aria-label={t('bpm-accept')}

@@ -3,7 +3,7 @@
 //! A faixa de BPM aceita (padrão 75–165) é o que decide entre meio e dobro; gêneros rápidos,
 //! como drum & bass, pedem uma faixa própria (160–180).
 
-use djpro_analysis::bpm::{BPM_VERSION, BpmConfig, analyze_excluding};
+use djpro_analysis::bpm::{BPM_VERSION, BpmConfig, analyze_with};
 
 use crate::{Cost, Error, Field, Input, Manifest, Module, Suggestion, TrackView, Trigger, Value};
 
@@ -15,6 +15,8 @@ pub struct BpmModule {
     pub config: BpmConfig,
     /// Andamentos já recusados: a análise procura um diferente deles (até 3% de distância).
     pub exclude: Vec<f64>,
+    /// BPMs favoritos do DJ: ajudam a decidir entre candidatos parecidos.
+    pub favorites: Vec<f64>,
 }
 
 const MANIFEST: Manifest = Manifest {
@@ -37,8 +39,14 @@ impl Module for BpmModule {
             module: ID,
             input: Input::PcmMono22k,
         })?;
-        let r = analyze_excluding(pcm, track.sample_rate, &self.config, &self.exclude)
-            .map_err(|e| Error::Other(e.to_string()))?;
+        let r = analyze_with(
+            pcm,
+            track.sample_rate,
+            &self.config,
+            &self.exclude,
+            &self.favorites,
+        )
+        .map_err(|e| Error::Other(e.to_string()))?;
         Ok(vec![Suggestion {
             field: Field::Bpm,
             value: Value::Number(r.bpm),

@@ -400,7 +400,27 @@ function loadConfidence(): number {
 }
 
 /** Mínimo de confiança (0,5–1) das sugestões aceitas em lote; ajustável nos Ajustes. */
-export const bpmPref = $state({ confidence: loadConfidence() });
+const FAVORITES_KEY = 'djpro.bpmFavorites';
+
+function loadFavorites(): number[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(FAVORITES_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((n): n is number => typeof n === 'number' && n >= 30 && n <= 320) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Confiança mínima do lote e BPMs favoritos (os andamentos que o DJ mais usa). */
+export const bpmPref = $state({ confidence: loadConfidence(), favorites: loadFavorites() });
+
+/** Liga/desliga um BPM favorito (ordenado, sem repetir). */
+export function toggleFavoriteBpm(bpm: number): void {
+  const v = Math.round(bpm * 100) / 100;
+  const next = bpmPref.favorites.includes(v) ? bpmPref.favorites.filter((b) => b !== v) : [...bpmPref.favorites, v];
+  bpmPref.favorites = next.sort((a, b) => a - b);
+  localStorage.setItem(FAVORITES_KEY, JSON.stringify(bpmPref.favorites));
+}
 
 export function setBpmConfidence(fraction: number): void {
   const v = Math.min(1, Math.max(0.5, Math.round(fraction * 100) / 100));
@@ -438,7 +458,7 @@ export async function reanalyzeBpm(trackId: number, range: BpmRange = 'default')
 export async function analyzeBpm(range: BpmRange, ids?: number[], exclude: number[] = []): Promise<void> {
   try {
     lib.bpmJob = { done: 0, total: 0 };
-    await ipc.bpmStart({ only_missing: !ids, ...bpmRanges[range], ids: ids ?? null, exclude_bpm: exclude });
+    await ipc.bpmStart({ only_missing: !ids, ...bpmRanges[range], ids: ids ?? null, exclude_bpm: exclude, favorite_bpm: [...bpmPref.favorites] });
   } catch (e) {
     lib.bpmJob = null;
     fail(e);

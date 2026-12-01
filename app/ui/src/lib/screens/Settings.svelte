@@ -6,7 +6,9 @@
   import Icon from '../components/ui/Icon.svelte';
   import { t } from '../i18n';
   import type { Theme, ThemeColors } from '../themes';
-  import { BPM_BATCH_CONFIDENCE, bpmPref, setBpmConfidence } from '../stores/library.svelte';
+  import { onMount } from 'svelte';
+  import { ipc, type BpmCount } from '../ipc';
+  import { BPM_BATCH_CONFIDENCE, bpmPref, setBpmConfidence, toggleFavoriteBpm } from '../stores/library.svelte';
   import { toast } from '../stores/toast.svelte';
   import {
     TOKENS,
@@ -22,6 +24,19 @@
     setActive,
     setColor,
   } from '../stores/theme.svelte';
+
+  // BPMs favoritos: lista própria + sugestões tiradas das faixas que já têm BPM.
+  let favText = $state('');
+  let common = $state<BpmCount[]>([]);
+  onMount(() => {
+    void ipc.bpmCommon(8).then((c) => (common = c)).catch(() => {});
+  });
+
+  function addFavorite(): void {
+    const n = Number(favText.replace(',', '.'));
+    favText = '';
+    if (n >= 30 && n <= 320 && !bpmPref.favorites.includes(Math.round(n * 100) / 100)) toggleFavoriteBpm(n);
+  }
 
   let importText = $state('');
   let showExport = $state(false);
@@ -83,6 +98,40 @@
         </Button>
       </div>
       <p class="muted">{t('settings-bpm-confidence-hint')}</p>
+    </div>
+
+    <div class="pref">
+      <span class="plabel">{t('settings-bpm-favorites')}</span>
+      <p class="muted">{t('settings-bpm-favorites-hint')}</p>
+      <div class="favs" role="group" aria-label={t('settings-bpm-favorites')}>
+        {#each bpmPref.favorites as b (b)}
+          <button class="fav on" aria-label="{t('gar-f-remove')}: {b}" onclick={() => toggleFavoriteBpm(b)}>
+            <span class="num">{b}</span><Icon name="x" size={11} />
+          </button>
+        {:else}
+          <span class="muted">{t('settings-bpm-favorites-empty')}</span>
+        {/each}
+        <input
+          class="num favinput"
+          inputmode="decimal"
+          autocomplete="off"
+          placeholder="130"
+          aria-label={t('settings-bpm-favorites-add')}
+          bind:value={favText}
+          onkeydown={(e) => e.key === 'Enter' && addFavorite()}
+        />
+        <Button kind="ghost" disabled={!favText.trim()} onclick={addFavorite}>{t('settings-bpm-favorites-add')}</Button>
+      </div>
+      {#if common.filter((c) => !bpmPref.favorites.includes(c.bpm)).length}
+        <p class="muted small">{t('settings-bpm-favorites-library')}</p>
+        <div class="favs">
+          {#each common.filter((c) => !bpmPref.favorites.includes(c.bpm)) as c (c.bpm)}
+            <button class="fav" onclick={() => toggleFavoriteBpm(c.bpm)}>
+              <span class="num">+ {c.bpm}</span><span class="dim num">{c.tracks}</span>
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
 
     <h2>{t('theme-title')}</h2>
@@ -349,6 +398,51 @@
   .conf-row input {
     flex: 1;
     accent-color: var(--accent);
+  }
+  .plabel {
+    display: block;
+    margin-top: 18px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .favs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 0;
+  }
+  .fav {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .fav.on {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .fav .dim {
+    color: var(--text-dim);
+    font-size: 11px;
+  }
+  .favinput {
+    width: 70px;
+    height: 28px;
+    padding: 0 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text);
+    font-size: 12.5px;
   }
   .pct {
     min-width: 40px;
