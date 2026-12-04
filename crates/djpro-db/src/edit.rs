@@ -30,10 +30,12 @@ pub enum Field {
     Comment,
     /// "Para revisar/remover" (Garimpo): `1` marcada, vazio/`0` não. Não vai para as tags.
     Review,
+    /// Capa: id da imagem (`djpro_db::artwork`); vazio remove a capa.
+    Artwork,
 }
 
 impl Field {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Title,
         Self::Artist,
         Self::Album,
@@ -45,6 +47,7 @@ impl Field {
         Self::Year,
         Self::Comment,
         Self::Review,
+        Self::Artwork,
     ];
 
     /// Nome estável (histórico, IPC, i18n `field-<chave>`).
@@ -61,6 +64,7 @@ impl Field {
             Self::Year => "year",
             Self::Comment => "comment",
             Self::Review => "review",
+            Self::Artwork => "artwork",
         }
     }
 
@@ -82,6 +86,7 @@ impl Field {
             Self::Year => "CAST(year AS TEXT)",
             Self::Comment => "comment",
             Self::Review => "CAST(review AS TEXT)",
+            Self::Artwork => "CAST(artwork_id AS TEXT)",
         }
     }
 }
@@ -124,6 +129,13 @@ fn normalize(field: Field, value: Option<&str>) -> Result<Option<String>> {
             }
             format!("{n:.2}")
         }
+        Field::Artwork => {
+            let n: i64 = v.parse().map_err(|_| invalid())?;
+            if n <= 0 {
+                return Err(invalid());
+            }
+            n.to_string()
+        }
         Field::Year => {
             let n: i32 = v.parse().map_err(|_| invalid())?;
             if !(1900..=2100).contains(&n) {
@@ -163,6 +175,16 @@ pub(crate) fn write_field(
         Field::Key => "musical_key",
         Field::Year => "year",
         Field::Comment => "comment",
+        Field::Artwork => {
+            // `artwork_edited` diz à gravação de tags que as imagens do arquivo devem mudar.
+            let art: Option<i64> = value.and_then(|v| v.parse().ok());
+            tx.execute(
+                "UPDATE track SET artwork_id = ?1, artwork_edited = 1, dirty = 1, updated_at = ?2
+                 WHERE id = ?3",
+                params![art, now, id.0],
+            )?;
+            return Ok(());
+        }
         Field::Review => {
             // Só marca a faixa na lista: não é metadado do arquivo, então não fica pendente.
             tx.execute(

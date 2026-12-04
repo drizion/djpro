@@ -1,6 +1,8 @@
 //! Tags: leitura e escrita por formato (lofty), mapeamento centralizado de campos
 //! (nota → POPM, BPM → TBPM, tom → TKEY, gênero → TCON...) e instantâneo das tags originais
-//! para backup antes da primeira gravação (spec §10.6).
+//! para backup antes da primeira gravação (spec §10.6). Capa em [`artwork`] (spec §10.5).
+
+pub mod artwork;
 
 use std::{
     borrow::Cow,
@@ -38,6 +40,8 @@ pub enum Error {
     },
     #[error("este formato não aceita tags")]
     NoTag,
+    #[error("imagem inválida: {0}")]
+    Image(String),
 }
 
 impl Error {
@@ -48,6 +52,7 @@ impl Error {
             Self::Read { .. } => "decode",
             Self::Write { .. } | Self::NoTag => "tag-write",
             Self::Io { .. } => "io",
+            Self::Image(_) => "image",
         }
     }
 }
@@ -79,6 +84,10 @@ pub struct TagData {
     /// Nota em estrelas (1–5). `None` = sem nota.
     pub rating: Option<u8>,
     pub has_artwork: bool,
+    /// Hash da capa que estava no arquivo, guardada no cache da área (só no instantâneo de
+    /// backup; preenchido por quem grava, para poder restaurar a imagem original).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artwork_hash: Option<String>,
 }
 
 /// Resultado da leitura de um arquivo.
@@ -90,7 +99,7 @@ pub struct FileInfo {
 
 /// Tipo de tag preferido por formato. WAV e AIFF usam `ID3v2` (é o que Rekordbox, Serato e
 /// CDJs leem); o `RIFF INFO` não guarda BPM, tom nem nota.
-fn preferred_type(file: &TaggedFile) -> TagType {
+pub(crate) fn preferred_type(file: &TaggedFile) -> TagType {
     match file.file_type() {
         FileType::Wav | FileType::Aiff => TagType::Id3v2,
         _ => file.primary_tag_type(),
@@ -149,6 +158,7 @@ fn tag_data(tag: &Tag) -> TagData {
         key: item(ItemKey::InitialKey),
         rating: tag.ratings().next().map(|r| r.rating() as u8),
         has_artwork: !tag.pictures().is_empty(),
+        artwork_hash: None,
     }
 }
 
@@ -188,6 +198,8 @@ pub struct TagWrite {
     pub key: Option<String>,
     /// Estrelas, 0 = sem nota.
     pub rating: u8,
+    /// Capa: manter, trocar ou remover.
+    pub artwork: artwork::ArtworkWrite,
 }
 
 impl From<&TagData> for TagWrite {
@@ -204,6 +216,7 @@ impl From<&TagData> for TagWrite {
             bpm: d.bpm,
             key: d.key.clone(),
             rating: d.rating.unwrap_or(0),
+            artwork: artwork::ArtworkWrite::Keep,
         }
     }
 }
@@ -295,7 +308,8 @@ fn write_with(path: &Path, w: &TagWrite, options: WriteOptions) -> Result<bool, 
     let tag = tagged.tag_mut(kind).ok_or(Error::NoTag)?;
     let before = tag_data(tag);
     apply(tag, w);
-    if tag_data(tag) == before {
+    let artwork_changed = artwork::apply(tag, &w.artwork);
+    if !artwork_changed && tag_data(tag) == before {
         return Ok(false);
     }
 
@@ -386,7 +400,47 @@ mod tests {
             bpm: Some(126.0),
             key: Some("8A".into()),
             rating: 4,
+            artwork: artwork::ArtworkWrite::Keep,
         }
+    }
+
+    #[test]
+    fn artwork_set_replace_and_remove() {
+        use artwork::{ArtworkWrite, embedded};
+        let dir = tempfile::tempdir().unwrap();
+        let p = wav(dir.path(), "a.wav");
+        assert_eq!(embedded(&p).unwrap(), None);
+
+        let one = artwork::tests_png(40, 40);
+        let set = |data: &Vec<u8>| TagWrite {
+            artwork: ArtworkWrite::Set(data.clone()),
+            ..full()
+        };
+        assert!(write(&p, &set(&one)).unwrap());
+        assert_eq!(embedded(&p).unwrap().as_ref(), Some(&one));
+        assert!(read(&p).unwrap().tags.has_artwork);
+        // A mesma imagem não regrava o arquivo.
+        assert!(!write(&p, &set(&one)).unwrap());
+
+        // Trocar substitui (continua uma imagem só); ID3v2.3 também guarda.
+        let two = artwork::tests_png(50, 20);
+        assert!(write_id3v23(&p, &set(&two)).unwrap());
+        assert_eq!(embedded(&p).unwrap().as_ref(), Some(&two));
+
+        // Manter não mexe; remover tira.
+        assert!(!write(&p, &full()).unwrap());
+        assert!(
+            write(
+                &p,
+                &TagWrite {
+                    artwork: ArtworkWrite::Remove,
+                    ..full()
+                }
+            )
+            .unwrap()
+        );
+        assert_eq!(embedded(&p).unwrap(), None);
+        assert!(!read(&p).unwrap().tags.has_artwork);
     }
 
     #[test]

@@ -472,7 +472,8 @@ fn plausible(field: Field, v: &str) -> bool {
         Field::Bpm => v.parse::<f64>().is_ok_and(|n| (40.0..=300.0).contains(&n)),
         Field::Rating => v.parse::<u8>().is_ok_and(|n| n <= 5),
         Field::Year => v.parse::<i32>().is_ok_and(|n| (1900..=2100).contains(&n)),
-        Field::Review => false,
+        // Ids de capa são locais à área de trabalho: não viajam no manifesto.
+        Field::Review | Field::Artwork => false,
         _ => !v.trim().is_empty(),
     }
 }
@@ -490,7 +491,7 @@ fn current(conn: &Connection, id: TrackId, field: Field) -> Result<Option<String
         Field::Key => "musical_key",
         Field::Year => "CAST(year AS TEXT)",
         Field::Comment => "comment",
-        Field::Review => return Ok(None),
+        Field::Review | Field::Artwork => return Ok(None),
     };
     let v: Option<String> = conn.query_row(
         &format!("SELECT {col} FROM track WHERE id = ?1"),

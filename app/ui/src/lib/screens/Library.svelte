@@ -13,7 +13,7 @@
   import Icon from '../components/ui/Icon.svelte';
   import Splitter from '../components/ui/Splitter.svelte';
   import { fmt, t } from '../i18n';
-  import { ipc, onBpmEvents } from '../ipc';
+  import { ipc, onArtworkDone, onBpmEvents } from '../ipc';
   import type { TrackRow } from '../ipc';
   import {
     DIVIDER,
@@ -34,6 +34,7 @@
     bpmRanges,
     bpmPref,
     highConfidence,
+    onArtworkRead,
     onBpmDone,
     onBpmProgress,
     type BpmRange,
@@ -71,7 +72,12 @@
       done: (d) => void onBpmDone(d.analyzed, d.failed),
       failed: () => void onBpmDone(0, 0),
     }).then((u) => (off = u));
-    return () => off?.();
+    let offArt: (() => void) | undefined;
+    void onArtworkDone((d) => onArtworkRead(d.found)).then((u) => (offArt = u));
+    return () => {
+      off?.();
+      offArt?.();
+    };
   });
 
   function inField(e: KeyboardEvent): boolean {

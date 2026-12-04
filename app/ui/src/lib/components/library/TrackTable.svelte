@@ -11,6 +11,7 @@
     ensureRange,
     isSelected,
     acceptSuggestions,
+    coverUrl,
     lib,
     reanalyzeBpm,
     rowAt,
@@ -76,6 +77,7 @@
  <div class="inner">
   <div class="head" role="row">
     <span class="c-dot"></span>
+    <span class="c-art"></span>
     {#each cols as c (c.label)}
       <button
         class={c.cls}
@@ -113,6 +115,8 @@
         >
           {#if r}
             <span class="c-dot">{#if r.dirty}<i class="dirty" title={t('inspector-not-written')}></i>{/if}</span>
+            {@const cover = coverUrl(r.artwork)}
+            <span class="c-art">{#if cover}<img src={cover} alt="" loading="lazy" draggable="false" />{/if}</span>
             <span class="c-title">{r.title ?? r.rel_path.split('/').pop()}</span>
             <span class="c-artist muted">{r.artist ?? ''}</span>
             <span class="c-genre">
@@ -176,13 +180,13 @@
     display: grid;
     grid-template-rows: 28px 1fr;
     height: 100%;
-    min-width: 772px;
+    min-width: 804px;
     min-height: 0;
   }
   .head,
   .row {
     display: grid;
-    grid-template-columns: 22px minmax(120px, 2fr) minmax(90px, 1.4fr) 110px 96px 44px 90px 54px 72px;
+    grid-template-columns: 22px 24px minmax(120px, 2fr) minmax(90px, 1.4fr) 110px 96px 44px 90px 54px 72px;
     align-items: center;
     column-gap: 8px;
     padding: 0 12px 0 4px;
@@ -270,6 +274,22 @@
   .c-dot {
     display: flex;
     justify-content: center;
+  }
+  .c-art {
+    display: flex;
+    width: 24px;
+    height: 24px;
+    border-radius: 3px;
+    background: var(--surface-2);
+  }
+  .head .c-art {
+    background: none;
+  }
+  .c-art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 3px;
   }
   .dirty {
     width: 6px;

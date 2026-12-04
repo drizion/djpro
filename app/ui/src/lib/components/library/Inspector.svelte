@@ -2,6 +2,7 @@
      aparecem como ‹vários›; só o campo alterado é gravado, em todas as selecionadas. -->
 <script lang="ts">
   import Stars from '../Stars.svelte';
+  import CoverPanel from './CoverPanel.svelte';
   import Icon from '../ui/Icon.svelte';
   import { t } from '../../i18n';
   import type { Field, TrackRow } from '../../ipc';
@@ -83,6 +84,8 @@
       <h2>{single ? (single.title ?? single.rel_path.split('/').pop()) : t('inspector-tracks', { count: rows.length })}</h2>
       {#if single?.artist}<p class="muted">{single.artist}</p>{/if}
     </header>
+
+    <CoverPanel {rows} />
 
     {#key rows.map((r) => `${r.id}:${valueOf(r, 'title')}${valueOf(r, 'genre')}${valueOf(r, 'bpm')}${r.rating}`).join()}
       {#each textFields as { f } (f)}

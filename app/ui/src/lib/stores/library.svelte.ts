@@ -3,6 +3,7 @@
  * seleção, gêneros, edição e desfazer/refazer (spec §4.4).
  */
 import {
+  artworkThumbUrl,
   ipc,
   isIpcError,
   onTagsProgress,
@@ -53,6 +54,10 @@ export const lib = $state<{
   suggestions: PendingSuggestion[];
   /** Análise de BPM em andamento. */
   bpmJob: { done: number; total: number } | null;
+  /** Pasta das capas no cache (`null` até carregar ou sem backend). */
+  artworkDir: string | null;
+  /** Normalizar capas novas para CDJ/XDJ (JPEG quadrado até 800 px). */
+  artworkNormalize: boolean;
 }>({
   query: { view: 'all', genre: null, folder: null, search: '', sort: 'artist', descending: false, offset: 0, limit: PAGE },
   total: 0,
@@ -71,6 +76,8 @@ export const lib = $state<{
   loading: false,
   suggestions: [],
   bpmJob: null,
+  artworkDir: null,
+  artworkNormalize: localStorage.getItem('djpro.artworkNormalize') !== '0',
 });
 
 /** Geração da consulta: respostas de consultas antigas são descartadas. */
@@ -140,7 +147,15 @@ export async function refreshSidebar(): Promise<void> {
 }
 
 export async function initLibrary(): Promise<void> {
-  await Promise.all([reload(), refreshSidebar()]);
+  await Promise.all([reload(), refreshSidebar(), loadArtworkDir()]);
+}
+
+async function loadArtworkDir(): Promise<void> {
+  try {
+    lib.artworkDir = (await ipc.artworkDir()) || null;
+  } catch (e) {
+    console.error(e);
+  }
 }
 
 export function setView(view: View, genre: number | null = null): void {
@@ -498,4 +513,67 @@ export async function rejectSuggestions(ids: number[]): Promise<void> {
   } catch (e) {
     fail(e);
   }
+}
+
+// ---- Capa (spec §10.5) ----
+
+/** URL da miniatura da capa, ou `null` se a faixa não tem capa. */
+export function coverUrl(hash: string | null): string | null {
+  return hash && lib.artworkDir ? artworkThumbUrl(lib.artworkDir, hash) : null;
+}
+
+export function setArtworkNormalize(on: boolean): void {
+  lib.artworkNormalize = on;
+  localStorage.setItem('djpro.artworkNormalize', on ? '1' : '0');
+}
+
+/** Aplica a imagem (id do cache) como capa das faixas; `null` remove. Uma ação no histórico. */
+export async function setArtwork(artworkId: number | null, ids: number[]): Promise<void> {
+  await applyEdits([{ field: 'artwork', value: artworkId == null ? null : String(artworkId) }], ids);
+}
+
+/** Importa uma imagem por `load` e aplica nas faixas. Devolve `false` se não havia imagem. */
+async function importAndApply(load: () => Promise<{ id: number } | null>, ids: number[]): Promise<boolean> {
+  try {
+    const art = await load();
+    if (!art) return false;
+    await setArtwork(art.id, ids);
+    return true;
+  } catch (e) {
+    fail(e);
+    return true;
+  }
+}
+
+export function artworkFromFile(path: string, ids: number[]): Promise<boolean> {
+  return importAndApply(() => ipc.artworkImportFile(path, lib.artworkNormalize), ids);
+}
+
+export function artworkFromBytes(bytes: Uint8Array, ids: number[]): Promise<boolean> {
+  return importAndApply(() => ipc.artworkImportBytes(bytes, lib.artworkNormalize), ids);
+}
+
+/** Procura `cover.jpg`/`folder.jpg`… na pasta da primeira faixa e aplica em todas. */
+export async function artworkFromFolder(ids: number[]): Promise<void> {
+  const [first] = ids;
+  if (first == null) return;
+  const found = await importAndApply(() => ipc.artworkFromFolder(first, lib.artworkNormalize), ids);
+  if (!found) toast(t('cover-folder-none'));
+}
+
+/** Normaliza as capas das faixas (JPEG quadrado até 800 px). */
+export async function normalizeArtwork(ids: number[]): Promise<void> {
+  try {
+    const res = await ipc.artworkNormalize(ids);
+    if (!res.action) return toast(t('cover-normalize-none'));
+    afterChange(res);
+    toast(describe(res));
+  } catch (e) {
+    fail(e);
+  }
+}
+
+/** Fim da leitura das capas embutidas: as linhas visíveis ganham a capa. */
+export function onArtworkRead(found: number): void {
+  if (found > 0) void reload();
 }

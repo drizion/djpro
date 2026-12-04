@@ -114,7 +114,8 @@ pub fn upsert_scanned(
             mtime = excluded.mtime, format = excluded.format, bitrate = excluded.bitrate,
             sample_rate = excluded.sample_rate, bit_depth = excluded.bit_depth,
             channels = excluded.channels, duration_ms = excluded.duration_ms,
-            status = excluded.status, updated_at = excluded.updated_at",
+            status = excluded.status, updated_at = excluded.updated_at,
+            artwork_checked = 0",
     )?;
     for t in tracks {
         let genre_id = if let Some(name) = &t.genre {

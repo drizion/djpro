@@ -29,6 +29,7 @@ Baixe o instalador na página de **[Releases](https://github.com/drizion/djpro/r
 - **Áreas de trabalho** (`.djpro`): várias pastas de músicas por área, com subpastas; pastas podem ser tiradas do fluxo sem perder o que já foi analisado; lista de áreas recentes.
 - **Biblioteca**: tabela rápida (milhares de faixas), busca com sintaxe (`bpm:124-128 genero:house nota>=3`), filtros, navegação por gênero (favoritos e "ler mais") e por pasta, painéis redimensionáveis e ocultáveis.
 - **Metadados**: edição na tabela e em lote, extrair artista e título do nome do arquivo, gravação nas tags dos arquivos com progresso e botão de parar, histórico completo com desfazer/refazer.
+- **Capa**: ver na tabela e no inspetor; trocar por arquivo, colando ou pela imagem da pasta (`cover.jpg`, `folder.jpg`); aplicar a mesma capa em várias faixas; normalizar para CDJ/XDJ (JPEG quadrado até 800 px); busca `sem:capa`. Vai para as tags e para o MP3 convertido, com desfazer.
 - **Waveform e cues**: waveform com grade de tempos, tempo 1 e frases, atalho `'` para marcar o primeiro tempo, hot cues e cues de memória ligados à gravação (valem para o WAV e para o MP3 convertido).
 - **BPM**: detecção automática com tempo 1 e início de frase, sugestões que você aceita ou recusa, reanálise "não é esse", BPMs alternativos quando a confiança é baixa e **BPMs favoritos** que ajudam a decidir.
 - **Garimpo**: triagem uma faixa por vez, quase toda pelo teclado, com filtros avançados (vários gêneros, faixas de BPM, notas, pasta e artistas) e modo aleatório.
@@ -60,7 +61,7 @@ Roadmap completo na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
 - [x] Modo Garimpo (desktop)
 - [x] Rekordbox via XML (importar e exportar)
 - [x] Relocalização de arquivos (núcleo e linha de comando `relink`/`remap-source`)
-- [ ] Capa dos álbuns (ver, trocar, aplicar em lote)
+- [x] Capa dos álbuns (ver, trocar, aplicar em lote)
 - [ ] Loops na waveform
 - [ ] Comparar A/B nas duplicatas
 - [ ] Similaridade básica entre faixas ("Parecidas")

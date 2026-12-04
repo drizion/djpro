@@ -39,6 +39,7 @@ field-bpm = BPM
 field-key = Tom
 field-year = Ano
 field-comment = Comentário
+field-artwork = Capa
 
 inspector-batch = Edição em lote
 inspector-tracks = { $count ->
@@ -113,6 +114,32 @@ filename-cancel = Cancelar
 filename-apply = Aplicar
 filename-nothing = Nada para alterar
 history-filename = Extraído do nome do arquivo: { $fields } em { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+
+## Capa (spec §10.5)
+cover-none = Sem capa
+cover-various = { $count } de { $total } com capa
+cover-choose = Escolher…
+cover-filter = Imagens
+cover-paste = Colar
+cover-paste-hint = Clique para escolher uma imagem, ou selecione e cole (Ctrl+V)
+cover-paste-none = Não há imagem na área de transferência
+cover-folder = Da pasta
+cover-folder-hint = Usa cover.jpg, folder.jpg ou parecida da pasta da faixa
+cover-folder-none = Nenhuma imagem de capa na pasta da faixa
+cover-remove = Remover
+cover-normalize = Normalizar
+cover-normalize-hint = JPEG quadrado de até 800 px, o que CDJ e XDJ leem melhor
+cover-normalize-new = Normalizar capas novas para CDJ/XDJ
+cover-normalize-none = As capas já estão normalizadas
+cover-cdj-ready = pronta para CDJ
+cover-use-for-all = { $count ->
+    [one] Usar esta capa
+   *[other] Usar esta capa nas { $count }
+}
+history-artwork-normalize = Capa normalizada em { $count ->
     [one] 1 faixa
    *[other] { $count } faixas
 }

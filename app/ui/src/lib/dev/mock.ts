@@ -27,6 +27,8 @@ const stats: LibraryStats = {
   possible_duplicates: 14,
 };
 
+if (globalThis.__DJPRO_DEMO__) Object.assign(stats, mockLibrary.demoStats());
+
 let ws: WorkspaceDto | null = null;
 
 function workspace(name: string, file: string): WorkspaceDto {
@@ -137,6 +139,17 @@ async function fakeExport(): Promise<void> {
     await new Promise((r) => setTimeout(r, 80));
   }
   await emit('export://done', { copied: 398, unchanged: 2, failed: [], canceled: false, bytes: 398 * 9_000_000, can_undo: true });
+}
+
+const MOCK_ARTWORK_DIR = '/mock-artwork';
+
+/** Capa simulada: um quadrado com gradiente e o número da imagem, como SVG. */
+function mockCover(path: string): string {
+  const hash = path.split('/').pop()?.replace('.thumb.jpg', '') ?? '';
+  const n = Number(/\d+/.exec(hash)?.[0] ?? 0);
+  const hue = (n * 47) % 360;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 55%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360} 60% 25%)"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/><circle cx="32" cy="32" r="14" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="3"/><text x="6" y="58" font-family="sans-serif" font-size="9" fill="rgba(255,255,255,.8)">${hash}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
 export function installMockBackend(): void {
@@ -355,6 +368,21 @@ export function installMockBackend(): void {
           return new Promise((done) => setTimeout(() => done(mockLibrary.waveform(Number(a.id))), 900));
         case 'track_history':
           return mockLibrary.history(Number(a.id));
+        case 'artwork_dir':
+          return MOCK_ARTWORK_DIR;
+        case 'artwork_info':
+          return mockLibrary.artworkInfo(Number(a.track));
+        case 'artwork_import_file':
+          return mockLibrary.artworkAdd(Boolean(a.normalize));
+        case 'artwork_import_bytes':
+          return mockLibrary.artworkAdd(true);
+        case 'artwork_from_folder':
+          // Metade das pastas tem cover.jpg.
+          return Number(a.id) % 2 ? mockLibrary.artworkAdd(Boolean(a.normalize)) : null;
+        case 'artwork_normalize':
+          return mockLibrary.artworkNormalize(a.ids as number[]);
+        case 'artwork_cancel':
+          return null;
         default:
           console.warn('[mock] comando sem simulação:', cmd, args);
           return null;
@@ -362,5 +390,11 @@ export function installMockBackend(): void {
     },
     { shouldMockEvents: true },
   );
+  // Sem disco no navegador: as capas do "cache" viram imagens SVG geradas.
+  const internals = (globalThis as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (p: string, s?: string) => string } })
+    .__TAURI_INTERNALS__;
+  const original = internals.convertFileSrc;
+  internals.convertFileSrc = (p: string, s?: string) =>
+    p.startsWith(MOCK_ARTWORK_DIR) ? mockCover(p) : original ? original(p, s) : p;
   console.info('[mock] backend simulado ativo');
 }

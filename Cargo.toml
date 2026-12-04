@@ -37,6 +37,8 @@ clap = { version = "4", features = ["derive"] }
 fluent-bundle = "0.16"
 fluent-syntax = "0.12"
 globset = "0.4"
+# Capa: só os formatos que aparecem em tags de áudio; JPEG também codifica (miniatura/normalização).
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 jiff = { version = "1", features = ["serde"] }
 lofty = "0.25"
 rayon = "1"

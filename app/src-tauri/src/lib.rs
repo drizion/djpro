@@ -5,6 +5,7 @@
 //! - nenhuma regra de negócio aqui (ela mora em `djpro-core` e crates de domínio);
 //! - erros chegam à UI como [`error::IpcError`] com um `code` estável, traduzido pelo i18n.
 
+mod artwork;
 mod bpm;
 mod commands;
 mod conversion;
@@ -105,6 +106,13 @@ pub fn run() {
             tags::tags_pending,
             tags::tags_write,
             tags::tags_cancel,
+            artwork::artwork_dir,
+            artwork::artwork_info,
+            artwork::artwork_import_file,
+            artwork::artwork_import_bytes,
+            artwork::artwork_from_folder,
+            artwork::artwork_normalize,
+            artwork::artwork_cancel,
         ])
         .run(tauri::generate_context!());
 

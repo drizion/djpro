@@ -46,6 +46,7 @@ impl From<&Workspace> for WorkspaceDto {
 
 #[tauri::command]
 pub(crate) fn workspace_create(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     file: PathBuf,
     name: String,
@@ -53,14 +54,21 @@ pub(crate) fn workspace_create(
     let ws = Workspace::create(&file, name)?;
     let dto = WorkspaceDto::from(&ws);
     state.set_workspace(ws)?;
+    crate::artwork::start_extraction(&app);
     Ok(dto)
 }
 
 #[tauri::command]
-pub(crate) fn workspace_open(state: State<'_, AppState>, file: PathBuf) -> IpcResult<WorkspaceDto> {
+pub(crate) fn workspace_open(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    file: PathBuf,
+) -> IpcResult<WorkspaceDto> {
     let ws = Workspace::open(&file)?;
     let dto = WorkspaceDto::from(&ws);
     state.set_workspace(ws)?;
+    // Bibliotecas escaneadas antes das capas existirem (ou com leitura interrompida).
+    crate::artwork::start_extraction(&app);
     Ok(dto)
 }
 

@@ -9,6 +9,7 @@
 //! Repositórios (faixas, gêneros, histórico...) entram como módulos deste crate,
 //! recebendo `&Connection`/`&Transaction` — nada de SQL espalhado em outros crates.
 
+pub mod artwork;
 pub mod conversion;
 pub mod cues;
 pub mod duplicates;
@@ -64,6 +65,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/003_assinatura.sql")),
         M::up(include_str!("../migrations/004_revisar.sql")),
         M::up(include_str!("../migrations/005_fonte_excluida.sql")),
+        M::up(include_str!("../migrations/006_capa.sql")),
     ])
 }
 

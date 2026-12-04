@@ -13,7 +13,13 @@ import { initTheme } from './lib/stores/theme.svelte';
 initTheme();
 
 // `?mock` em desenvolvimento: backend simulado para trabalhar na UI pelo navegador.
-if (import.meta.env.DEV && new URLSearchParams(location.search).has('mock')) {
+// `?demo` faz o mesmo com uma biblioteca real exportada para `public/demo/` (só local, fora do git).
+const params = new URLSearchParams(location.search);
+if (import.meta.env.DEV && (params.has('mock') || params.has('demo'))) {
+  if (params.has('demo')) {
+    const { loadDemo } = await import('./lib/dev/demo');
+    await loadDemo();
+  }
   const { installMockBackend } = await import('./lib/dev/mock');
   installMockBackend();
 }

@@ -112,7 +112,45 @@ fn to_write(p: &PendingTags) -> TagWrite {
         bpm: p.bpm,
         key: p.key.clone(),
         rating: p.rating,
+        artwork: djpro_tags::artwork::ArtworkWrite::Keep,
     }
+}
+
+/// O que fazer com a capa do arquivo: só mexe se ela foi trocada/removida no DJPro.
+fn artwork_write(
+    state: &AppState,
+    p: &PendingTags,
+) -> Result<djpro_tags::artwork::ArtworkWrite, IpcError> {
+    use djpro_tags::artwork::ArtworkWrite;
+    if !p.artwork_edited {
+        return Ok(ArtworkWrite::Keep);
+    }
+    let Some(a) = &p.artwork else {
+        return Ok(ArtworkWrite::Remove);
+    };
+    let cache = cache_dir(state)?;
+    Ok(ArtworkWrite::Set(crate::artwork::read_bytes(&cache, a)?))
+}
+
+fn cache_dir(state: &AppState) -> Result<std::path::PathBuf, IpcError> {
+    crate::commands::lock(state)
+        .as_ref()
+        .map(djpro_core::workspace::Workspace::cache_dir)
+        .ok_or_else(IpcError::no_workspace)
+}
+
+/// Guarda a capa que está no arquivo antes de trocá-la, para o backup poder restaurá-la.
+fn backup_artwork(state: &AppState, p: &PendingTags) -> Result<Option<String>, IpcError> {
+    let Some(data) = djpro_tags::artwork::embedded(&p.path)? else {
+        return Ok(None);
+    };
+    let cache = cache_dir(state)?;
+    let conn = djpro_db::open(&cache)?;
+    // Imagem que nem é válida fica sem backup no cache, mas não impede de gravar a nova.
+    Ok(crate::artwork::store(&cache, &conn, data, false)
+        .inspect_err(|e| tracing::warn!(faixa = p.id.0, erro = %e.detail, "capa original ilegível"))
+        .ok()
+        .map(|a| a.hash))
 }
 
 fn run(
@@ -178,16 +216,25 @@ fn write_one(state: &AppState, p: &PendingTags) -> Result<(Written, bool), &'sta
         tracing::warn!(faixa = p.id.0, erro = %e, "{what}");
         code
     };
-    let original = read(&p.path)
+    let mut original = read(&p.path)
         .map_err(|e| fail("ler tags", &e, e.code()))?
         .tags;
+    let artwork = artwork_write(state, p).map_err(|e| fail("ler capa", &e.detail, e.code))?;
+    if p.artwork_edited {
+        original.artwork_hash = backup_artwork(state, p)
+            .map_err(|e| fail("guardar capa original", &e.detail, e.code))?;
+    }
     let blob = serde_json::to_vec(&original).map_err(|e| fail("serializar backup", &e, "io"))?;
     state
         .with_db(|c| writeback::save_original_tags(c, p.id, &blob))
         .map_err(|e| fail("guardar backup", &e.detail, e.code))?;
 
+    let write = TagWrite {
+        artwork,
+        ..to_write(p)
+    };
     let did_change =
-        djpro_tags::write(&p.path, &to_write(p)).map_err(|e| fail("gravar tags", &e, e.code()))?;
+        djpro_tags::write(&p.path, &write).map_err(|e| fail("gravar tags", &e, e.code()))?;
 
     let meta = std::fs::metadata(&p.path).map_err(|e| fail("ler arquivo", &e, "io"))?;
     let secs = meta
@@ -207,18 +254,11 @@ fn write_one(state: &AppState, p: &PendingTags) -> Result<(Written, bool), &'sta
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::cast_possible_truncation)]
-mod tests {
+pub(crate) mod tests_support {
     use std::path::Path;
 
-    use djpro_db::{
-        edit::{self, Edit, Field},
-        library::{ScannedTrack, ensure_source, upsert_scanned},
-    };
-
-    use super::*;
-
     /// WAV mínimo, válido para o lofty.
-    fn wav(path: &Path) {
+    pub(crate) fn wav(path: &Path) {
         let data = vec![0u8; 8820];
         let mut w = b"RIFF".to_vec();
         w.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
@@ -231,6 +271,21 @@ mod tests {
         w.extend_from_slice(&data);
         std::fs::write(path, w).unwrap();
     }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::cast_possible_truncation)]
+mod tests {
+    use std::path::Path;
+
+    use djpro_db::{
+        edit::{self, Edit, Field},
+        library::{ScannedTrack, ensure_source, upsert_scanned},
+    };
+
+    use super::*;
+
+    use super::tests_support::wav;
 
     fn setup(dir: &Path, files: &[(&str, bool)]) -> (AppState, Vec<TrackId>) {
         let state = AppState::default();
@@ -351,6 +406,90 @@ mod tests {
         // Continuar depois grava o que faltou.
         let rest = run(&state, None, &CancelToken::default(), &|_| ()).unwrap();
         assert_eq!((rest.written, rest.pending, rest.canceled), (2, 0, false));
+    }
+
+    #[test]
+    fn writes_the_new_cover_and_keeps_the_original_in_the_backup() {
+        use djpro_tags::artwork::{ArtworkWrite, embedded, tests_png};
+        let dir = tempfile::tempdir().unwrap();
+        let music = dir.path().join("musicas");
+        std::fs::create_dir_all(&music).unwrap();
+        let file = music.join("a.wav");
+        wav(&file);
+        let old = tests_png(30, 30);
+        djpro_tags::write(
+            &file,
+            &TagWrite {
+                artwork: ArtworkWrite::Set(old.clone()),
+                ..TagWrite::default()
+            },
+        )
+        .unwrap();
+
+        let state = AppState::default();
+        let ws = djpro_core::workspace::Workspace::create(dir.path().join("t.djpro"), "T").unwrap();
+        let cache = ws.cache_dir();
+        state.set_workspace(ws).unwrap();
+        let new = state
+            .with_db(|c| {
+                let src = ensure_source(c, &music.to_string_lossy(), 0)?;
+                let tx = c.transaction()?;
+                upsert_scanned(
+                    &tx,
+                    src,
+                    &[ScannedTrack {
+                        rel_path: "a.wav".into(),
+                        quick_hash: "a".into(),
+                        format: "wav".into(),
+                        ..Default::default()
+                    }],
+                    0,
+                )?;
+                tx.commit()?;
+                Ok(())
+            })
+            .and_then(|()| {
+                let conn = djpro_db::open(&cache)?;
+                crate::artwork::store(&cache, &conn, tests_png(60, 60), true)
+            })
+            .unwrap();
+        state
+            .with_db(|c| {
+                edit::apply(
+                    c,
+                    &[TrackId(1)],
+                    &[Edit {
+                        field: Field::Artwork,
+                        value: Some(new.id.0.to_string()),
+                    }],
+                    &Origin::User,
+                    None,
+                    1,
+                )
+            })
+            .unwrap()
+            .unwrap();
+
+        let report = run(&state, None, &CancelToken::default(), &|_| ()).unwrap();
+        assert_eq!((report.written, report.failed.len()), (1, 0));
+        let now_in_file = embedded(&file).unwrap().unwrap();
+        assert_eq!(
+            djpro_tags::artwork::inspect(&now_in_file).unwrap().width,
+            60
+        );
+
+        // O backup aponta para a capa antiga, guardada no cache.
+        let blob = state
+            .with_db(|c| writeback::original_tags(c, TrackId(1)))
+            .unwrap()
+            .unwrap();
+        let original: djpro_tags::TagData = serde_json::from_slice(&blob).unwrap();
+        let hash = original.artwork_hash.unwrap();
+        let saved = state
+            .with_db(|c| djpro_db::artwork::by_hash(c, &hash))
+            .unwrap()
+            .unwrap();
+        assert_eq!(crate::artwork::read_bytes(&cache, &saved).unwrap(), old);
     }
 
     #[test]

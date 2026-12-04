@@ -20,6 +20,7 @@ djpro-analysis.workspace = true
 djpro-export.workspace = true
 djpro-modules.workspace = true
 rayon.workspace = true
+blake3.workspace = true
 djpro-core.workspace = true
 djpro-db.workspace = true
 djpro-integrations.workspace = true

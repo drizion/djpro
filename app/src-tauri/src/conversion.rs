@@ -87,6 +87,28 @@ fn to_write(p: &PendingTags) -> TagWrite {
         bpm: p.bpm,
         key: p.key.clone(),
         rating: p.rating,
+        artwork: djpro_tags::artwork::ArtworkWrite::Keep,
+    }
+}
+
+/// Capa do MP3: a da faixa, normalizada para CDJ/XDJ (JPEG quadrado ≤ 800 px, spec §8).
+/// Sem capa, ou se a imagem sumiu do cache, o MP3 sai sem capa (não impede a conversão).
+fn cover_for(
+    cache: Option<&std::path::Path>,
+    p: &PendingTags,
+) -> djpro_tags::artwork::ArtworkWrite {
+    use djpro_tags::artwork::{ArtworkWrite, normalize};
+    let (Some(cache), Some(a)) = (cache, &p.artwork) else {
+        return ArtworkWrite::Keep;
+    };
+    if let Some(Ok(data)) = crate::artwork::read_bytes(cache, a)
+        .ok()
+        .map(|d| normalize(&d))
+    {
+        ArtworkWrite::Set(data)
+    } else {
+        tracing::warn!(faixa = p.id.0, "capa indisponível para o MP3");
+        ArtworkWrite::Keep
     }
 }
 
@@ -136,7 +158,11 @@ pub(crate) fn convert_cancel(state: State<'_, AppState>) {
 }
 
 /// Converte um arquivo: MP3 ao lado, tags em ID3v2.3, e a leitura que o escaneamento faria.
-fn convert_one(c: &Candidate, tags: &PendingTags) -> Result<Created, &'static str> {
+fn convert_one(
+    c: &Candidate,
+    tags: &PendingTags,
+    cache: Option<&std::path::Path>,
+) -> Result<Created, &'static str> {
     let dst = djpro_audio::mp3::sibling_path(&c.path);
     if dst.exists() {
         return Err("exists");
@@ -146,7 +172,11 @@ fn convert_one(c: &Candidate, tags: &PendingTags) -> Result<Created, &'static st
         e.code()
     })?;
     // O MP3 já está pronto; se as tags falharem, é melhor não deixar um arquivo sem elas.
-    if let Err(e) = djpro_tags::write_id3v23(&dst, &to_write(tags)) {
+    let write = TagWrite {
+        artwork: cover_for(cache, tags),
+        ..to_write(tags)
+    };
+    if let Err(e) = djpro_tags::write_id3v23(&dst, &write) {
         tracing::warn!(faixa = c.id.0, erro = %e, "falha ao gravar tags no MP3");
         let _ = std::fs::remove_file(&dst);
         return Err(e.code());
@@ -170,6 +200,10 @@ fn run(app: &AppHandle, options: &Options, cancel: &CancelToken) -> IpcResult<Co
     let ids: Vec<TrackId> = cands.iter().map(|c| c.id).collect();
     let tags = state.with_db(|c| writeback::tags_for(c, &ids))?;
     let total = cands.len() as u64;
+    let cache = lock(&state)
+        .as_ref()
+        .map(djpro_core::workspace::Workspace::cache_dir);
+    let cache = cache.as_deref();
 
     let (tx, rx) = std::sync::mpsc::channel();
     let (mut created, mut failed, mut seen) = (Vec::new(), Vec::new(), 0u64);
@@ -182,7 +216,7 @@ fn run(app: &AppHandle, options: &Options, cancel: &CancelToken) -> IpcResult<Co
                     if cancel.is_canceled() {
                         return;
                     }
-                    let _ = tx.send((c.clone(), convert_one(c, t)));
+                    let _ = tx.send((c.clone(), convert_one(c, t, cache)));
                 });
         });
         for (c, result) in rx {

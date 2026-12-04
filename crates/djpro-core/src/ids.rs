@@ -24,6 +24,10 @@ db_id!(
     RecordingId
 );
 db_id!(GenreId);
+db_id!(
+    /// Imagem de capa no cache da área (deduplicada pelo hash, spec §10.5).
+    ArtworkId
+);
 db_id!(CueId);
 db_id!(PlaylistId);
 db_id!(

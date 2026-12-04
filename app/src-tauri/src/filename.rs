@@ -191,6 +191,7 @@ mod tests {
             status: "ok".into(),
             dirty: false,
             review: false,
+            artwork: None,
         }
     }
 

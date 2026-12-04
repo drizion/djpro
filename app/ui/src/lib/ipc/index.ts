@@ -135,7 +135,21 @@ export type TrackRow = {
   dirty: boolean;
   /** Marcada no Garimpo para revisar/remover. */
   review: boolean;
+  /** Hash da capa (arquivos no cache da área; ver `artworkThumbUrl`). */
+  artwork: string | null;
 };
+
+/** Imagem de capa guardada no cache da área (spec §10.5). */
+export type Artwork = { id: number; hash: string; mime: string; width: number; height: number };
+
+export type ArtworkDone = { checked: number; found: number; canceled: boolean };
+
+/** URL da miniatura de uma capa (protocolo `asset:`), a partir da pasta de `artworkDir`. */
+export function artworkThumbUrl(dir: string, hash: string): string {
+  // Mesmo separador da pasta: o escopo do `asset:` compara o caminho exato (Windows usa `\`).
+  const sep = dir.includes('\\') ? '\\' : '/';
+  return convertFileSrc(`${dir}${sep}${hash}.thumb.jpg`);
+}
 
 export type TrackPage = { rows: TrackRow[]; total: number };
 
@@ -164,7 +178,8 @@ export type Field =
   | 'key'
   | 'year'
   | 'comment'
-  | 'review';
+  | 'review'
+  | 'artwork';
 
 export type Edit = { field: Field; value: string | null };
 
@@ -485,6 +500,17 @@ export const ipc = {
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
   tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),
   tagsCancel: () => invoke<void>('tags_cancel'),
+  /** Pasta das capas no cache, liberada para o protocolo `asset:`. */
+  artworkDir: () => invoke<string>('artwork_dir'),
+  artworkInfo: (track: number) => invoke<Artwork | null>('artwork_info', { track }),
+  artworkImportFile: (path: string, normalize: boolean) =>
+    invoke<Artwork>('artwork_import_file', { path, normalize }),
+  /** Imagem crua (colar/arrastar), sem passar por JSON. */
+  artworkImportBytes: (bytes: Uint8Array, normalize: boolean) =>
+    invoke<Artwork>('artwork_import_bytes', bytes, { headers: { normalize: normalize ? '1' : '0' } }),
+  artworkFromFolder: (id: number, normalize: boolean) =>
+    invoke<Artwork | null>('artwork_from_folder', { id, normalize }),
+  artworkNormalize: (ids: number[]) => invoke<ChangeResult>('artwork_normalize', { ids }),
   /** Waveform de 3 bandas da faixa (decodifica no Rust e guarda em cache). */
   trackWaveform: async (id: number): Promise<Waveform> =>
     parseWaveform(await invoke<ArrayBuffer>('track_waveform', { id })),
@@ -519,6 +545,10 @@ export async function onConvertEvents(handlers: {
 
 /** Andamento da gravação de tags nos arquivos. */
 export type TagsProgress = { done: number; total: number; failed: number; file: string };
+
+/** Fim da leitura das capas embutidas (depois de abrir a área ou escanear). */
+export const onArtworkDone = (handler: (d: ArtworkDone) => void): Promise<UnlistenFn> =>
+  listen<ArtworkDone>('artwork://done', (e) => handler(e.payload));
 
 export const onTagsProgress = (handler: (p: TagsProgress) => void): Promise<UnlistenFn> =>
   listen<TagsProgress>('tags://progress', (e) => handler(e.payload));

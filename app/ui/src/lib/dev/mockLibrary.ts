@@ -24,22 +24,27 @@ import type {
   SourceFolders,
   TrackQuery,
   TrackRow,
+  Artwork,
 } from '../ipc';
 
-const GENRES: [string, string][] = [
+const demo = globalThis.__DJPRO_DEMO__;
+
+const GENRES: [string, string][] = demo
+  ? demo.data.genres.map((g) => [g.name, g.color])
+  : [
   ['House', '#7C5CFF'],
   ['Tech House', '#00C2A8'],
   ['Techno', '#FF4D5E'],
   ['Afro House', '#F2A93B'],
   ['Deep House', '#2E7CF6'],
   ['Funk', '#3DDC84'],
-];
+    ];
 const dupGone = new Set<string>();
 const cuesByTrack = new Map<number, Cue[]>();
 let nextCue = 1;
 const bpmSuggestions: PendingSuggestion[] = [];
 let nextSuggestion = 1;
-const favorites = new Set([1, 2, 3, 4, 5]);
+const favorites = new Set(demo ? demo.data.genres.filter((g) => g.favorite).map((g) => g.id) : [1, 2, 3, 4, 5]);
 const removedGenres = new Set<number>();
 const aliases = new Map<number, string[]>();
 const SONGS: [string, string][] = [
@@ -71,7 +76,7 @@ function rand(seed: number): () => number {
 }
 
 const rnd = rand(42);
-const tracks: TrackRow[] = Array.from({ length: 2847 }, (_, i) => {
+const tracks: TrackRow[] = demo ? demo.data.tracks.map((t) => ({ ...t })) : Array.from({ length: 2847 }, (_, i) => {
   const [title, artist] = SONGS[i % SONGS.length] as [string, string];
   const g = rnd() < 0.32 ? null : (GENRES[Math.floor(rnd() * GENRES.length)] as [string, string]);
   const format = FORMATS[Math.floor(rnd() * FORMATS.length)] as string;
@@ -96,14 +101,26 @@ const tracks: TrackRow[] = Array.from({ length: 2847 }, (_, i) => {
     status: 'ok',
     dirty: false,
     review: false,
+    // Capas por "álbum" (12 imagens); algumas faixas sem capa.
+    artwork: i % 5 === 3 ? null : `mock${(i % 12) + 1}`,
   };
 });
+
+/** Capas simuladas: id → hash (as 12 primeiras vêm "do escaneamento"). */
+const artworks = new Map<number, string>(Array.from({ length: 12 }, (_, i) => [i + 1, `mock${i + 1}`]));
+const artworkId = (hash: string): number => [...artworks].find(([, h]) => h === hash)?.[0] ?? 0;
+function artworkDto(id: number): Artwork {
+  const hash = artworks.get(id) ?? '';
+  const normalized = hash.endsWith('n');
+  return { id, hash, mime: normalized ? 'image/jpeg' : 'image/png', width: normalized ? 800 : 1400, height: normalized ? 800 : 1400 };
+}
 
 type Change = { id: number; field: Edit['field']; old: string | null; neu: string | null };
 type Action = ActionSummary & { changes: Change[]; undone: boolean; at: number };
 const actions: Action[] = [];
 
 function get(t: TrackRow, f: Edit['field']): string | null {
+  if (f === 'artwork') return t.artwork ? String(artworkId(t.artwork)) : null;
   const v = { genre: t.genre, key: t.key }[f as 'genre' | 'key'] ?? (t as Record<string, unknown>)[f];
   return v == null ? (f === 'rating' ? '0' : null) : String(v);
 }
@@ -114,6 +131,10 @@ function set(t: TrackRow, f: Edit['field'], v: string | null): void {
     return;
   }
   t.dirty = true;
+  if (f === 'artwork') {
+    t.artwork = v == null ? null : (artworks.get(Number(v)) ?? null);
+    return;
+  }
   if (f === 'genre') {
     const idx = GENRES.findIndex(([n]) => n.toLowerCase() === v?.toLowerCase());
     if (v && idx < 0) GENRES.push([v, '#8A90A0']);
@@ -171,6 +192,7 @@ export const mockLibrary = {
       if (bpm) list = list.filter((t) => t.bpm != null && t.bpm >= Number(bpm[1]) && t.bpm <= Number(bpm[2]));
       else if (w === 'sem:genero') list = list.filter((t) => !t.genre);
       else if (w === 'sem:nota') list = list.filter((t) => t.rating === 0);
+      else if (w === 'sem:capa') list = list.filter((t) => !t.artwork);
       else list = list.filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(w));
     }
     const key = (t: TrackRow): string | number | null =>
@@ -192,6 +214,43 @@ export const mockLibrary = {
       return q.descending ? -c : c;
     });
     return { total: list.length, rows: list.slice(q.offset, q.offset + (q.limit || 200)).map((t) => ({ ...t })) };
+  },
+
+  /** Registra uma imagem nova (escolher/colar/da pasta). */
+  artworkAdd(normalize: boolean): Artwork {
+    const id = artworks.size + 1;
+    artworks.set(id, `mock${id}${normalize ? 'n' : ''}`);
+    return artworkDto(id);
+  },
+
+  artworkInfo(track: number): Artwork | null {
+    const t = tracks.find((x) => x.id === track);
+    return t?.artwork ? artworkDto(artworkId(t.artwork)) : null;
+  },
+
+  /** Normaliza: cada capa não normalizada vira uma imagem nova "n". */
+  artworkNormalize(ids: number[]): ChangeResult {
+    const made = new Map<string, number>();
+    const items: [number, Edit[]][] = [];
+    for (const t of tracks.filter((x) => ids.includes(x.id) && x.artwork && !x.artwork.endsWith('n'))) {
+      const hash = t.artwork as string;
+      if (!made.has(hash)) made.set(hash, mockLibrary.artworkAdd(true).id);
+      items.push([t.id, [{ field: 'artwork', value: String(made.get(hash)) }]]);
+    }
+    return mockLibrary.applyEach(items, 'history-artwork-normalize');
+  },
+
+  /** Números da biblioteca simulada (usados quando a demonstração real está ligada). */
+  demoStats(): { total: number; missing_genre: number; missing_bpm: number; by_format: [string, number][] } {
+    const live = tracks.filter((t) => t.status !== 'missing');
+    const fmt = new Map<string, number>();
+    for (const t of live) fmt.set(t.format, (fmt.get(t.format) ?? 0) + 1);
+    return {
+      total: live.length,
+      missing_genre: live.filter((t) => !t.genre).length,
+      missing_bpm: live.filter((t) => t.bpm == null).length,
+      by_format: [...fmt].sort((a, b) => b[1] - a[1]),
+    };
   },
 
   commonBpms(limit: number): { bpm: number; tracks: number }[] {
@@ -621,6 +680,8 @@ export const mockLibrary = {
 
   /** Waveform sintética: batida a 125 BPM com seções de energia (formato `DJW1`). */
   waveform(id: number): ArrayBuffer {
+    const real = demo?.waveforms.get(id);
+    if (real) return real;
     const t = tracks.find((x) => x.id === id);
     const ms = t?.duration_ms ?? 240_000;
     const bps = 200;

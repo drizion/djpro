@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 djpro-core.workspace = true
+image.workspace = true
 lofty.workspace = true
 serde.workspace = true
 thiserror.workspace = true

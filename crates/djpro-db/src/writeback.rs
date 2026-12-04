@@ -31,6 +31,10 @@ pub struct PendingTags {
     pub bpm: Option<f64>,
     pub key: Option<String>,
     pub rating: u8,
+    /// A capa foi trocada/removida no DJPro: as imagens do arquivo devem mudar.
+    pub artwork_edited: bool,
+    /// Capa atual no banco (`None` = sem capa).
+    pub artwork: Option<crate::artwork::Artwork>,
 }
 
 /// Faixas com `dirty = 1` e arquivo presente. `ids = None` pega todas.
@@ -50,7 +54,7 @@ fn load_tags(
 ) -> Result<Vec<PendingTags>> {
     let mut stmt = conn.prepare(
         "SELECT t.id, s.root_path, t.rel_path, t.title, t.artist, t.album, t.version, g.name,
-            t.comment, t.year, t.bpm, t.musical_key, t.rating
+            t.comment, t.year, t.bpm, t.musical_key, t.rating, t.artwork_edited, t.artwork_id
          FROM track t
          JOIN source s ON s.id = t.source_id
          LEFT JOIN genre g ON g.id = t.genre_id
@@ -73,11 +77,17 @@ fn load_tags(
             bpm: r.get(10)?,
             key: r.get(11)?,
             rating: r.get(12)?,
+            artwork_edited: r.get(13)?,
+            artwork: None,
         })
+        .map(|row| (row, r.get::<_, Option<i64>>(14)))
     })?;
     let mut out = Vec::new();
     for row in rows {
-        let row = row?;
+        let (mut row, art) = row?;
+        if let Some(a) = art? {
+            row.artwork = crate::artwork::get(conn, djpro_core::ids::ArtworkId(a))?;
+        }
         if ids.is_none_or(|ids| ids.contains(&row.id)) {
             out.push(row);
         }
@@ -138,7 +148,8 @@ pub fn mark_written(
     let tx = conn.transaction()?;
     {
         let mut stmt = tx.prepare(
-            "UPDATE track SET dirty = 0, file_size = ?2, mtime = ?3, updated_at = ?4 WHERE id = ?1",
+            "UPDATE track SET dirty = 0, artwork_edited = 0, file_size = ?2, mtime = ?3,
+                updated_at = ?4 WHERE id = ?1",
         )?;
         for w in written {
             stmt.execute(params![w.id.0, w.file_size, w.mtime, now])?;

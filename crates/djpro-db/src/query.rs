@@ -7,7 +7,7 @@
 //! - `genero:house` (nome ou apelido; aceita `genre:`);
 //! - `nota>=4`, `nota<=2`, `nota:3` (aceita `rating`);
 //! - `formato:wav` (aceita `format:`);
-//! - `sem:genero`, `sem:bpm`, `sem:artista`, `sem:titulo`, `sem:nota`.
+//! - `sem:genero`, `sem:bpm`, `sem:artista`, `sem:titulo`, `sem:nota`, `sem:capa`.
 
 use djpro_core::ids::{GenreId, TrackId};
 use rusqlite::{Connection, ToSql, params};
@@ -115,6 +115,8 @@ pub struct TrackRow {
     pub dirty: bool,
     /// Marcada para revisar/remover (Garimpo).
     pub review: bool,
+    /// Hash da capa (arquivos em `<cache>/artwork/`, ver `crate::artwork`).
+    pub artwork: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -126,8 +128,9 @@ pub struct TrackPage {
 
 const SELECT: &str = "SELECT t.id, t.rel_path, t.title, t.artist, t.album, t.version, t.genre_id,
         g.name, g.color, t.rating, t.bpm, t.musical_key, t.year, t.comment, t.duration_ms,
-        t.format, t.bitrate, t.status, t.dirty, t.review
-     FROM track t LEFT JOIN genre g ON g.id = t.genre_id";
+        t.format, t.bitrate, t.status, t.dirty, t.review, a.hash
+     FROM track t LEFT JOIN genre g ON g.id = t.genre_id
+     LEFT JOIN artwork a ON a.id = t.artwork_id";
 
 fn map_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TrackRow> {
     Ok(TrackRow {
@@ -151,6 +154,7 @@ fn map_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TrackRow> {
         status: r.get(17)?,
         dirty: r.get(18)?,
         review: r.get(19)?,
+        artwork: r.get(20)?,
     })
 }
 
@@ -297,6 +301,7 @@ fn where_clause(q: &TrackQuery) -> (String, Vec<Box<dyn ToSql>>) {
                 "artista" | "artist" => Some("t.artist IS NULL"),
                 "titulo" | "título" | "title" => Some("t.title IS NULL"),
                 "nota" | "rating" => Some("t.rating = 0"),
+                "capa" | "artwork" | "cover" => Some("t.artwork_id IS NULL"),
                 _ => None,
             };
             if let Some(c) = c {
@@ -851,6 +856,8 @@ mod tests {
         assert_eq!(search(&conn, "bpm:125"), ["Losing It"]);
         assert_eq!(search(&conn, "genero:tech_house nota>=4"), ["Losing It"]);
         assert_eq!(search(&conn, "sem:genero"), ["Afraid"]);
+        // Nenhuma faixa do exemplo tem capa.
+        assert_eq!(search(&conn, "sem:capa").len(), search(&conn, "").len());
         assert_eq!(search(&conn, "formato:wav"), ["Afraid", "Losing It"]);
         // Aspas e operadores do FTS não quebram a consulta.
         assert_eq!(search(&conn, "\"jeal OR"), Vec::<String>::new());
@@ -909,8 +916,10 @@ mod ipc_contract {
             status: "ok".into(),
             dirty: true,
             review: false,
+            artwork: Some("abc".into()),
         };
         let v = serde_json::to_value(&row).unwrap();
+        assert_eq!(v["artwork"], "abc");
         assert_eq!(v["id"], 1);
         assert_eq!(v["genre_id"], 2);
         assert_eq!(v["dirty"], true);

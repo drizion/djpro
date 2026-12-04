@@ -95,7 +95,11 @@ pub(crate) fn scan_start(app: AppHandle, state: State<'_, AppState>) -> IpcResul
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             let emitted = match result {
-                Ok(done) => app.emit("scan://done", done),
+                Ok(done) => {
+                    // Faixas novas ou alteradas: lê as capas embutidas em segundo plano.
+                    crate::artwork::start_extraction(&app);
+                    app.emit("scan://done", done)
+                }
                 Err(e) => app.emit("scan://failed", e),
             };
             if let Err(e) = emitted {

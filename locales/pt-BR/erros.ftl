@@ -20,3 +20,5 @@ erro-changed = O arquivo mudou desde a última verificação. Atualize a lista.
 erro-trash-failed = Não foi possível mover o arquivo para a lixeira.
 erro-restore-failed = Não foi possível restaurar os arquivos da lixeira. Restaure-os pela Lixeira do sistema.
 erro-invalid-file = O arquivo não é um rekordbox.xml válido.
+erro-image = Esta imagem não pôde ser lida. Use JPEG, PNG ou WebP.
+erro-artwork-missing = A imagem da capa sumiu do cache. Escolha a capa de novo.
