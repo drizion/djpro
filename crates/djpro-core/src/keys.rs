@@ -82,6 +82,45 @@ impl Camelot {
         })
     }
 
+    /// Tom a partir da tônica (classe de altura, 0 = C) e do modo.
+    #[must_use]
+    pub fn from_pitch(pitch_class: u8, minor: bool) -> Self {
+        let pc = usize::from(pitch_class % 12);
+        Self {
+            number: if minor { MINOR[pc] } else { MAJOR[pc] },
+            minor,
+        }
+    }
+
+    /// Tônica (classe de altura, 0 = C).
+    #[must_use]
+    pub fn pitch_class(self) -> u8 {
+        let table = if self.minor { &MINOR } else { &MAJOR };
+        table
+            .iter()
+            .position(|&n| n == self.number)
+            .and_then(|p| u8::try_from(p).ok())
+            .unwrap_or(0)
+    }
+
+    /// Nome musical (`Am`, `F#m`, `Eb`), com a grafia mais comum entre DJs.
+    #[must_use]
+    pub fn musical(self) -> String {
+        const MAJOR_NAMES: [&str; 12] = [
+            "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B",
+        ];
+        const MINOR_NAMES: [&str; 12] = [
+            "Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm",
+        ];
+        let pc = usize::from(self.pitch_class());
+        if self.minor {
+            MINOR_NAMES[pc]
+        } else {
+            MAJOR_NAMES[pc]
+        }
+        .to_owned()
+    }
+
     /// Relação harmônica entre dois tons.
     #[must_use]
     pub fn relation(self, other: Self) -> KeyRelation {
@@ -133,6 +172,20 @@ mod tests {
         assert_eq!(c("13A"), "");
         assert_eq!(c("H"), "");
         assert_eq!(c(""), "");
+    }
+
+    #[test]
+    fn pitch_and_musical_names_round_trip() {
+        for pc in 0..12 {
+            for minor in [false, true] {
+                let k = Camelot::from_pitch(pc, minor);
+                assert_eq!(k.pitch_class(), pc);
+                assert_eq!(Camelot::parse(&k.musical()), Some(k));
+            }
+        }
+        assert_eq!(Camelot::from_pitch(9, true).to_string(), "8A");
+        assert_eq!(Camelot::parse("8A").unwrap().musical(), "Am");
+        assert_eq!(Camelot::parse("6B").unwrap().musical(), "Bb");
     }
 
     #[test]

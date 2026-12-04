@@ -43,6 +43,8 @@ const dupGone = new Set<string>();
 const cuesByTrack = new Map<number, Cue[]>();
 let nextCue = 1;
 const bpmSuggestions: PendingSuggestion[] = [];
+const keySuggestions: PendingSuggestion[] = [];
+const CAMELOT = ['1A', '2A', '3A', '4A', '5A', '6A', '7A', '8A', '9A', '10A', '11A', '12A', '1B', '2B', '3B', '4B', '5B', '6B', '7B', '8B', '9B', '10B', '11B', '12B'];
 let nextSuggestion = 1;
 const favorites = new Set(demo ? demo.data.genres.filter((g) => g.favorite).map((g) => g.id) : [1, 2, 3, 4, 5]);
 const removedGenres = new Set<number>();
@@ -532,22 +534,56 @@ export const mockLibrary = {
       }
     }
   },
-  suggestions(): PendingSuggestion[] {
-    return bpmSuggestions.map((s) => ({ ...s }));
+  /** Tom simulado: um tom Camelot por faixa, com o relativo e o vizinho como alternativas. */
+  runKey(ids: number[] | null = null): void {
+    const todo = ids
+      ? tracks.filter((t) => ids.includes(t.id))
+      : tracks.filter((t) => !t.key && t.status !== 'missing').slice(0, 120);
+    for (const t of todo) {
+      const i = keySuggestions.findIndex((s) => s.track_id === t.id);
+      if (i >= 0) keySuggestions.splice(i, 1);
+      const k = (t.id * 7) % 24;
+      const relative = (k + 12) % 24;
+      const neighbor = k < 12 ? (k + 1) % 12 : 12 + ((k - 11) % 12);
+      keySuggestions.push({
+        id: nextSuggestion++,
+        track_id: t.id,
+        module: 'key',
+        field: 'key',
+        value_json: JSON.stringify(CAMELOT[k]),
+        confidence: Math.min(0.97, 0.45 + (t.id % 6) * 0.1),
+        alternatives_json: JSON.stringify([
+          [CAMELOT[relative], 0.4],
+          [CAMELOT[neighbor], 0.25],
+          [CAMELOT[(k + 5) % 24], 0.05],
+        ]),
+      });
+    }
+  },
+  suggestions(field: string = 'bpm'): PendingSuggestion[] {
+    return (field === 'key' ? keySuggestions : bpmSuggestions).map((s) => ({ ...s }));
   },
   acceptSuggestions(ids: number[], value: string | null): ChangeResult {
-    const picked = bpmSuggestions.filter((s) => ids.includes(s.id));
+    const picked = [...bpmSuggestions, ...keySuggestions].filter((s) => ids.includes(s.id));
     const res = mockLibrary.applyEach(
-      picked.map((s): [number, Edit[]] => [s.track_id, [{ field: 'bpm', value: value ?? s.value_json }]]),
+      picked.map((s): [number, Edit[]] => [
+        s.track_id,
+        [{ field: s.field as Edit['field'], value: value ?? String(JSON.parse(s.value_json)) }],
+      ]),
       'history-suggestion',
     );
-    for (const s of picked) bpmSuggestions.splice(bpmSuggestions.indexOf(s), 1);
+    for (const s of picked) {
+      const list = s.field === 'key' ? keySuggestions : bpmSuggestions;
+      list.splice(list.indexOf(s), 1);
+    }
     return res;
   },
   rejectSuggestions(ids: number[]): null {
-    for (const id of ids) {
-      const i = bpmSuggestions.findIndex((s) => s.id === id);
-      if (i >= 0) bpmSuggestions.splice(i, 1);
+    for (const list of [bpmSuggestions, keySuggestions]) {
+      for (const id of ids) {
+        const i = list.findIndex((s) => s.id === id);
+        if (i >= 0) list.splice(i, 1);
+      }
     }
     return null;
   },

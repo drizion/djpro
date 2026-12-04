@@ -1,6 +1,6 @@
 # DJPro
 
-Gerenciador de biblioteca de músicas para DJs. Escaneia suas pastas, organiza metadados, detecta BPM e tempo 1, classifica as faixas num fluxo rápido (Garimpo), converte para formatos compatíveis com o equipamento (ex.: MP3 320 para XDJ), exporta em estruturas de pastas configuráveis e leva tudo para o Rekordbox.
+Gerenciador de biblioteca de músicas para DJs. Escaneia suas pastas, organiza metadados, detecta BPM, tempo 1 e tom, classifica as faixas num fluxo rápido (Garimpo), converte para formatos compatíveis com o equipamento (ex.: MP3 320 para XDJ), exporta em estruturas de pastas configuráveis e leva tudo para o Rekordbox.
 
 [![CI](https://github.com/drizion/djpro/actions/workflows/ci.yml/badge.svg)](https://github.com/drizion/djpro/actions/workflows/ci.yml)
 [![Versão](https://img.shields.io/github/v/release/drizion/djpro?include_prereleases&label=vers%C3%A3o)](https://github.com/drizion/djpro/releases)
@@ -32,6 +32,7 @@ Baixe o instalador na página de **[Releases](https://github.com/drizion/djpro/r
 - **Capa**: ver na tabela e no inspetor; trocar por arquivo, colando ou pela imagem da pasta (`cover.jpg`, `folder.jpg`); aplicar a mesma capa em várias faixas; normalizar para CDJ/XDJ (JPEG quadrado até 800 px); busca `sem:capa`. Vai para as tags e para o MP3 convertido, com desfazer.
 - **Waveform e cues**: waveform com grade de tempos, tempo 1 e frases, atalho `'` para marcar o primeiro tempo, hot cues, cues de memória e loops (de 1/4 a 64 tempos, de memória ou hot loop, com `L` + duração ou Alt+arrastar) ligados à gravação (valem para o WAV e para o MP3 convertido).
 - **BPM**: detecção automática com tempo 1 e início de frase, sugestões que você aceita ou recusa, reanálise "não é esse", BPMs alternativos quando a confiança é baixa e **BPMs favoritos** que ajudam a decidir.
+- **Tom**: detecção automática em Camelot (`8A`), com o relativo e a quinta como alternativas de um clique; aceitar uma a uma ou em lote, tudo desfazível.
 - **Garimpo**: triagem uma faixa por vez, quase toda pelo teclado, com filtros avançados (vários gêneros, faixas de BPM, notas, pasta e artistas) e modo aleatório.
 - **Gêneros**: favoritos com atalho, apelidos, subgêneros e mesclagem.
 - **Duplicatas**: idênticas, mesmo áudio, mesma música e "versão?", por assinatura do áudio; resolver manda as cópias para a lixeira; comparar A/B toca as versões alinhadas para ouvir a diferença de qualidade.
@@ -47,7 +48,7 @@ Roadmap completo na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
 
 **Fase 0 — Fundação**: concluída.
 
-**Fase 1 — MVP**: quase toda concluída.
+**Fase 1 — MVP**: concluída.
 
 - [x] Área de trabalho `.djpro` e assistente de primeira execução
 - [x] Biblioteca com tabela, busca, filtros, player de prévia e waveform
@@ -68,7 +69,15 @@ Roadmap completo na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
 - [x] Similaridade básica entre faixas ("Parecidas")
 - [x] Assistente visual para reconectar pastas
 
-**Fase 2 — v1.0** (próxima): tom, energia/drop e loudness, sugestão de gênero, listas inteligentes, perfis de exportação, editor de paleta completo, exportação incremental.
+**Fase 2 — v1.0** (em andamento):
+
+- [x] Tom (sugestão em Camelot, com alternativas)
+- [ ] Energia/drop e loudness
+- [ ] Sugestão de gênero
+- [ ] Listas inteligentes
+- [ ] Perfis de exportação
+- [ ] Editor de paleta completo
+- [ ] Exportação incremental
 
 **Fase 3 — Expansão**: Garimpo no celular, Serato, VirtualDJ, Engine DJ e Traktor, módulos de terceiros, novos idiomas.
 

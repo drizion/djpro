@@ -51,6 +51,8 @@ enum Command {
         #[arg(long, default_value_t = 165.0)]
         max: f64,
     },
+    /// Detecta o tom de um arquivo de áudio (sem área de trabalho).
+    Key { file: PathBuf },
     /// Exporta metadados, cues, beatgrid e sugestões para um manifesto portátil (JSON).
     ExportManifest { file: PathBuf, out: PathBuf },
     /// Importa um manifesto: casa as faixas pela assinatura (não pelo nome ou pasta). Sem
@@ -128,6 +130,7 @@ fn main() -> Result<()> {
         }
         Command::Scan { file } => scan(&file)?,
         Command::Bpm { file, min, max } => bpm(&file, min, max)?,
+        Command::Key { file } => key(&file)?,
         Command::Sources { file } => sources(&file)?,
         Command::ExportManifest { file, out } => export_manifest(&file, &out)?,
         Command::ImportManifest {
@@ -206,6 +209,26 @@ fn bpm(file: &std::path::Path, min: f64, max: f64) -> Result<()> {
         r.first_beat_ms,
         r.phrase_start_ms
             .map_or("—".into(), |p| format!("{p:.0} ms"))
+    ));
+    Ok(())
+}
+
+fn key(file: &std::path::Path) -> Result<()> {
+    let mut pcm: Vec<f32> = Vec::new();
+    let rate = djpro_audio::decode_mono(file, |s, _| pcm.extend_from_slice(s))
+        .with_context(|| format!("decodificando {}", file.display()))?;
+    let r = djpro_analysis::key::analyze(&pcm, rate)?;
+    let alts: Vec<String> = r
+        .alternatives
+        .iter()
+        .map(|(k, c)| format!("{k} ({:.0}%)", c * 100.0))
+        .collect();
+    out(&format!(
+        "{} ({}) · confiança {:.0}% · alternativas: {}",
+        r.key,
+        r.key.musical(),
+        r.confidence * 100.0,
+        alts.join(", ")
     ));
     Ok(())
 }

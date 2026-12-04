@@ -230,6 +230,9 @@ export type BpmOptions = {
 /** BPM (arredondado) com o total de faixas. */
 export type BpmCount = { bpm: number; tracks: number };
 export type BpmDone = { analyzed: number; failed: number; canceled: boolean };
+/** Análise de tom: só faixas sem tom, ou só estas (reanalisando). */
+export type KeyOptions = { only_missing: boolean; ids: number[] | null };
+export type KeyDone = BpmDone;
 
 /** Resultado de gerar o rekordbox.xml (spec §14.2). */
 export type RekordboxReport = { tracks: number; playlists: number; path: string };
@@ -510,6 +513,8 @@ export const ipc = {
   convertCancel: () => invoke<void>('convert_cancel'),
   bpmStart: (options: BpmOptions) => invoke<void>('bpm_start', { options }),
   bpmCancel: () => invoke<void>('bpm_cancel'),
+  keyStart: (options: KeyOptions) => invoke<void>('key_start', { options }),
+  keyCancel: () => invoke<void>('key_cancel'),
   suggestionsList: (field: Field, minConfidence: number, ids?: number[]) =>
     invoke<PendingSuggestion[]>('suggestions_list', { field, minConfidence, ids: ids ?? null }),
   suggestionsAccept: (ids: number[], value?: string) =>
@@ -620,6 +625,19 @@ export async function onBpmEvents(handlers: {
     listen<JobProgress>('bpm://progress', (e) => handlers.progress(e.payload)),
     listen<BpmDone>('bpm://done', (e) => handlers.done(e.payload)),
     listen<IpcError>('bpm://failed', (e) => handlers.failed(e.payload)),
+  ]);
+  return () => offs.forEach((off) => off());
+}
+
+export async function onKeyEvents(handlers: {
+  progress: (p: JobProgress) => void;
+  done: (d: KeyDone) => void;
+  failed: (e: IpcError) => void;
+}): Promise<UnlistenFn> {
+  const offs = await Promise.all([
+    listen<JobProgress>('key://progress', (e) => handlers.progress(e.payload)),
+    listen<KeyDone>('key://done', (e) => handlers.done(e.payload)),
+    listen<IpcError>('key://failed', (e) => handlers.failed(e.payload)),
   ]);
   return () => offs.forEach((off) => off());
 }

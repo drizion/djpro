@@ -134,6 +134,7 @@ impl Registry {
         let mut r = Self::default();
         r.register(Box::new(builtin::filename::FilenameParser));
         r.register(Box::new(builtin::bpm::BpmModule::default()));
+        r.register(Box::new(builtin::key::KeyModule));
         r
     }
 

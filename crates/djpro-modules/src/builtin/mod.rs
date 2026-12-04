@@ -2,4 +2,5 @@
 
 pub mod bpm;
 pub mod filename;
+pub mod key;
 pub mod pattern;

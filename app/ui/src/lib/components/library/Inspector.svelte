@@ -9,7 +9,10 @@
   import type { Field, TrackRow } from '../../ipc';
   import {
     acceptSuggestions,
+    analyzeKey,
     applyEdits,
+    keySuggestionFor,
+    keyValue,
     lib,
     rejectSuggestions,
     selectedRows,
@@ -72,6 +75,13 @@
   const sugValue = $derived(sug ? Number(sug.value_json) : 0);
   const sugAlternatives = $derived(
     sug?.alternatives_json ? (JSON.parse(sug.alternatives_json) as [number, number][]).map(([v]) => v) : [],
+  );
+  /** Sugestão de tom do módulo (só com uma faixa selecionada). */
+  const keySug = $derived(single ? keySuggestionFor(single.id) : undefined);
+  const keyAlternatives = $derived(
+    keySug?.alternatives_json
+      ? (JSON.parse(keySug.alternatives_json) as [string, number][]).filter(([, c]) => c >= 0.2).map(([v]) => v)
+      : [],
   );
   const ratingCommon = $derived(rows.length ? common('rating') : undefined);
 </script>
@@ -151,6 +161,25 @@
             <Icon name="x" size={12} />
           </button>
         </div>
+      {/if}
+
+      {#if keySug}
+        <div class="sug" title={t('key-suggestion')}>
+          <span class="spark"><Icon name="music" size={14} /></span>
+          <span class="val num">{keyValue(keySug)}</span>
+          <span class="conf num">{Math.round(keySug.confidence * 100)}%</span>
+          <button class="ok" onclick={() => acceptSuggestions([keySug.id])}>{t('bpm-accept')}</button>
+          {#each keyAlternatives as alt (alt)}
+            <button title={t('key-use-alternative')} onclick={() => acceptSuggestions([keySug.id], alt)}>{alt}</button>
+          {/each}
+          <button class="x" aria-label={t('key-reject')} title={t('key-reject')} onclick={() => rejectSuggestions([keySug.id])}>
+            <Icon name="x" size={12} />
+          </button>
+        </div>
+      {:else if single && !single.key && !lib.keyJob}
+        <button class="analyze-key" onclick={() => analyzeKey([single.id])}>
+          <Icon name="music" size={13} /> {t('key-analyze')}
+        </button>
       {/if}
 
       <div class="rating">
@@ -305,6 +334,18 @@
     margin-left: auto;
     color: var(--accent);
     border-color: var(--accent);
+  }
+  .analyze-key {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    justify-self: start;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--accent);
+    font-size: 12px;
+    cursor: pointer;
   }
   .sug .x {
     display: flex;

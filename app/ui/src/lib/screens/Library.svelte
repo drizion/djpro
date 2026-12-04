@@ -13,7 +13,7 @@
   import Icon from '../components/ui/Icon.svelte';
   import Splitter from '../components/ui/Splitter.svelte';
   import { fmt, t } from '../i18n';
-  import { ipc, onArtworkDone, onBpmEvents, type SourceStatus } from '../ipc';
+  import { ipc, onArtworkDone, onBpmEvents, onKeyEvents, type SourceStatus } from '../ipc';
   import { go } from '../stores/router.svelte';
   import type { TrackRow } from '../ipc';
   import {
@@ -30,14 +30,18 @@
   import {
     acceptSuggestions,
     analyzeBpm,
+    analyzeKey,
     applyEdits,
     AUTO_WRITE_SECONDS,
     bpmRanges,
     bpmPref,
     highConfidence,
+    highConfidenceKeys,
     onArtworkRead,
     onBpmDone,
     onBpmProgress,
+    onKeyDone,
+    onKeyProgress,
     type BpmRange,
     initLibrary,
     lib,
@@ -82,10 +86,17 @@
       done: (d) => void onBpmDone(d.analyzed, d.failed),
       failed: () => void onBpmDone(0, 0),
     }).then((u) => (off = u));
+    let offKey: (() => void) | undefined;
+    void onKeyEvents({
+      progress: (p) => onKeyProgress(p.done, p.total ?? 0),
+      done: (d) => void onKeyDone(d.analyzed, d.failed),
+      failed: () => void onKeyDone(0, 0),
+    }).then((u) => (offKey = u));
     let offArt: (() => void) | undefined;
     void onArtworkDone((d) => onArtworkRead(d.found)).then((u) => (offArt = u));
     return () => {
       off?.();
+      offKey?.();
       offArt?.();
     };
   });
@@ -172,6 +183,17 @@
           {#if highConfidence().length}
             <Button kind="outline" icon="sparkle" onclick={() => acceptSuggestions(highConfidence().map((s) => s.id))}>
               {t('bpm-accept-all', { count: highConfidence().length, percent: Math.round(bpmPref.confidence * 100) })}
+            </Button>
+          {/if}
+          {#if lib.keyJob}
+            <span class="muted num">{t('key-running', lib.keyJob)}</span>
+            <Button kind="ghost" onclick={() => ipc.keyCancel()}>{t('dup-sig-cancel')}</Button>
+          {:else}
+            <Button kind="ghost" icon="music" onclick={() => analyzeKey()}>{t('key-analyze')}</Button>
+          {/if}
+          {#if highConfidenceKeys().length}
+            <Button kind="outline" icon="sparkle" onclick={() => acceptSuggestions(highConfidenceKeys().map((s) => s.id))}>
+              {t('key-accept-all', { count: highConfidenceKeys().length, percent: Math.round(bpmPref.confidence * 100) })}
             </Button>
           {/if}
         </div>

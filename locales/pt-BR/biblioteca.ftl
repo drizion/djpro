@@ -728,3 +728,18 @@ rc-level-file-hash = arquivo idêntico
 rc-ambiguous = há outro parecido
 rc-outside = fora das pastas da biblioteca
 rc-outside-hint = Alguns arquivos estão fora das pastas da biblioteca. Se uma pasta inteira mudou de lugar, use "Mudou de lugar?" nela; se não, adicione a pasta nova à biblioteca e procure de novo.
+
+## Tom (spec §13.3)
+key-analyze = Analisar tom
+key-running = Analisando tom… { $done } de { $total }
+key-accept-all = Aceitar tons ≥ { $percent }% ({ $count })
+key-suggested-hint = Tom sugerido ({ $percent }% de confiança)
+key-suggestion = Tom sugerido
+key-use-alternative = Usar este tom
+key-reject = Recusar sugestão de tom
+key-reanalyze = Analisar o tom de novo
+key-done = { $analyzed ->
+    [one] Tom sugerido para 1 faixa
+   *[other] Tom sugerido para { $analyzed } faixas
+}
+key-done-failed = Tom sugerido para { $analyzed }; { $failed } não puderam ser analisadas

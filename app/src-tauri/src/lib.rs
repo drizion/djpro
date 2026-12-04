@@ -16,6 +16,7 @@ mod export;
 mod filename;
 mod foldercheck;
 mod genres;
+mod key;
 mod library;
 mod manifest;
 mod rekordbox;
@@ -29,6 +30,8 @@ mod waveform;
 
 use tauri::Manager;
 
+// A lista de comandos registrados cresce com cada recurso; separar não ajuda a ler.
+#[allow(clippy::too_many_lines)]
 pub fn run() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,lofty=error"));
@@ -96,6 +99,8 @@ pub fn run() {
             conversion::convert_cancel,
             bpm::bpm_start,
             bpm::bpm_cancel,
+            key::key_start,
+            key::key_cancel,
             bpm::suggestions_list,
             bpm::suggestions_accept,
             bpm::suggestions_reject,

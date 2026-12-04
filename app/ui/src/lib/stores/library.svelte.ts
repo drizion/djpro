@@ -54,6 +54,10 @@ export const lib = $state<{
   suggestions: PendingSuggestion[];
   /** Análise de BPM em andamento. */
   bpmJob: { done: number; total: number } | null;
+  /** Sugestões de tom pendentes (qualquer confiança). */
+  keySuggestions: PendingSuggestion[];
+  /** Análise de tom em andamento. */
+  keyJob: { done: number; total: number } | null;
   /** Pasta das capas no cache (`null` até carregar ou sem backend). */
   artworkDir: string | null;
   /** Normalizar capas novas para CDJ/XDJ (JPEG quadrado até 800 px). */
@@ -76,6 +80,8 @@ export const lib = $state<{
   loading: false,
   suggestions: [],
   bpmJob: null,
+  keySuggestions: [],
+  keyJob: null,
   artworkDir: null,
   artworkNormalize: localStorage.getItem('djpro.artworkNormalize') !== '0',
 });
@@ -126,13 +132,14 @@ export async function reload(): Promise<void> {
 
 export async function refreshSidebar(): Promise<void> {
   try {
-    const [genres, folders, stats, hist, pending, suggestions] = await Promise.all([
+    const [genres, folders, stats, hist, pending, suggestions, keySuggestions] = await Promise.all([
       ipc.genresList(),
       ipc.foldersList(),
       ipc.libraryStats(),
       ipc.historyState(),
       ipc.tagsPending(),
       ipc.suggestionsList('bpm', 0),
+      ipc.suggestionsList('key', 0),
     ]);
     lib.genres = genres;
     lib.folders = folders;
@@ -141,6 +148,7 @@ export async function refreshSidebar(): Promise<void> {
     lib.canRedo = hist.can_redo;
     lib.pending = pending;
     lib.suggestions = suggestions;
+    lib.keySuggestions = keySuggestions;
   } catch (e) {
     fail(e);
   }
@@ -494,6 +502,45 @@ export async function onBpmDone(analyzed: number, failed: number): Promise<void>
   lib.bpmJob = null;
   await refreshSidebar();
   toast(failed ? t('bpm-done-failed', { analyzed, failed }) : t('bpm-done', { analyzed }));
+}
+
+// ---- Tom (spec §13.3) ----
+
+/** Sugestões de tom com confiança suficiente para aceitar em lote (mesmo limite do BPM). */
+export const highConfidenceKeys = (): PendingSuggestion[] =>
+  lib.keySuggestions.filter((s) => s.confidence >= bpmPref.confidence);
+
+export const keySuggestionFor = (trackId: number): PendingSuggestion | undefined =>
+  lib.keySuggestions.find((s) => s.track_id === trackId);
+
+/** Valor de uma sugestão de tom (`"8A"` em JSON → `8A`). */
+export function keyValue(s: PendingSuggestion): string {
+  try {
+    return String(JSON.parse(s.value_json));
+  } catch {
+    return s.value_json;
+  }
+}
+
+/** Analisa o tom das faixas sem tom (ou das escolhidas, reanalisando). */
+export async function analyzeKey(ids?: number[]): Promise<void> {
+  try {
+    lib.keyJob = { done: 0, total: 0 };
+    await ipc.keyStart({ only_missing: !ids, ids: ids ?? null });
+  } catch (e) {
+    lib.keyJob = null;
+    fail(e);
+  }
+}
+
+export function onKeyProgress(done: number, total: number): void {
+  lib.keyJob = { done, total };
+}
+
+export async function onKeyDone(analyzed: number, failed: number): Promise<void> {
+  lib.keyJob = null;
+  await refreshSidebar();
+  toast(failed ? t('key-done-failed', { analyzed, failed }) : t('key-done', { analyzed }));
 }
 
 /** Aceita sugestões (aplica o valor) numa ação desfazível. `value` troca o valor sugerido. */

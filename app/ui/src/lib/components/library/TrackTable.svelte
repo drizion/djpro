@@ -17,6 +17,8 @@
     rowAt,
     select,
     suggestionFor,
+    keySuggestionFor,
+    keyValue,
     toggleSort,
   } from '../../stores/library.svelte';
 
@@ -146,7 +148,21 @@
             {:else}
               <span class="c-bpm num">{r.bpm != null ? r.bpm.toFixed(2) : '—'}</span>
             {/if}
-            <span class="c-key num muted">{r.key ?? ''}</span>
+            {@const ksug = r.key ? undefined : keySuggestionFor(r.id)}
+            {#if ksug}
+              <span class="c-key sug num" title={t('key-suggested-hint', { percent: Math.round(ksug.confidence * 100) })}>
+                <span>{keyValue(ksug)}</span>
+                <button
+                  class="mini ok"
+                  aria-label={t('bpm-accept')}
+                  title={t('bpm-accept')}
+                  onmousedown={(e) => e.stopPropagation()}
+                  onclick={() => acceptSuggestions([ksug.id])}
+                ><Icon name="check" size={12} stroke={2.5} /></button>
+              </span>
+            {:else}
+              <span class="c-key num muted">{r.key ?? ''}</span>
+            {/if}
             <span class="c-rating">
               <Stars value={r.rating} onchange={(n) => applyEdits([{ field: 'rating', value: String(n) }], [r.id])} />
             </span>
@@ -297,7 +313,8 @@
     border-radius: 50%;
     background: var(--warning);
   }
-  .c-bpm.sug {
+  .c-bpm.sug,
+  .c-key.sug {
     display: flex;
     align-items: center;
     gap: 3px;

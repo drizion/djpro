@@ -117,6 +117,16 @@ async function fakeBpm(options: { ids: number[] | null; exclude_bpm?: number[] }
   await emit('bpm://done', { analyzed: total, failed: 0, canceled: false });
 }
 
+async function fakeKey(options: { ids: number[] | null }): Promise<void> {
+  const total = options.ids?.length ?? 120;
+  for (let done = 0; done <= total; done += Math.max(1, Math.round(total / 10))) {
+    await emit('key://progress', { done, total, stage_key: 'job-key' });
+    await new Promise((r) => setTimeout(r, 90));
+  }
+  mockLibrary.runKey(options.ids);
+  await emit('key://done', { analyzed: total, failed: 0, canceled: false });
+}
+
 let tagsCanceled = false;
 
 /** Gravação simulada: emite o andamento arquivo a arquivo, como o backend de verdade. */
@@ -332,8 +342,13 @@ export function installMockBackend(): void {
           return null;
         case 'bpm_cancel':
           return null;
+        case 'key_start':
+          void fakeKey(a.options as { ids: number[] | null });
+          return null;
+        case 'key_cancel':
+          return null;
         case 'suggestions_list':
-          return mockLibrary.suggestions();
+          return mockLibrary.suggestions(String(a.field));
         case 'suggestions_accept':
           return mockLibrary.acceptSuggestions(a.ids as number[], a.value as string | null);
         case 'suggestions_reject':
