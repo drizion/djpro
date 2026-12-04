@@ -1,11 +1,55 @@
+<div align="center">
+
+<img src="docs/media/logo.png" alt="DJPro" width="96" />
+
 # DJPro
 
-Gerenciador de biblioteca de músicas para DJs. Escaneia suas pastas, organiza metadados, detecta BPM, tempo 1 e tom, classifica as faixas num fluxo rápido (Garimpo), converte para formatos compatíveis com o equipamento (ex.: MP3 320 para XDJ), exporta em estruturas de pastas configuráveis e leva tudo para o Rekordbox.
+### Sua biblioteca de músicas pronta para o set. Do download ao pendrive, sem planilha e sem dor de cabeça.
 
+Escaneie suas pastas, descubra BPM, tom e energia, **classifique faixa por faixa quase só com o teclado**, converta para o formato do seu XDJ e leve tudo para o Rekordbox.
+
+[![Baixar o DJPro](https://img.shields.io/badge/%E2%AC%87%20Baixar%20o%20DJPro-FF6A13?style=for-the-badge)](https://github.com/drizion/djpro/releases/latest)
+[![Versão](https://img.shields.io/github/v/release/drizion/djpro?include_prereleases&label=vers%C3%A3o&style=for-the-badge&color=1b1d24)](https://github.com/drizion/djpro/releases)
 [![CI](https://github.com/drizion/djpro/actions/workflows/ci.yml/badge.svg)](https://github.com/drizion/djpro/actions/workflows/ci.yml)
-[![Versão](https://img.shields.io/github/v/release/drizion/djpro?include_prereleases&label=vers%C3%A3o)](https://github.com/drizion/djpro/releases)
 
-**Nada é apagado dos seus arquivos.** Toda alteração fica no histórico e pode ser desfeita; "excluir" manda para a lixeira do sistema.
+Windows · macOS · Linux
+
+</div>
+
+<p align="center">
+  <a href="docs/media/djpro-demo.mp4">
+    <img src="docs/media/djpro-demo-capa.jpg" alt="Vídeo de demonstração do DJPro (20 s). Clique para assistir." width="820" />
+  </a>
+  <br />
+  <sub>▶ Clique para assistir à demonstração (20 s)</sub>
+</p>
+
+## Feito para quem monta set de verdade
+
+Você baixa músicas de todo lugar, com nomes bagunçados, sem BPM, sem gênero, em WAV que o pendrive não toca e duplicadas em três pastas. O DJPro resolve isso **sem tocar nos seus arquivos às escuras**:
+
+- 🎧 **Garimpo**: ouça uma faixa por vez, dê nota e gênero com teclas de atalho e passe para a próxima. Rápido como folhear um disco.
+- 🥁 **BPM e tom automáticos**: BPM com tempo 1 e início de frase, tom em Camelot (`8A`) com alternativas de um clique, energia de 1 a 10 e ponto do drop.
+- 🎚️ **Waveform, cues e loops**: hot cues, cues de memória e loops gravados junto da faixa e levados ao Rekordbox.
+- 🔎 **Busca de DJ**: `bpm:124-128 genero:house nota>=3` e achou. Listas inteligentes que se atualizam sozinhas.
+- 🔁 **Duplicatas e "Parecidas"**: encontra a mesma música mesmo com outro nome e sugere faixas que combinam em timbre, BPM e tom.
+- 💾 **Pendrive pronto**: converte para MP3 320 compatível com XDJ e exporta nas pastas e nomes que você desenhar (`130 - Artista - Título.mp3`), só copiando o que mudou.
+- 🔄 **Rekordbox**: gera `rekordbox.xml` e importa a coleção de volta.
+
+> 🛡️ **Nada é apagado dos seus arquivos.** Toda alteração fica no histórico e pode ser desfeita; "excluir" manda para a lixeira do sistema.
+
+## Veja por dentro
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/01-resumo.png" alt="Resumo após escanear: 545 músicas, quantas faltam artista, gênero e BPM" /><br /><sub><b>Escaneou, já sabe o que falta.</b> Quantas faixas sem BPM, sem gênero ou duplicadas, e o próximo passo sugerido.</sub></td>
+    <td width="50%"><img src="docs/media/02-biblioteca.png" alt="Biblioteca com tabela, gêneros e pastas" /><br /><sub><b>Biblioteca rápida.</b> Milhares de faixas, gêneros com cor, pastas e busca com sintaxe.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/04-garimpo.png" alt="Modo Garimpo com waveform, nota, gênero e BPM" /><br /><sub><b>Garimpo.</b> Waveform com grade, hot cues, nota e gênero pelo teclado.</sub></td>
+    <td width="50%"><img src="docs/media/06-exportacao.png" alt="Exportação com construtor de pastas e prévia ao vivo" /><br /><sub><b>Exportação sob medida.</b> Monte a estrutura de pastas e o nome do arquivo e veja a prévia ao vivo.</sub></td>
+  </tr>
+</table>
 
 ## Instalar
 
@@ -20,11 +64,13 @@ Baixe o instalador na página de **[Releases](https://github.com/drizion/djpro/r
 
 1. Abra a [última versão](https://github.com/drizion/djpro/releases/latest) (ou a mais recente da lista, enquanto só existirem pré-lançamentos) e baixe o arquivo do seu sistema em **Assets**.
 2. Instale. No Windows a instalação é por usuário e não pede administrador.
-3. Abra o DJPro, crie uma área de trabalho e escolha uma ou mais pastas de músicas.
+3. Abra o DJPro, crie uma área de trabalho e escolha uma ou mais pastas de músicas. Em minutos você tem a biblioteca analisada.
 
 > Os instaladores ainda **não são assinados**. No Windows, o SmartScreen pode mostrar "O Windows protegeu o computador": clique em **Mais informações → Executar assim mesmo**. No macOS, na primeira vez clique com o botão direito no app → **Abrir**; se disser que está danificado, rode `xattr -dr com.apple.quarantine /Applications/DJPro.app`.
 
-## O que já funciona
+O DJPro está em desenvolvimento ativo: **testou e algo atrapalhou o seu fluxo? [Abra uma issue](https://github.com/drizion/djpro/issues)**, o feedback de quem toca é o que define o que vem a seguir.
+
+## Tudo o que já funciona
 
 - **Áreas de trabalho** (`.djpro`): várias pastas de músicas por área, com subpastas; pastas podem ser tiradas do fluxo sem perder o que já foi analisado; lista de áreas recentes.
 - **Biblioteca**: tabela rápida (milhares de faixas), busca com sintaxe (`bpm:124-128 genero:house nota>=3`), filtros, navegação por gênero (favoritos e "ler mais") e por pasta, painéis redimensionáveis e ocultáveis.
@@ -81,6 +127,7 @@ Roadmap completo na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
 - [x] Listas inteligentes
 - [x] Perfis de exportação
 - [ ] Editor de paleta completo
+- [ ] Similaridade por embedding e "Próxima faixa"
 - [x] Exportação incremental
 
 **Fase 3 — Expansão**: Garimpo no celular, Serato, VirtualDJ, Engine DJ e Traktor, módulos de terceiros, novos idiomas.
