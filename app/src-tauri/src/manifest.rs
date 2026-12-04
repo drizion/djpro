@@ -73,8 +73,11 @@ pub(crate) fn manifest_preview(
         let mut paired: Vec<usize> = matches.iter().map(|x| x.entry).collect();
         paired.sort_unstable();
         paired.dedup();
-        let (done, total) =
-            djpro_db::signature::coverage(c, djpro_analysis::signature::SIGNATURE_VERSION)?;
+        let (done, total) = djpro_db::signature::coverage(
+            c,
+            djpro_analysis::signature::SIGNATURE_VERSION,
+            djpro_analysis::timbre::TIMBRE_VERSION,
+        )?;
         Ok(ManifestPreview {
             entries: m.tracks.len(),
             by_audio: count(Level::AudioHash),

@@ -662,6 +662,27 @@ export const mockLibrary = {
     const st = state(null, []);
     return { cues: list.map((c) => ({ ...c })), action: null, can_undo: st.can_undo, can_redo: st.can_redo };
   },
+  /** "Parecidas" simuladas: mesmo gênero e BPM perto pesam mais; sem BPM, "não analisada". */
+  similar(ids: number[], limit: number): import('../ipc').SimilarResult {
+    const refs = tracks.filter((t) => ids.includes(t.id));
+    const ref = refs[0];
+    const total = tracks.length;
+    if (!ref || ref.bpm == null) return { items: [], analyzed: false, with_timbre: Math.round(total * 0.6), total };
+    const items = tracks
+      .filter((t) => !ids.includes(t.id) && t.bpm != null)
+      .map((t) => {
+        const timbre = Math.max(0, 1 - (((t.id * 7919) ^ (ref.id * 104729)) % 1000) / 1000 - (t.genre_id === ref.genre_id ? 0 : 0.35));
+        const bpm = Math.exp(-(((Math.log((t.bpm as number) / (ref.bpm as number))) / 0.05) ** 2));
+        const key: 'same' | 'compatible' | 'clash' | null =
+          !t.key || !ref.key ? null : t.key === ref.key ? 'same' : parseInt(t.key) === parseInt(ref.key) || Math.abs(parseInt(t.key) - parseInt(ref.key)) === 1 ? 'compatible' : 'clash';
+        const k = key === 'same' ? 1 : key === 'compatible' ? 0.8 : 0;
+        const score = (timbre + 0.5 * bpm + (key ? 0.3 * k : 0)) / (1.5 + (key ? 0.3 : 0));
+        return { row: { ...t }, score, timbre, bpm, key };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit);
+    return { items, analyzed: true, with_timbre: Math.round(total * 0.6), total };
+  },
   cues(track: number): Cue[] {
     return (cuesByTrack.get(track) ?? []).map((c) => ({ ...c }));
   },

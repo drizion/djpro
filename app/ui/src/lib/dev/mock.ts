@@ -252,6 +252,8 @@ export function installMockBackend(): void {
           return '';
         case 'duplicates_list':
           return mockLibrary.duplicates();
+        case 'similar_tracks':
+          return mockLibrary.similar(a.ids as number[], Number(a.limit ?? 10));
         case 'duplicates_align':
           return (a.ids as number[]).map((id, i) => ({ id, offset_ms: i === 0 ? 0 : 46 * i, aligned: i < 2 }));
         case 'duplicates_ignore':

@@ -11,19 +11,22 @@ use rusqlite::{Connection, params};
 
 use crate::{Result, duplicates::encode_fp};
 
-/// Faixas sem assinatura na versão atual ou com o arquivo modificado depois do cálculo.
-pub fn pending(conn: &Connection, version: &str) -> Result<Vec<(TrackId, PathBuf)>> {
+/// Faixas sem assinatura na versão atual, com o arquivo modificado depois do cálculo ou sem o
+/// vetor de timbre da versão `timbre` (calculado no mesmo passe, spec §7.6).
+pub fn pending(conn: &Connection, version: &str, timbre: &str) -> Result<Vec<(TrackId, PathBuf)>> {
     let mut stmt = conn.prepare(
         "SELECT t.id, s.root_path, t.rel_path
          FROM track t
          JOIN source s ON s.id = t.source_id
          LEFT JOIN track_signature g ON g.track_id = t.id
+         LEFT JOIN track_embedding e
+           ON e.track_id = t.id AND e.model_id = 'timbre' AND e.model_version = ?2
          WHERE t.status = 'ok' AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
            AND (g.track_id IS NULL OR g.module_version != ?1
-                OR g.computed_at < coalesce(t.mtime, 0))
+                OR g.computed_at < coalesce(t.mtime, 0) OR e.track_id IS NULL)
          ORDER BY t.id",
     )?;
-    let rows = stmt.query_map([version], |r| {
+    let rows = stmt.query_map([version, timbre], |r| {
         let root: String = r.get(1)?;
         let rel: String = r.get(2)?;
         Ok((TrackId(r.get(0)?), std::path::Path::new(&root).join(rel)))
@@ -67,16 +70,19 @@ pub fn save(
     Ok(())
 }
 
-/// Quantas faixas têm assinatura válida / quantas existem (para mostrar o andamento).
-pub fn coverage(conn: &Connection, version: &str) -> Result<(i64, i64)> {
+/// Quantas faixas já passaram pela análise de áudio (assinatura válida e timbre tentado) /
+/// quantas existem (para mostrar o andamento).
+pub fn coverage(conn: &Connection, version: &str, timbre: &str) -> Result<(i64, i64)> {
     Ok(conn.query_row(
         "SELECT
             coalesce(sum(g.audio_hash IS NOT NULL AND g.module_version = ?1
-                         AND g.computed_at >= coalesce(t.mtime, 0)), 0),
+                         AND g.computed_at >= coalesce(t.mtime, 0) AND e.track_id IS NOT NULL), 0),
             count(*)
          FROM track t LEFT JOIN track_signature g ON g.track_id = t.id
+         LEFT JOIN track_embedding e
+           ON e.track_id = t.id AND e.model_id = 'timbre' AND e.model_version = ?2
          WHERE t.status = 'ok' AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)",
-        [version],
+        [version, timbre],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?)
 }
@@ -106,7 +112,7 @@ mod tests {
     #[test]
     fn pending_until_saved_failures_included_and_version_bump_redoes() {
         let conn = seed();
-        assert_eq!(pending(&conn, "v1").unwrap().len(), 2);
+        assert_eq!(pending(&conn, "v1", "t1").unwrap().len(), 2);
         let ok = Computed {
             audio_hash: "h".into(),
             fingerprint: vec![1, 2, 3],
@@ -114,14 +120,22 @@ mod tests {
         };
         save(&conn, TrackId(1), "v1", Some(&ok), 20).unwrap();
         save(&conn, TrackId(2), "v1", None, 20).unwrap();
-        assert_eq!(pending(&conn, "v1").unwrap(), vec![]);
-        assert_eq!(coverage(&conn, "v1").unwrap(), (1, 2));
+        assert_eq!(
+            pending(&conn, "v1", "t1").unwrap().len(),
+            2,
+            "falta o timbre (mesmo passe)"
+        );
+        crate::timbre::save(&conn, TrackId(1), "t1", Some(&[0; 4])).unwrap();
+        crate::timbre::save(&conn, TrackId(2), "t1", None).unwrap();
+        assert_eq!(pending(&conn, "v1", "t1").unwrap(), vec![]);
+        assert_eq!(pending(&conn, "v1", "t2").unwrap().len(), 2, "timbre novo");
+        assert_eq!(coverage(&conn, "v1", "t1").unwrap(), (1, 2));
 
         // Algoritmo novo: refaz todas. Arquivo modificado depois do cálculo: refaz só essa.
-        assert_eq!(pending(&conn, "v2").unwrap().len(), 2);
+        assert_eq!(pending(&conn, "v2", "t1").unwrap().len(), 2);
         conn.execute("UPDATE track SET mtime = 99 WHERE id = 1", [])
             .unwrap();
-        assert_eq!(pending(&conn, "v1").unwrap().len(), 1);
+        assert_eq!(pending(&conn, "v1", "t1").unwrap().len(), 1);
     }
 
     #[test]

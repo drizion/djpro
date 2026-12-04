@@ -229,6 +229,12 @@ export function select(index: number, mods: { toggle?: boolean; range?: boolean 
   lib.anchor = index;
 }
 
+/** Seleciona uma faixa que pode nem estar na lista atual (ex.: vinda das "Parecidas"). */
+export function selectRow(row: TrackRow): void {
+  lib.selected = { [row.id]: row };
+  lib.anchor = null;
+}
+
 /** Seleciona todas as linhas já carregadas (Ctrl+A). */
 export function selectAllLoaded(): void {
   const next: Record<number, TrackRow> = {};

@@ -23,6 +23,7 @@ pub mod query;
 pub mod relocate;
 pub mod signature;
 pub mod suggestions;
+pub mod timbre;
 pub mod writeback;
 
 use std::path::Path;

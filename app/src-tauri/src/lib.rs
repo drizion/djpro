@@ -21,6 +21,7 @@ mod manifest;
 mod rekordbox;
 mod scan;
 mod signature;
+mod similar;
 mod state;
 mod tags;
 mod waveform;
@@ -81,6 +82,7 @@ pub fn run() {
             manifest::manifest_import,
             signature::signature_start,
             signature::signature_cancel,
+            similar::similar_tracks,
             signature::signature_status,
             conversion::convert_preview,
             conversion::convert_start,

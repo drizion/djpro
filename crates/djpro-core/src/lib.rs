@@ -11,6 +11,7 @@ pub mod error;
 pub mod history;
 pub mod ids;
 pub mod jobs;
+pub mod keys;
 pub mod model;
 pub mod workspace;
 

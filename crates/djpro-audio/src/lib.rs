@@ -43,27 +43,48 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// # Errors
 /// Arquivo ilegível, formato não suportado ou faixa com menos de 3 s.
 pub fn signature_of_file(path: &std::path::Path) -> Result<djpro_analysis::signature::Signature> {
-    let mut builder: Option<djpro_analysis::signature::SignatureBuilder> = None;
+    analyze_file(path).map(|a| a.signature)
+}
+
+/// O que sai do passe de análise de áudio de uma faixa.
+#[derive(Debug, Clone)]
+pub struct AudioAnalysis {
+    pub signature: djpro_analysis::signature::Signature,
+    /// Vetor de timbre para a similaridade (§7.6); `None` se a faixa tem som de menos.
+    pub timbre: Option<Vec<f32>>,
+}
+
+/// Assinatura e timbre no mesmo passe de decodificação (spec §13.2).
+///
+/// # Errors
+/// Arquivo ilegível, formato não suportado ou faixa com menos de 3 s.
+pub fn analyze_file(path: &std::path::Path) -> Result<AudioAnalysis> {
+    use djpro_analysis::{signature::SignatureBuilder, timbre::TimbreBuilder};
+    let mut builders: Option<(SignatureBuilder, Option<TimbreBuilder>)> = None;
     let mut failure = None;
     decode_mono(path, |block, rate| {
         if failure.is_some() {
             return;
         }
-        if builder.is_none() {
-            match djpro_analysis::signature::SignatureBuilder::new(rate) {
-                Ok(b) => builder = Some(b),
+        if builders.is_none() {
+            match SignatureBuilder::new(rate) {
+                Ok(b) => builders = Some((b, TimbreBuilder::new(rate).ok())),
                 Err(e) => failure = Some(e),
             }
         }
-        if let Some(b) = builder.as_mut() {
-            b.push(block);
+        if let Some((sig, timbre)) = builders.as_mut() {
+            sig.push(block);
+            if let Some(t) = timbre.as_mut() {
+                t.push(block);
+            }
         }
     })?;
     if let Some(e) = failure {
         return Err(Error::Decode(e.to_string()));
     }
-    builder
-        .ok_or_else(|| Error::Decode("faixa sem áudio".into()))?
-        .finish()
-        .map_err(|e| Error::Decode(e.to_string()))
+    let (sig, timbre) = builders.ok_or_else(|| Error::Decode("faixa sem áudio".into()))?;
+    Ok(AudioAnalysis {
+        signature: sig.finish().map_err(|e| Error::Decode(e.to_string()))?,
+        timbre: timbre.and_then(|t| t.finish().ok()),
+    })
 }

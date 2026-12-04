@@ -6,6 +6,8 @@
 
 pub mod bpm;
 pub mod signature;
+pub mod similarity;
+pub mod timbre;
 
 /// Erros de análise.
 #[derive(Debug, thiserror::Error)]

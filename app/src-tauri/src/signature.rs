@@ -1,12 +1,13 @@
 //! Módulo de assinatura (spec §7.4): calcula `audio_hash` e fingerprint das faixas em segundo
-//! plano, em paralelo, e avisa o andamento por eventos (`signature://progress|done`).
+//! plano, em paralelo, e avisa o andamento por eventos (`signature://progress|done`). No mesmo
+//! passe de decodificação sai o vetor de timbre da similaridade básica (§7.6).
 
 // `#[tauri::command]` recebe `State` por valor por definição.
 #![allow(clippy::needless_pass_by_value)]
 
 use std::sync::mpsc;
 
-use djpro_analysis::signature::SIGNATURE_VERSION;
+use djpro_analysis::{signature::SIGNATURE_VERSION, timbre::TIMBRE_VERSION};
 use djpro_core::jobs::{CancelToken, JobProgress};
 use djpro_db::signature::{self, Computed};
 use rayon::prelude::*;
@@ -37,7 +38,8 @@ pub(crate) struct SignatureStatus {
 
 #[tauri::command]
 pub(crate) fn signature_status(state: State<'_, AppState>) -> IpcResult<SignatureStatus> {
-    let (done, total) = state.with_db(|c| signature::coverage(c, SIGNATURE_VERSION))?;
+    let (done, total) =
+        state.with_db(|c| signature::coverage(c, SIGNATURE_VERSION, TIMBRE_VERSION))?;
     Ok(SignatureStatus {
         done,
         total,
@@ -92,7 +94,7 @@ fn run(
     cancel: &CancelToken,
 ) -> IpcResult<SignatureDone> {
     let conn = djpro_db::open(cache_dir)?;
-    let pending = signature::pending(&conn, SIGNATURE_VERSION)?;
+    let pending = signature::pending(&conn, SIGNATURE_VERSION, TIMBRE_VERSION)?;
     let total = pending.len() as u64;
     let (tx, rx) = mpsc::channel();
     let (mut computed, mut failed, mut seen) = (0u64, 0u64, 0u64);
@@ -104,22 +106,29 @@ fn run(
                 if cancel.is_canceled() {
                     return;
                 }
-                let _ = tx.send((*id, djpro_audio::signature_of_file(path)));
+                let _ = tx.send((*id, djpro_audio::analyze_file(path)));
             });
         });
         for (id, result) in rx {
             let now = jiff::Timestamp::now().as_second();
-            let stored = result.ok().map(|s| Computed {
-                audio_hash: s.audio_hash,
-                fingerprint: s.fingerprint,
-                duration_ms: i64::try_from(s.duration_ms).unwrap_or(i64::MAX),
-            });
+            let (stored, timbre) = match result {
+                Ok(a) => (
+                    Some(Computed {
+                        audio_hash: a.signature.audio_hash,
+                        fingerprint: a.signature.fingerprint,
+                        duration_ms: i64::try_from(a.signature.duration_ms).unwrap_or(i64::MAX),
+                    }),
+                    a.timbre.map(|v| djpro_analysis::timbre::encode(&v)),
+                ),
+                Err(_) => (None, None),
+            };
             if stored.is_some() {
                 computed += 1;
             } else {
                 failed += 1;
             }
             signature::save(&conn, id, SIGNATURE_VERSION, stored.as_ref(), now)?;
+            djpro_db::timbre::save(&conn, id, TIMBRE_VERSION, timbre.as_deref())?;
             seen += 1;
             if seen % 5 == 0 || seen == total {
                 let _ = app.emit(

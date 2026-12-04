@@ -216,7 +216,7 @@ dup-hint-same-audio = O áudio é idêntico; só mudam tags, capa ou o formato d
 dup-hint-same-song = É a mesma gravação em formatos ou qualidades diferentes. Mantenha a de melhor qualidade.
 dup-sig-title = Assinatura das faixas
 dup-sig-progress = { $done } de { $total } faixas analisadas
-dup-sig-explain = Analisar o áudio permite achar a mesma música em outros formatos (WAV e MP3, por exemplo).
+dup-sig-explain = Analisar o áudio permite achar a mesma música em outros formatos (WAV e MP3, por exemplo) e as faixas que soam parecido.
 dup-sig-start = Analisar áudio
 dup-sig-running = Analisando…
 dup-sig-cancel = Parar
@@ -660,3 +660,18 @@ settings-bpm-favorites-hint = Os andamentos que você mais usa. Na análise, um 
 settings-bpm-favorites-empty = Nenhum favorito ainda.
 settings-bpm-favorites-add = Adicionar
 settings-bpm-favorites-library = Mais comuns na sua biblioteca:
+
+## Parecidas (spec §7.6)
+sim-title = Parecidas
+sim-weights = Parecida em
+sim-weight-timbre = Som/timbre
+sim-weight-bpm = Ritmo/BPM
+sim-weight-key = Tom
+sim-timbre = timbre { $pct }%
+sim-bpm = { $bpm } BPM
+sim-key-same = mesmo tom { $key }
+sim-key-compatible = tom compatível { $from }→{ $to }
+sim-key-clash = tom { $key }
+sim-empty = Nenhuma faixa analisada para comparar ainda.
+sim-not-analyzed = Para achar as parecidas, o DJPro precisa analisar o som desta faixa (é a mesma análise que acha duplicatas).
+sim-coverage = Comparando com { $done } de { $total } faixas: analise o áudio para incluir as outras.

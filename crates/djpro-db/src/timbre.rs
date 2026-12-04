@@ -1,0 +1,105 @@
+//! Vetores de timbre da similaridade básica (spec §7.6), na tabela `track_embedding`.
+//!
+//! O cálculo fica em `djpro-analysis` e acontece no mesmo passe da assinatura: uma faixa está
+//! pendente se falta a assinatura (ver [`crate::signature::pending`]) ou o vetor da versão atual.
+//! Faixas em que o timbre não deu para calcular ficam com o vetor vazio, para não serem tentadas
+//! de novo.
+
+use djpro_core::ids::TrackId;
+use rusqlite::{Connection, params};
+
+use crate::Result;
+
+/// Identificador do "modelo" de timbre na tabela de embeddings.
+pub const MODEL: &str = "timbre";
+
+/// Guarda o vetor (`None` = não deu para calcular; marca como tentada).
+pub fn save(conn: &Connection, id: TrackId, version: &str, vector: Option<&[u8]>) -> Result<()> {
+    conn.execute(
+        "INSERT INTO track_embedding (track_id, model_id, model_version, vector)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (track_id, model_id) DO UPDATE SET model_version = excluded.model_version,
+            vector = excluded.vector",
+        params![id.0, MODEL, version, vector.unwrap_or_default()],
+    )?;
+    Ok(())
+}
+
+/// Uma faixa que pode aparecer nas "Parecidas".
+#[derive(Debug, Clone, PartialEq)]
+pub struct Candidate {
+    pub id: TrackId,
+    /// Bytes do vetor (`f32` little-endian); vazio = sem timbre.
+    pub vector: Vec<u8>,
+    pub bpm: Option<f64>,
+    pub key: Option<String>,
+}
+
+/// Todas as faixas disponíveis com o vetor de timbre da versão atual (as sem vetor vêm vazias,
+/// para a referência poder ser qualquer faixa).
+pub fn candidates(conn: &Connection, version: &str) -> Result<Vec<Candidate>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, e.vector, t.bpm, t.musical_key
+         FROM track t
+         LEFT JOIN track_embedding e
+           ON e.track_id = t.id AND e.model_id = ?1 AND e.model_version = ?2
+         WHERE t.status = 'ok' AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
+         ORDER BY t.id",
+    )?;
+    let rows = stmt.query_map(params![MODEL, version], |r| {
+        Ok(Candidate {
+            id: TrackId(r.get(0)?),
+            vector: r.get::<_, Option<Vec<u8>>>(1)?.unwrap_or_default(),
+            bpm: r.get(2)?,
+            key: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Quantas faixas têm vetor de timbre / quantas existem.
+pub fn coverage(conn: &Connection, version: &str) -> Result<(i64, i64)> {
+    Ok(conn.query_row(
+        "SELECT coalesce(sum(length(e.vector) > 0), 0), count(*)
+         FROM track t
+         LEFT JOIN track_embedding e
+           ON e.track_id = t.id AND e.model_id = ?1 AND e.model_version = ?2
+         WHERE t.status = 'ok' AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)",
+        params![MODEL, version],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::library::{ScannedTrack, ensure_source, upsert_scanned};
+
+    #[test]
+    fn save_list_and_coverage() {
+        let mut conn = crate::open_in_memory().unwrap();
+        let src = ensure_source(&conn, "/m", 0).unwrap();
+        let tx = conn.transaction().unwrap();
+        let mk = |n: &str| ScannedTrack {
+            rel_path: n.into(),
+            quick_hash: n.into(),
+            format: "wav".into(),
+            ..Default::default()
+        };
+        upsert_scanned(&tx, src, &[mk("a"), mk("b"), mk("c")], 0).unwrap();
+        tx.commit().unwrap();
+        save(&conn, TrackId(1), "t1", Some(&[1, 2, 3, 4])).unwrap();
+        save(&conn, TrackId(2), "t1", None).unwrap();
+        save(&conn, TrackId(3), "t0", Some(&[9, 9, 9, 9])).unwrap();
+        let c = candidates(&conn, "t1").unwrap();
+        assert_eq!(
+            c.iter().map(|x| x.vector.len()).collect::<Vec<_>>(),
+            [4, 0, 0],
+            "vazio = falhou; versão antiga não vale"
+        );
+        assert_eq!(coverage(&conn, "t1").unwrap(), (1, 3));
+        save(&conn, TrackId(3), "t1", Some(&[5, 5, 5, 5])).unwrap();
+        assert_eq!(coverage(&conn, "t1").unwrap(), (2, 3));
+    }
+}

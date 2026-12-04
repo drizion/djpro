@@ -35,6 +35,7 @@ Baixe o instalador na página de **[Releases](https://github.com/drizion/djpro/r
 - **Garimpo**: triagem uma faixa por vez, quase toda pelo teclado, com filtros avançados (vários gêneros, faixas de BPM, notas, pasta e artistas) e modo aleatório.
 - **Gêneros**: favoritos com atalho, apelidos, subgêneros e mesclagem.
 - **Duplicatas**: idênticas, mesmo áudio, mesma música e "versão?", por assinatura do áudio; resolver manda as cópias para a lixeira; comparar A/B toca as versões alinhadas para ouvir a diferença de qualidade.
+- **Parecidas**: no inspetor, as 10 faixas que mais soam como as selecionadas (timbre, BPM e tom compatível na roda Camelot), com o porquê e pesos ajustáveis.
 - **Conversão** (preset Compatível XDJ) e **exportação** com construtor visual de pastas e nomes, com prévia ao vivo.
 - **Rekordbox**: gerar `rekordbox.xml` e importar a coleção de volta (campos vazios e cues).
 - **Levar análises para outra biblioteca** (ex.: do pendrive principal para o de backup): as faixas são reconhecidas pela assinatura do áudio, mesmo com outro nome ou em outra pasta.
@@ -64,7 +65,7 @@ Roadmap completo na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
 - [x] Capa dos álbuns (ver, trocar, aplicar em lote)
 - [x] Loops na waveform
 - [x] Comparar A/B nas duplicatas
-- [ ] Similaridade básica entre faixas ("Parecidas")
+- [x] Similaridade básica entre faixas ("Parecidas")
 - [ ] Assistente visual para reconectar pastas
 
 **Fase 2 — v1.0** (próxima): tom, energia/drop e loudness, sugestão de gênero, listas inteligentes, perfis de exportação, editor de paleta completo, exportação incremental.

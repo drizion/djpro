@@ -3,6 +3,7 @@
 <script lang="ts">
   import Stars from '../Stars.svelte';
   import CoverPanel from './CoverPanel.svelte';
+  import SimilarPanel from './SimilarPanel.svelte';
   import Icon from '../ui/Icon.svelte';
   import { t } from '../../i18n';
   import type { Field, TrackRow } from '../../ipc';
@@ -185,6 +186,7 @@
         </button>
       </div>
     {/if}
+    <SimilarPanel {rows} />
   {/if}
 </aside>
 

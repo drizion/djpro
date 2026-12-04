@@ -372,6 +372,18 @@ export type DupMember = {
   keep: boolean;
 };
 export type DupGroup = { key: string; level: DupLevel; members: DupMember[]; recoverable_bytes: number };
+/** Pesos da similaridade (spec §7.6), 0 a 1 cada. */
+export type SimilarWeights = { timbre: number; bpm: number; key: number };
+/** Uma faixa parecida e o porquê: semelhança de timbre e BPM (0 a 1) e relação de tom. */
+export type SimilarItem = {
+  row: TrackRow;
+  score: number;
+  timbre: number;
+  bpm: number | null;
+  key: 'same' | 'compatible' | 'clash' | null;
+};
+export type SimilarResult = { items: SimilarItem[]; analyzed: boolean; with_timbre: number; total: number };
+
 /** Deslocamento de cada versão em relação à primeira (comparar A/B). */
 export type Alignment = { id: number; offset_ms: number; aligned: boolean };
 export type Duplicates = { groups: DupGroup[]; files: number; recoverable_bytes: number };
@@ -457,6 +469,8 @@ export const ipc = {
   },
   duplicatesList: () => invoke<Duplicates>('duplicates_list'),
   duplicatesAlign: (ids: number[]) => invoke<Alignment[]>('duplicates_align', { ids }),
+  similarTracks: (ids: number[], weights: SimilarWeights, limit = 10) =>
+    invoke<SimilarResult>('similar_tracks', { ids, weights, limit }),
   duplicatesIgnore: (key: string) => invoke<void>('duplicates_ignore', { key }),
   duplicatesUnignore: (key: string) => invoke<void>('duplicates_unignore', { key }),
   duplicatesResolve: (key: string, keep: number) =>
