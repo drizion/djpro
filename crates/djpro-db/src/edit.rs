@@ -483,6 +483,10 @@ fn replay(tx: &Transaction<'_>, action: i64, back: bool, now: i64) -> Result<Vec
             }
             continue;
         }
+        if entity == "config" && field == crate::export_profiles::FIELD {
+            crate::export_profiles::replay_change(tx, id, old.as_deref(), new.as_deref(), back)?;
+            continue;
+        }
         if entity == "playlist" {
             crate::playlists::replay_change(tx, id, old.as_deref(), new.as_deref(), back)?;
             continue;

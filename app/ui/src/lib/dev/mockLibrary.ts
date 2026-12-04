@@ -13,6 +13,8 @@ import type {
   ExportConfig,
   ExportNode,
   ExportPreview,
+  ExportProfile,
+  ExportProfilePatch,
   DupMember,
   Duplicates,
   GenreResult,
@@ -124,7 +126,19 @@ function artworkDto(id: number): Artwork {
   return { id, hash, mime: normalized ? 'image/jpeg' : 'image/png', width: normalized ? 800 : 1400, height: normalized ? 800 : 1400 };
 }
 
-type Change = { id: number; field: Edit['field'] | 'smart'; old: string | null; neu: string | null };
+type Change = { id: number; field: Edit['field'] | 'smart' | 'profile'; old: string | null; neu: string | null };
+
+/** Perfis de exportação simulados: id → perfil. */
+const profiles = new Map<number, ExportProfile>();
+let nextProfile = 1;
+
+function setProfile(id: number, v: string | null): void {
+  if (v == null) profiles.delete(id);
+  else profiles.set(id, JSON.parse(v) as ExportProfile);
+}
+
+/** O que já foi "copiado" para cada destino: caminho relativo → tamanho. */
+const exportedAt = new Map<string, Map<string, number>>();
 
 /** Listas inteligentes simuladas: id → { name, query }. */
 const smart = new Map<number, { name: string; query: string }>();
@@ -139,6 +153,7 @@ function setSmart(id: number, v: string | null): void {
 /** Aplica uma alteração registrada (faixa ou lista). */
 function applyChange(c: Change, v: string | null): void {
   if (c.field === 'smart') setSmart(c.id, v);
+  else if (c.field === 'profile') setProfile(c.id, v);
   else set(tracks[c.id - 1] as TrackRow, c.field, v);
 }
 type Action = ActionSummary & { changes: Change[]; undone: boolean; at: number };
@@ -688,6 +703,59 @@ export const mockLibrary = {
     const old = smart.get(id);
     return old ? mockLibrary.smartChange(id, old, null, 'history-smart-delete') : state(null, []);
   },
+  profileChange(id: number, old: ExportProfile | null, neu: ExportProfile | null, key: string): ChangeResult {
+    const enc = (v: ExportProfile | null) => (v ? JSON.stringify(v) : null);
+    setProfile(id, enc(neu));
+    for (let i = actions.length - 1; i >= 0; i--) if (actions[i]?.undone) actions.splice(i, 1);
+    const a: Action = {
+      id: (actions.at(-1)?.id ?? 0) + 1,
+      description_key: key,
+      args_json: JSON.stringify({ name: (neu ?? old)?.name ?? '' }),
+      tracks: [],
+      changes: [{ id, field: 'profile', old: enc(old), neu: enc(neu) }],
+      undone: false,
+      at: Math.floor(Date.now() / 1000),
+    };
+    actions.push(a);
+    return state(a, []);
+  },
+  exportProfiles(): ExportProfile[] {
+    return [...profiles.values()].sort((a, b) => a.name.localeCompare(b.name));
+  },
+  exportProfileCreate(name: string, config: string, destination: string): ChangeResult & { id: number } {
+    const id = nextProfile++;
+    const p = { id, name: name.trim(), config, destination: destination.trim() };
+    return { ...mockLibrary.profileChange(id, null, p, 'history-profile-create'), id };
+  },
+  exportProfileUpdate(id: number, patch: ExportProfilePatch): ChangeResult {
+    const old = profiles.get(id);
+    if (!old) return state(null, []);
+    const neu = {
+      ...old,
+      name: patch.name?.trim() || old.name,
+      config: patch.config ?? old.config,
+      destination: patch.destination?.trim() ?? old.destination,
+    };
+    if (JSON.stringify(neu) === JSON.stringify(old)) return state(null, []);
+    const rename = neu.config === old.config && neu.destination === old.destination;
+    return mockLibrary.profileChange(id, old, neu, rename ? 'history-profile-rename' : 'history-profile-update');
+  },
+  exportProfileDelete(id: number): ChangeResult {
+    const old = profiles.get(id);
+    return old ? mockLibrary.profileChange(id, old, null, 'history-profile-delete') : state(null, []);
+  },
+  /** "Copia" para o destino: o que já está lá com o mesmo tamanho fica. */
+  recordExport(config: ExportConfig, destination: string): { copied: number; unchanged: number } {
+    const plan = mockLibrary.exportPreview(config, '', '').samplesAll ?? [];
+    const there = exportedAt.get(destination) ?? new Map<string, number>();
+    let copied = 0;
+    for (const [path, size] of plan) {
+      if (there.get(path) !== size) copied++;
+      there.set(path, size);
+    }
+    exportedAt.set(destination, there);
+    return { copied, unchanged: plan.length - copied };
+  },
   drop(id: number): number | null {
     return drops.get(id) ?? null;
   },
@@ -731,7 +799,11 @@ export const mockLibrary = {
   },
 
   /** Planejador simplificado (o real fica em `djpro-export`): pastas, nome, contagens e árvore. */
-  exportPreview(config: ExportConfig, rootName: string): ExportPreview {
+  exportPreview(
+    config: ExportConfig,
+    rootName: string,
+    destination: string | null,
+  ): ExportPreview & { samplesAll?: [string, number][] } {
     const clean = (s: string) => s.replace(/[/\:|]/g, '-').replace(/[*?"<>]/g, '').trim() || '_';
     const warn = new Set<string>();
     const plan = tracks
@@ -801,6 +873,14 @@ export const mockLibrary = {
       children: [...b.kids.entries()].sort(([x], [y]) => x.localeCompare(y)).map(([n, c]) => node(n, c)),
       samples: b.samples,
     });
+    const there = destination ? exportedAt.get(destination) : undefined;
+    const inc = { fresh: 0, unchanged: 0, changed: 0, blocked: 0, bytes: 0 };
+    for (const p of plan) {
+      const had = there?.get(p.path.join('/'));
+      if (had === undefined) (inc.fresh++, (inc.bytes += p.size));
+      else if (had === p.size) inc.unchanged++;
+      else (inc.changed++, (inc.bytes += p.size));
+    }
     return {
       total: plan.length,
       bytes: plan.reduce((s, p) => s + p.size, 0),
@@ -808,6 +888,8 @@ export const mockLibrary = {
       too_long: 0,
       tree: node(rootName, root),
       samples: plan.slice(0, 12).map((p) => ({ from: p.from, to: p.path.join('/') })),
+      incremental: destination ? inc : null,
+      samplesAll: plan.map((p): [string, number] => [p.path.join('/'), p.size]),
     };
   },
 

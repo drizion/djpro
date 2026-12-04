@@ -147,6 +147,57 @@ pub fn record_exported(
     Ok(Some(action))
 }
 
+/// O arquivo em `path` é uma cópia que o próprio DJPro criou numa exportação (e que não foi
+/// desfeita)? Só essas podem ser trocadas numa exportação incremental.
+pub fn is_our_copy(conn: &Connection, path: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM file_op f JOIN history_action a ON a.id = f.action_id
+         WHERE f.op = 'create' AND f.state = 'done' AND f.dst_path = ?1
+           AND a.screen = 'export')",
+        [path],
+        |r| r.get(0),
+    )?)
+}
+
+/// Registra as cópias antigas (já na lixeira) que uma exportação incremental trocou, numa ação
+/// `file_op` de lixeira: o Ctrl+Z as traz de volta. `None` se não houve troca.
+pub fn record_replaced(
+    conn: &mut Connection,
+    trashed: &[PathBuf],
+    destination: &str,
+    origin: &Origin,
+    now: i64,
+) -> Result<Option<ActionId>> {
+    if trashed.is_empty() {
+        return Ok(None);
+    }
+    let tx = conn.transaction()?;
+    let args =
+        serde_json::json!({ "count": trashed.len(), "destination": destination }).to_string();
+    let action = record_in(
+        &tx,
+        &NewAction {
+            kind: ActionKind::FileOp,
+            origin,
+            description_key: "history-export-replace",
+            description_args_json: Some(&args),
+            screen: Some("export"),
+            at_unix: now,
+        },
+        &[],
+    )?;
+    {
+        let mut ins = tx.prepare(
+            "INSERT INTO file_op (action_id, op, src_path, state, at) VALUES (?1, 'trash', ?2, 'done', ?3)",
+        )?;
+        for path in trashed {
+            ins.execute(params![action.0, path.to_string_lossy(), now])?;
+        }
+    }
+    tx.commit()?;
+    Ok(Some(action))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -235,5 +286,44 @@ mod tests {
             record_exported(&mut conn, &[], "history-export", "/usb", &Origin::User, 7).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn knows_its_own_copies_and_records_replaced_ones() {
+        let mut conn = seed();
+        let copy = PathBuf::from("/usb/House/a.mp3");
+        let action = record_exported(
+            &mut conn,
+            &[(Some(TrackId(1)), copy.clone())],
+            "history-export",
+            "/usb",
+            &Origin::User,
+            5,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(is_our_copy(&conn, "/usb/House/a.mp3").unwrap());
+        assert!(!is_our_copy(&conn, "/usb/House/outro.mp3").unwrap());
+
+        let replaced = record_replaced(
+            &mut conn,
+            std::slice::from_ref(&copy),
+            "/usb",
+            &Origin::User,
+            6,
+        )
+        .unwrap()
+        .unwrap();
+        let files = action_files(&conn, replaced).unwrap();
+        assert_eq!((files[0].op.as_str(), &files[0].path), ("trash", &copy));
+        assert_eq!(next_file_action(&conn, false).unwrap(), Some(replaced));
+        assert_eq!(
+            record_replaced(&mut conn, &[], "/usb", &Origin::User, 7).unwrap(),
+            None
+        );
+
+        // Exportação desfeita: a cópia não conta mais como do DJPro.
+        set_files_state(&mut conn, action, true, false, 8).unwrap();
+        assert!(!is_our_copy(&conn, "/usb/House/a.mp3").unwrap());
     }
 }

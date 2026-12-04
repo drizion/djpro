@@ -354,6 +354,50 @@ exp-failed = { $count ->
    *[other] { $count } arquivos não puderam ser copiados (já existe um diferente com o nome, ou erro de leitura).
 }
 exp-undo-hint = Ctrl+Z manda as cópias para a lixeira.
+exp-replaced = { $count ->
+    [one] { $count } cópia antiga mudou e foi trocada (a antiga foi para a lixeira)
+   *[other] { $count } cópias antigas mudaram e foram trocadas (as antigas foram para a lixeira)
+}
+exp-update = Atualizar { $count ->
+    [one] { $count } faixa
+   *[other] { $count } faixas
+}
+exp-up-to-date = Tudo em dia neste destino
+exp-inc-title = Neste destino:
+exp-inc-fresh = { $count ->
+    [one] { $count } nova
+   *[other] { $count } novas
+}
+exp-inc-unchanged = { $count ->
+    [one] { $count } já está lá
+   *[other] { $count } já estão lá
+}
+exp-inc-changed = { $count ->
+    [one] { $count } mudou (a cópia antiga vai para a lixeira)
+   *[other] { $count } mudaram (as cópias antigas vão para a lixeira)
+}
+exp-inc-blocked = { $count ->
+    [one] { $count } com outro arquivo no lugar: não será copiada
+   *[other] { $count } com outro arquivo no lugar: não serão copiadas
+}
+exp-profile-title = Perfil
+exp-profile-none = Sem perfil
+exp-profile-save-as = Salvar como perfil
+exp-profile-name-placeholder = Nome do perfil (ex.: Pendrive XDJ)
+exp-profile-save = Salvar
+exp-profile-cancel = Cancelar
+exp-profile-update = Atualizar o perfil
+exp-profile-rename = Renomear perfil
+exp-profile-delete = Apagar perfil
+exp-profile-changed = Alterado desde que foi salvo
+history-profile-create = Perfil de exportação criado: { $name }
+history-profile-rename = Perfil de exportação renomeado: { $name }
+history-profile-update = Perfil de exportação atualizado: { $name }
+history-profile-delete = Perfil de exportação apagado: { $name }
+history-export-replace = Exportação: { $count ->
+    [one] { $count } cópia antiga trocada
+   *[other] { $count } cópias antigas trocadas
+}
 exp-bpm-size = Tamanho do intervalo de BPM
 exp-bpm-step = De { $size } em { $size }
 exp-bpm-format = Formato da pasta de BPM

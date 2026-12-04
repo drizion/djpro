@@ -73,14 +73,15 @@ Roadmap completo na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
 - **Loudness, energia e drop**: LUFS pelo padrão EBU R128, energia de 1 a 10 explicada (volume, pegada, fôlego) e o ponto do drop, onde o Garimpo começa a tocar.
 - **Sugestão de gênero**: aprende o seu vocabulário com as faixas que você já classificou (timbre e BPM), diz quanto acerta nelas e nunca repete um gênero recusado.
 - **Listas inteligentes**: salve qualquer filtro (busca, gênero, pasta, "Sem BPM"…) com um nome; a lista se atualiza sozinha com as faixas novas.
+- **Perfis e exportação incremental**: salve configurações de exportação com nome ("Pendrive XDJ", "Backup HD"); na segunda vez para o mesmo destino, só o que é novo ou mudou é copiado.
 
 - [x] Tom (sugestão em Camelot, com alternativas)
 - [x] Energia/drop e loudness (EBU R128)
 - [x] Sugestão de gênero (aprende com as faixas que você já classificou)
 - [x] Listas inteligentes
-- [ ] Perfis de exportação
+- [x] Perfis de exportação
 - [ ] Editor de paleta completo
-- [ ] Exportação incremental
+- [x] Exportação incremental
 
 **Fase 3 — Expansão**: Garimpo no celular, Serato, VirtualDJ, Engine DJ e Traktor, módulos de terceiros, novos idiomas.
 

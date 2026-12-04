@@ -1,5 +1,6 @@
 <!-- Exportação (spec §9): monta a estrutura de pastas e o nome dos arquivos com blocos
-     arrastáveis, mostra a prévia ao vivo com as músicas da biblioteca e copia para o destino. -->
+     arrastáveis, mostra a prévia ao vivo com as músicas da biblioteca e copia para o destino.
+     Perfis guardam configurações com nome; num destino já usado, só o que mudou é copiado. -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import AppShell from '../components/AppShell.svelte';
@@ -14,29 +15,74 @@
     NAME_KINDS,
     chooseDestination,
     defaultName,
+    activeProfile,
+    deleteProfile,
     exp,
+    loadProfiles,
     newFolder,
     newToken,
     onExportDone,
     onExportProgress,
     presets,
+    profileChanged,
     refreshPreview,
+    renameProfile,
+    saveProfileAs,
+    selectProfile,
     startExport,
+    updateProfile,
     type Preset,
   } from '../stores/export.svelte';
+  import { onHistoryChange } from '../stores/library.svelte';
 
   let view = $state<'tree' | 'list'>('tree');
 
   onMount(() => {
     refreshPreview();
+    void loadProfiles();
+    // Desfazer/refazer pode recriar ou apagar um perfil.
+    const offHistory = onHistoryChange(() => void loadProfiles());
     let off: (() => void) | undefined;
     void onExportEvents({
       progress: (p) => onExportProgress(p.done, p.total ?? 0),
       done: (d) => void onExportDone(d),
-      failed: () => void onExportDone({ copied: 0, unchanged: 0, failed: [], canceled: false, bytes: 0, can_undo: false }),
+      failed: () =>
+        void onExportDone({ copied: 0, unchanged: 0, replaced: 0, failed: [], canceled: false, bytes: 0, can_undo: false }),
     }).then((u) => (off = u));
-    return () => off?.();
+    return () => {
+      off?.();
+      offHistory();
+    };
   });
+
+  /** Nome sendo digitado: perfil novo (`id = null`) ou renomeando um. */
+  let naming = $state<{ id: number | null; name: string } | null>(null);
+
+  async function commitName(): Promise<void> {
+    const n = naming;
+    naming = null;
+    if (!n?.name.trim()) return;
+    if (n.id === null) await saveProfileAs(n.name);
+    else await renameProfile(n.id, n.name);
+  }
+
+  function nameKey(e: KeyboardEvent): void {
+    if (e.key === 'Enter') void commitName();
+    else if (e.key === 'Escape') naming = null;
+  }
+
+  function focus(el: HTMLInputElement): void {
+    el.focus();
+    el.select();
+  }
+
+  /** Quantas faixas a exportação vai copiar de fato (incremental: só novas e mudadas). */
+  const toCopy = $derived(
+    exp.preview?.incremental
+      ? exp.preview.incremental.fresh + exp.preview.incremental.changed
+      : (exp.preview?.total ?? 0),
+  );
+  const repeat = $derived(!!exp.preview?.incremental && exp.preview.incremental.fresh < (exp.preview?.total ?? 0));
 
   function applyPreset(p: Preset): void {
     exp.config.folders = presets[p]();
@@ -54,6 +100,45 @@
 <AppShell active="export">
   <div class="page">
     <section class="config">
+      <h2>{t('exp-profile-title')}</h2>
+      <div class="profile">
+        {#if naming}
+          <input
+            class="pname"
+            use:focus
+            bind:value={naming.name}
+            placeholder={t('exp-profile-name-placeholder')}
+            aria-label={t('exp-profile-name-placeholder')}
+            onkeydown={nameKey}
+          />
+          <Button kind="primary" disabled={!naming.name.trim()} onclick={commitName}>{t('exp-profile-save')}</Button>
+          <Button kind="ghost" onclick={() => (naming = null)}>{t('exp-profile-cancel')}</Button>
+        {:else}
+          <select
+            value={exp.profile ?? ''}
+            onchange={(e) => selectProfile(e.currentTarget.value ? Number(e.currentTarget.value) : null)}
+            aria-label={t('exp-profile-title')}
+          >
+            <option value="">{t('exp-profile-none')}</option>
+            {#each exp.profiles as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+          </select>
+          {#if activeProfile()}
+            {@const p = activeProfile()!}
+            {#if profileChanged()}
+              <span class="changed">{t('exp-profile-changed')}</span>
+              <Button kind="outline" icon="check" onclick={() => void updateProfile(p.id)}>{t('exp-profile-update')}</Button>
+            {/if}
+            <button class="tool" aria-label={t('exp-profile-rename')} title={t('exp-profile-rename')} onclick={() => (naming = { id: p.id, name: p.name })}>
+              <Icon name="pencil" size={13} />
+            </button>
+            <button class="tool" aria-label={t('exp-profile-delete')} title={t('exp-profile-delete')} onclick={() => void deleteProfile(p.id)}>
+              <Icon name="trash" size={13} />
+            </button>
+          {/if}
+          <Button kind="ghost" icon="plus" onclick={() => (naming = { id: null, name: '' })}>{t('exp-profile-save-as')}</Button>
+        {/if}
+      </div>
+
       <h2>{t('exp-folders-title')}</h2>
       <BlockList
         bind:items={exp.config.folders}
@@ -142,6 +227,16 @@
         <p class="summary num">
           {t('exp-summary', { count: fmt.number(exp.preview.total), size: fmt.bytes(exp.preview.bytes) })}
         </p>
+        {#if exp.preview.incremental}
+          {@const inc = exp.preview.incremental}
+          <p class="inc num">
+            <span class="muted">{t('exp-inc-title')}</span>
+            {#if inc.fresh}<span class="fresh">{t('exp-inc-fresh', { count: inc.fresh })}</span>{/if}
+            {#if inc.unchanged}<span>{inc.fresh ? '· ' : ''}{t('exp-inc-unchanged', { count: inc.unchanged })}</span>{/if}
+            {#if inc.changed}<span class="changed">· {t('exp-inc-changed', { count: inc.changed })}</span>{/if}
+            {#if inc.blocked}<span class="blocked">· {t('exp-inc-blocked', { count: inc.blocked })}</span>{/if}
+          </p>
+        {/if}
         {#if warnings}
           <p class="warn">
             <Icon name="alert" size={14} />
@@ -172,9 +267,13 @@
           <span class="muted num">{exp.progress.done} / {exp.progress.total}</span>
           <Button kind="ghost" onclick={() => ipc.exportCancel()}>{t('dup-sig-cancel')}</Button>
         {:else}
-          <Button kind="primary" icon="export" disabled={!exp.destination || !exp.preview?.total} onclick={startExport}>
-            {t('exp-start', { count: exp.preview?.total ?? 0 })}
-          </Button>
+          {#if repeat && !toCopy}
+            <span class="uptodate"><Icon name="check" size={14} /> {t('exp-up-to-date')}</span>
+          {:else}
+            <Button kind="primary" icon="export" disabled={!exp.destination || !toCopy} onclick={startExport}>
+              {repeat ? t('exp-update', { count: toCopy }) : t('exp-start', { count: toCopy })}
+            </Button>
+          {/if}
         {/if}
       </footer>
 
@@ -182,6 +281,7 @@
         <div class="result">
           <p><Icon name="check" /> <strong>{t('exp-done', { count: exp.result.copied })}</strong>
             {#if exp.result.unchanged}<span class="muted">· {t('exp-unchanged', { count: exp.result.unchanged })}</span>{/if}</p>
+          {#if exp.result.replaced}<p class="muted">{t('exp-replaced', { count: exp.result.replaced })}</p>{/if}
           {#if exp.result.failed.length}
             <p class="warn"><Icon name="alert" size={14} /> {t('exp-failed', { count: exp.result.failed.length })}</p>
           {/if}
@@ -257,6 +357,64 @@
   :global(.config input.mono) {
     width: 90px;
     font-family: var(--font-mono);
+  }
+  .profile {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .profile select {
+    height: 32px;
+    min-width: 180px;
+    font-size: 12.5px;
+  }
+  :global(.config input.pname) {
+    flex: 1;
+    min-width: 200px;
+    height: 32px;
+    font-size: 12.5px;
+  }
+  .tool {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .tool:hover {
+    color: var(--accent);
+    border-color: var(--border);
+  }
+  .changed {
+    font-size: 11.5px;
+    color: var(--warning);
+  }
+  .uptodate {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    font-size: 12.5px;
+    color: var(--success);
+  }
+  .inc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 6px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .inc .fresh {
+    color: var(--success);
+  }
+  .inc .blocked {
+    color: var(--danger);
   }
   .unknown {
     display: flex;

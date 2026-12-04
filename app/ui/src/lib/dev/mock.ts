@@ -5,7 +5,7 @@
  */
 import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
-import type { Edit, ExportConfig, FolderPreview, LibraryStats, TrackQuery, WorkspaceDto } from '../ipc';
+import type { Edit, ExportConfig, ExportProfilePatch, FolderPreview, LibraryStats, TrackQuery, WorkspaceDto } from '../ipc';
 import { mockLibrary } from './mockLibrary';
 
 const stats: LibraryStats = {
@@ -152,13 +152,22 @@ async function fakeWriteTags(ids?: number[]): Promise<unknown> {
   return { ...report, canceled: tagsCanceled, total };
 }
 
-async function fakeExport(): Promise<void> {
-  const total = 400;
+async function fakeExport(config: ExportConfig, destination: string): Promise<void> {
+  const { copied, unchanged } = mockLibrary.recordExport(config, destination);
+  const total = copied + unchanged;
   for (let done = 0; done < total; done += 40) {
     await emit('export://progress', { done, total, stage_key: 'job-export' });
     await new Promise((r) => setTimeout(r, 80));
   }
-  await emit('export://done', { copied: 398, unchanged: 2, failed: [], canceled: false, bytes: 398 * 9_000_000, can_undo: true });
+  await emit('export://done', {
+    copied,
+    unchanged,
+    replaced: 0,
+    failed: [],
+    canceled: false,
+    bytes: copied * 9_000_000,
+    can_undo: copied > 0,
+  });
 }
 
 const MOCK_ARTWORK_DIR = '/mock-artwork';
@@ -381,10 +390,18 @@ export function installMockBackend(): void {
         case 'suggestions_reject':
           return mockLibrary.rejectSuggestions(a.ids as number[]);
         case 'export_preview':
-          return mockLibrary.exportPreview(a.config as ExportConfig, String(a.rootName));
+          return mockLibrary.exportPreview(a.config as ExportConfig, String(a.rootName), (a.destination as string | null) ?? null);
         case 'export_start':
-          void fakeExport();
+          void fakeExport(a.config as ExportConfig, String(a.destination));
           return null;
+        case 'export_profiles':
+          return mockLibrary.exportProfiles();
+        case 'export_profile_create':
+          return mockLibrary.exportProfileCreate(String(a.name), String(a.config), String(a.destination));
+        case 'export_profile_update':
+          return mockLibrary.exportProfileUpdate(Number(a.id), a.patch as ExportProfilePatch);
+        case 'export_profile_delete':
+          return mockLibrary.exportProfileDelete(Number(a.id));
         case 'export_cancel':
           return null;
         case 'rekordbox_export':

@@ -15,6 +15,7 @@ pub mod cues;
 pub mod duplicates;
 pub mod edit;
 pub mod export;
+pub mod export_profiles;
 pub mod genres;
 pub mod history;
 pub mod library;
@@ -68,6 +69,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/004_revisar.sql")),
         M::up(include_str!("../migrations/005_fonte_excluida.sql")),
         M::up(include_str!("../migrations/006_capa.sql")),
+        M::up(include_str!("../migrations/007_perfis_exportacao.sql")),
     ])
 }
 

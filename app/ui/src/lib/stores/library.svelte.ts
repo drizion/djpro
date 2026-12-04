@@ -322,7 +322,16 @@ function scheduleAutoWrite(): void {
   if (lib.autoWrite && lib.pending > 0) autoTimer = setTimeout(() => void writeTags(), AUTO_WRITE_SECONDS * 1000);
 }
 
+const historyListeners = new Set<() => void>();
+
+/** Avisa quando algo entra, sai ou volta no histórico (telas com dados próprios recarregam). */
+export function onHistoryChange(fn: () => void): () => void {
+  historyListeners.add(fn);
+  return () => historyListeners.delete(fn);
+}
+
 function afterChange(res: ChangeResult): void {
+  for (const fn of historyListeners) fn();
   patchRows(res.rows);
   // Restaurar/remover arquivos muda quais faixas existem: recarrega a tabela.
   if (res.action?.description_key.startsWith('history-dup')) void reload();
@@ -366,7 +375,7 @@ export async function redo(): Promise<void> {
   }
 }
 
-export { describe as describeChange };
+export { describe as describeChange, afterChange as applyChangeResult };
 
 // ---- Gravação nas tags dos arquivos (spec §10.6) ----
 

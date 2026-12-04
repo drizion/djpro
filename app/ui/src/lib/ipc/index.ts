@@ -354,10 +354,17 @@ export type ExportPreview = {
   too_long: number;
   tree: ExportNode;
   samples: { from: string; to: string }[];
+  /** Situação no destino (exportação incremental); `null` sem destino. */
+  incremental: ExportIncremental | null;
 };
+export type ExportIncremental = { fresh: number; unchanged: number; changed: number; blocked: number; bytes: number };
+/** Perfil de exportação salvo na área de trabalho; `config` é o JSON de `ExportConfig`. */
+export type ExportProfile = { id: number; name: string; config: string; destination: string };
+export type ExportProfilePatch = { name?: string; config?: string; destination?: string };
 export type ExportDone = {
   copied: number;
   unchanged: number;
+  replaced: number;
   failed: { id: number; code: string }[];
   canceled: boolean;
   bytes: number;
@@ -553,8 +560,14 @@ export const ipc = {
   suggestionsAccept: (ids: number[], value?: string) =>
     invoke<ChangeResult>('suggestions_accept', { ids, value: value ?? null }),
   suggestionsReject: (ids: number[]) => invoke<void>('suggestions_reject', { ids }),
-  exportPreview: (config: ExportConfig, rootName: string, ids?: number[]) =>
-    invoke<ExportPreview>('export_preview', { config, rootName, ids: ids ?? null }),
+  exportPreview: (config: ExportConfig, rootName: string, destination?: string, ids?: number[]) =>
+    invoke<ExportPreview>('export_preview', { config, rootName, ids: ids ?? null, destination: destination || null }),
+  exportProfiles: () => invoke<ExportProfile[]>('export_profiles'),
+  exportProfileCreate: (name: string, config: string, destination: string) =>
+    invoke<ChangeResult & { id: number }>('export_profile_create', { name, config, destination }),
+  exportProfileUpdate: (id: number, patch: ExportProfilePatch) =>
+    invoke<ChangeResult>('export_profile_update', { id, patch }),
+  exportProfileDelete: (id: number) => invoke<ChangeResult>('export_profile_delete', { id }),
   exportStart: (config: ExportConfig, destination: string, ids?: number[]) =>
     invoke<void>('export_start', { config, destination, ids: ids ?? null }),
   exportCancel: () => invoke<void>('export_cancel'),

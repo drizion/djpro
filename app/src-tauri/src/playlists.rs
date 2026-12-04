@@ -25,9 +25,9 @@ pub(crate) fn smart_lists(state: State<'_, AppState>) -> IpcResult<Vec<SmartList
 
 #[derive(Debug, Serialize)]
 pub(crate) struct Created {
-    id: i64,
+    pub(crate) id: i64,
     #[serde(flatten)]
-    change: ChangeResult,
+    pub(crate) change: ChangeResult,
 }
 
 /// Salva o filtro `query` (JSON da consulta da Biblioteca) como lista inteligente.
