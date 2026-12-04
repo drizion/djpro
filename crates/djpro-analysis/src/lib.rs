@@ -6,6 +6,7 @@
 
 pub mod bpm;
 pub mod energy;
+pub mod genre;
 pub mod key;
 pub mod loudness;
 pub mod signature;

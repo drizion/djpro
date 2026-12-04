@@ -764,3 +764,21 @@ history-loudness = Loudness medido em { $count ->
     [one] 1 faixa
    *[other] { $count } faixas
 }
+
+## Sugestão de gênero (spec §13.3)
+genre-sug-run = Sugerir gênero
+genre-sug-running = Sugerindo…
+genre-sug-hint = Gênero sugerido pelas faixas parecidas que você já classificou ({ $percent }% de confiança)
+genre-sug-use = Usar este gênero
+genre-sug-reject = Recusar sugestão de gênero (não volta a aparecer para esta faixa)
+genre-sug-accept-all = Aceitar gêneros ≥ { $percent }% ({ $count })
+genre-sug-not-enough = Para sugerir gêneros, classifique ao menos 3 faixas em 2 gêneros diferentes e analise o áudio delas (Duplicatas → Analisar áudio).
+genre-sug-done = { $count ->
+    [0] Nenhuma faixa sem gênero para sugerir.
+    [one] Gênero sugerido para 1 faixa, aprendendo com { $learned } que você classificou (acerta ~{ $accuracy }% nelas).
+   *[other] Gênero sugerido para { $count } faixas, aprendendo com { $learned } que você classificou (acerta ~{ $accuracy }% nelas).
+}
+genre-sug-not-analyzed = { $count ->
+    [one] 1 faixa sem gênero ainda precisa do áudio analisado.
+   *[other] { $count } faixas sem gênero ainda precisam do áudio analisado.
+}

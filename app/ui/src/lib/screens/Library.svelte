@@ -37,7 +37,9 @@
     bpmRanges,
     bpmPref,
     highConfidence,
+    highConfidenceGenres,
     highConfidenceKeys,
+    suggestGenres,
     onArtworkRead,
     onBpmDone,
     onBpmProgress,
@@ -206,6 +208,14 @@
             <Button kind="ghost" onclick={() => ipc.energyCancel()}>{t('dup-sig-cancel')}</Button>
           {:else}
             <Button kind="ghost" icon="sparkle" onclick={() => analyzeEnergy()}>{t('energy-analyze')}</Button>
+          {/if}
+          <Button kind="ghost" icon="sparkle" disabled={lib.genreBusy} onclick={() => suggestGenres()}>
+            {lib.genreBusy ? t('genre-sug-running') : t('genre-sug-run')}
+          </Button>
+          {#if highConfidenceGenres().length}
+            <Button kind="outline" icon="sparkle" onclick={() => acceptSuggestions(highConfidenceGenres().map((s) => s.id))}>
+              {t('genre-sug-accept-all', { count: highConfidenceGenres().length, percent: Math.round(bpmPref.confidence * 100) })}
+            </Button>
           {/if}
           {#if highConfidenceKeys().length}
             <Button kind="outline" icon="sparkle" onclick={() => acceptSuggestions(highConfidenceKeys().map((s) => s.id))}>

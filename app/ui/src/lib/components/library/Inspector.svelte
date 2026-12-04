@@ -12,6 +12,9 @@
     analyzeEnergy,
     analyzeKey,
     energySuggestionFor,
+    genreSuggestionFor,
+    suggestionText,
+    textAlternatives,
     applyEdits,
     keySuggestionFor,
     keyValue,
@@ -86,6 +89,7 @@
       : [],
   );
   const energySug = $derived(single ? energySuggestionFor(single.id) : undefined);
+  const genreSug = $derived(single && !single.genre ? genreSuggestionFor(single.id) : undefined);
   const ratingCommon = $derived(rows.length ? common('rating') : undefined);
 </script>
 
@@ -161,6 +165,21 @@
             </button>
           {/each}
           <button class="x" aria-label={t('bpm-reject')} title={t('bpm-reject')} onclick={() => rejectSuggestions([sug.id])}>
+            <Icon name="x" size={12} />
+          </button>
+        </div>
+      {/if}
+
+      {#if genreSug}
+        <div class="sug" title={t('genre-sug-hint', { percent: Math.round(genreSug.confidence * 100) })}>
+          <span class="spark"><Icon name="sparkle" size={14} /></span>
+          <span class="val">{suggestionText(genreSug)}</span>
+          <span class="conf num">{Math.round(genreSug.confidence * 100)}%</span>
+          <button class="ok" onclick={() => acceptSuggestions([genreSug.id])}>{t('bpm-accept')}</button>
+          {#each textAlternatives(genreSug) as alt (alt)}
+            <button title={t('genre-sug-use')} onclick={() => acceptSuggestions([genreSug.id], alt)}>{alt}</button>
+          {/each}
+          <button class="x" aria-label={t('genre-sug-reject')} title={t('genre-sug-reject')} onclick={() => rejectSuggestions([genreSug.id])}>
             <Icon name="x" size={12} />
           </button>
         </div>

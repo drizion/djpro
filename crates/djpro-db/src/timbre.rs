@@ -33,14 +33,17 @@ pub struct Candidate {
     pub vector: Vec<u8>,
     pub bpm: Option<f64>,
     pub key: Option<String>,
+    /// Gênero atual (nome), para a sugestão de gênero aprender com as já classificadas.
+    pub genre: Option<String>,
 }
 
 /// Todas as faixas disponíveis com o vetor de timbre da versão atual (as sem vetor vêm vazias,
 /// para a referência poder ser qualquer faixa).
 pub fn candidates(conn: &Connection, version: &str) -> Result<Vec<Candidate>> {
     let mut stmt = conn.prepare(
-        "SELECT t.id, e.vector, t.bpm, t.musical_key
+        "SELECT t.id, e.vector, t.bpm, t.musical_key, g.name
          FROM track t
+         LEFT JOIN genre g ON g.id = t.genre_id
          LEFT JOIN track_embedding e
            ON e.track_id = t.id AND e.model_id = ?1 AND e.model_version = ?2
          WHERE t.status = 'ok' AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
@@ -52,6 +55,7 @@ pub fn candidates(conn: &Connection, version: &str) -> Result<Vec<Candidate>> {
             vector: r.get::<_, Option<Vec<u8>>>(1)?.unwrap_or_default(),
             bpm: r.get(2)?,
             key: r.get(3)?,
+            genre: r.get(4)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

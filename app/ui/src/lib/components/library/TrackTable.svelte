@@ -19,6 +19,8 @@
     suggestionFor,
     keySuggestionFor,
     energySuggestionFor,
+    genreSuggestionFor,
+    suggestionText,
     keyValue,
     toggleSort,
   } from '../../stores/library.svelte';
@@ -123,9 +125,24 @@
             <span class="c-art">{#if cover}<img src={cover} alt="" loading="lazy" draggable="false" />{/if}</span>
             <span class="c-title">{r.title ?? r.rel_path.split('/').pop()}</span>
             <span class="c-artist muted">{r.artist ?? ''}</span>
-            <span class="c-genre">
-              {#if r.genre}<i class="g" style:background={r.genre_color ?? 'var(--text-dim)'}></i>{r.genre}{/if}
-            </span>
+            {@const gsug = r.genre ? undefined : genreSuggestionFor(r.id)}
+            {#if gsug}
+              <span class="c-genre sug" title={t('genre-sug-hint', { percent: Math.round(gsug.confidence * 100) })}>
+                <Icon name="sparkle" size={12} />
+                <span class="gname">{suggestionText(gsug)}</span>
+                <button
+                  class="mini ok"
+                  aria-label={t('bpm-accept')}
+                  title={t('bpm-accept')}
+                  onmousedown={(e) => e.stopPropagation()}
+                  onclick={() => acceptSuggestions([gsug.id])}
+                ><Icon name="check" size={12} stroke={2.5} /></button>
+              </span>
+            {:else}
+              <span class="c-genre">
+                {#if r.genre}<i class="g" style:background={r.genre_color ?? 'var(--text-dim)'}></i>{r.genre}{/if}
+              </span>
+            {/if}
             {@const sug = r.bpm == null ? suggestionFor(r.id) : undefined}
             {#if sug}
               <span class="c-bpm sug num" title={t('bpm-suggested-hint', { percent: Math.round(sug.confidence * 100) })}>
@@ -346,7 +363,13 @@
     border-radius: 2px;
     background: linear-gradient(90deg, var(--accent) var(--e), var(--surface-3) 0);
   }
+  .c-genre.sug .gname {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .c-bpm.sug,
+  .c-genre.sug,
   .c-key.sug,
   .c-energy.sug {
     display: flex;

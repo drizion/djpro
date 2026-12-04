@@ -71,10 +71,11 @@ Roadmap completo na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
 
 **Fase 2 — v1.0** (em andamento):
 - **Loudness, energia e drop**: LUFS pelo padrão EBU R128, energia de 1 a 10 explicada (volume, pegada, fôlego) e o ponto do drop, onde o Garimpo começa a tocar.
+- **Sugestão de gênero**: aprende o seu vocabulário com as faixas que você já classificou (timbre e BPM), diz quanto acerta nelas e nunca repete um gênero recusado.
 
 - [x] Tom (sugestão em Camelot, com alternativas)
 - [x] Energia/drop e loudness (EBU R128)
-- [ ] Sugestão de gênero
+- [x] Sugestão de gênero (aprende com as faixas que você já classificou)
 - [ ] Listas inteligentes
 - [ ] Perfis de exportação
 - [ ] Editor de paleta completo

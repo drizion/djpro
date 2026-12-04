@@ -362,6 +362,8 @@ export function installMockBackend(): void {
           return null;
         case 'energy_cancel':
           return null;
+        case 'genre_suggest':
+          return mockLibrary.suggestGenres();
         case 'track_drop':
           return mockLibrary.drop(Number(a.id));
         case 'suggestions_list':

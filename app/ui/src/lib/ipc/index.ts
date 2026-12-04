@@ -241,6 +241,16 @@ export type BpmDone = { analyzed: number; failed: number; canceled: boolean };
 export type KeyOptions = { only_missing: boolean; ids: number[] | null };
 export type KeyDone = BpmDone;
 export type EnergyOptions = KeyOptions;
+/** Resultado de "Sugerir gênero" (kNN sobre as faixas já classificadas). */
+export type GenreReport = {
+  suggested: number;
+  learned: number;
+  genres: number;
+  /** Acerto estimado nas faixas já classificadas, 0 a 1. */
+  accuracy: number;
+  not_analyzed: number;
+  not_enough: boolean;
+};
 /** Fim da análise de energia; `action` é a ação com os LUFS medidos (para desfazer). */
 export type EnergyDone = BpmDone & { action: number | null };
 
@@ -527,6 +537,7 @@ export const ipc = {
   keyCancel: () => invoke<void>('key_cancel'),
   energyStart: (options: EnergyOptions) => invoke<void>('energy_start', { options }),
   energyCancel: () => invoke<void>('energy_cancel'),
+  genreSuggest: () => invoke<GenreReport>('genre_suggest'),
   /** Ponto do drop (ms) da faixa, se já analisada. */
   trackDrop: (id: number) => invoke<number | null>('track_drop', { id }),
   suggestionsList: (field: Field, minConfidence: number, ids?: number[]) =>

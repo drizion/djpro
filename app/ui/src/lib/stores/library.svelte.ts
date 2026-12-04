@@ -62,6 +62,10 @@ export const lib = $state<{
   energySuggestions: PendingSuggestion[];
   /** Análise de loudness/energia em andamento. */
   energyJob: { done: number; total: number } | null;
+  /** Sugestões de gênero pendentes. */
+  genreSuggestions: PendingSuggestion[];
+  /** "Sugerir gênero" em andamento. */
+  genreBusy: boolean;
   /** Pasta das capas no cache (`null` até carregar ou sem backend). */
   artworkDir: string | null;
   /** Normalizar capas novas para CDJ/XDJ (JPEG quadrado até 800 px). */
@@ -88,6 +92,8 @@ export const lib = $state<{
   keyJob: null,
   energySuggestions: [],
   energyJob: null,
+  genreSuggestions: [],
+  genreBusy: false,
   artworkDir: null,
   artworkNormalize: localStorage.getItem('djpro.artworkNormalize') !== '0',
 });
@@ -138,7 +144,8 @@ export async function reload(): Promise<void> {
 
 export async function refreshSidebar(): Promise<void> {
   try {
-    const [genres, folders, stats, hist, pending, suggestions, keySuggestions, energySuggestions] = await Promise.all([
+    const [genres, folders, stats, hist, pending, suggestions, keySuggestions, energySuggestions, genreSuggestions] =
+      await Promise.all([
       ipc.genresList(),
       ipc.foldersList(),
       ipc.libraryStats(),
@@ -147,6 +154,7 @@ export async function refreshSidebar(): Promise<void> {
       ipc.suggestionsList('bpm', 0),
       ipc.suggestionsList('key', 0),
       ipc.suggestionsList('energy', 0),
+      ipc.suggestionsList('genre', 0),
     ]);
     lib.genres = genres;
     lib.folders = folders;
@@ -157,6 +165,7 @@ export async function refreshSidebar(): Promise<void> {
     lib.suggestions = suggestions;
     lib.keySuggestions = keySuggestions;
     lib.energySuggestions = energySuggestions;
+    lib.genreSuggestions = genreSuggestions;
   } catch (e) {
     fail(e);
   }
@@ -578,6 +587,46 @@ export async function onEnergyDone(analyzed: number, failed: number, action: num
   await refreshSidebar();
   const msg = failed ? t('energy-done-failed', { analyzed, failed }) : t('energy-done', { analyzed });
   toast(msg, 'info', action != null ? { label: t('action-undo'), run: undo } : undefined);
+}
+
+// ---- Sugestão de gênero (spec §13.3) ----
+
+export const genreSuggestionFor = (trackId: number): PendingSuggestion | undefined =>
+  lib.genreSuggestions.find((s) => s.track_id === trackId);
+
+export const highConfidenceGenres = (): PendingSuggestion[] =>
+  lib.genreSuggestions.filter((s) => s.confidence >= bpmPref.confidence);
+
+/** Valor de texto de uma sugestão (`"House"` em JSON → `House`). */
+export const suggestionText = keyValue;
+
+/** Alternativas de uma sugestão de texto (tom, gênero), do JSON `[[valor, confiança], …]`. */
+export function textAlternatives(s: PendingSuggestion, min = 0.15): string[] {
+  if (!s.alternatives_json) return [];
+  try {
+    return (JSON.parse(s.alternatives_json) as [string, number][]).filter(([, c]) => c >= min).map(([v]) => v);
+  } catch {
+    return [];
+  }
+}
+
+/** Refaz as sugestões de gênero com o que o DJ já classificou. */
+export async function suggestGenres(): Promise<void> {
+  lib.genreBusy = true;
+  try {
+    const r = await ipc.genreSuggest();
+    await refreshSidebar();
+    if (r.not_enough) toast(t('genre-sug-not-enough'), 'info');
+    else
+      toast(
+        t('genre-sug-done', { count: r.suggested, learned: r.learned, accuracy: Math.round(r.accuracy * 100) }) +
+          (r.not_analyzed ? ' ' + t('genre-sug-not-analyzed', { count: r.not_analyzed }) : ''),
+      );
+  } catch (e) {
+    fail(e);
+  } finally {
+    lib.genreBusy = false;
+  }
 }
 
 /** Aceita sugestões (aplica o valor) numa ação desfazível. `value` troca o valor sugerido. */

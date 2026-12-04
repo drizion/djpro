@@ -60,6 +60,29 @@ pub fn to_analyze(
     Ok(out)
 }
 
+/// Valores já recusados de um campo, por faixa (para o módulo não sugerir de novo).
+pub fn rejected(conn: &Connection, module: &str, field: Field) -> Result<Vec<(TrackId, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT track_id, value_json FROM suggestion
+         WHERE module_id = ?1 AND field = ?2 AND state = 'rejected'",
+    )?;
+    let rows = stmt.query_map(params![module, field.key()], |r| {
+        Ok((TrackId(r.get(0)?), r.get::<_, String>(1)?))
+    })?;
+    Ok(rows
+        .filter_map(std::result::Result::ok)
+        .filter_map(|(t, v)| json_to_text(&v).map(|v| (t, v)))
+        .collect())
+}
+
+/// Tira as sugestões pendentes de um módulo (antes de refazer todas).
+pub fn clear_pending(conn: &Connection, module: &str) -> Result<usize> {
+    Ok(conn.execute(
+        "DELETE FROM suggestion WHERE module_id = ?1 AND state = 'pending'",
+        [module],
+    )?)
+}
+
 /// Resultado de um módulo para uma faixa.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewSuggestion<'a> {
@@ -425,6 +448,29 @@ mod tests {
             accept(&mut conn, &[p[0].id], None, 5).unwrap(),
             None,
             "já recusada"
+        );
+    }
+
+    #[test]
+    fn rejected_values_survive_clearing_pending() {
+        let conn = seed();
+        let genre = |v: &str| NewSuggestion {
+            module: "genre",
+            version: "g1",
+            field: Field::Genre,
+            value_json: serde_json::to_string(v).unwrap(),
+            confidence: 0.8,
+            alternatives_json: None,
+        };
+        save(&conn, TrackId(1), &genre("House"), 1).unwrap();
+        save(&conn, TrackId(2), &genre("Techno"), 1).unwrap();
+        let p = pending(&conn, Field::Genre, 0.0, None).unwrap();
+        reject(&conn, &[p[0].id]).unwrap();
+        assert_eq!(clear_pending(&conn, "genre").unwrap(), 1);
+        assert_eq!(pending(&conn, Field::Genre, 0.0, None).unwrap(), vec![]);
+        assert_eq!(
+            rejected(&conn, "genre", Field::Genre).unwrap(),
+            vec![(TrackId(1), "House".to_owned())]
         );
     }
 

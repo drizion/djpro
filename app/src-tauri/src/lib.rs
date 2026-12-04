@@ -16,6 +16,7 @@ mod error;
 mod export;
 mod filename;
 mod foldercheck;
+mod genre;
 mod genres;
 mod key;
 mod library;
@@ -105,6 +106,7 @@ pub fn run() {
             energy::energy_start,
             energy::energy_cancel,
             energy::track_drop,
+            genre::genre_suggest,
             bpm::suggestions_list,
             bpm::suggestions_accept,
             bpm::suggestions_reject,
