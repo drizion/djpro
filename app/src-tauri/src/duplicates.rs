@@ -69,6 +69,49 @@ pub(crate) async fn duplicates_list(app: AppHandle) -> IpcResult<DuplicatesDto> 
     .map_err(|e| IpcError::internal(&e.to_string()))?
 }
 
+/// Deslocamento de cada faixa em relação à primeira, para o A/B tocar as versões alinhadas.
+#[derive(Debug, Serialize)]
+pub(crate) struct Alignment {
+    id: TrackId,
+    /// O instante `t` da primeira faixa corresponde a `t + offset_ms` nesta.
+    offset_ms: i64,
+    /// Achou o trecho em comum (sem fingerprint, fica 0 e `false`).
+    aligned: bool,
+}
+
+/// Alinha as faixas de um grupo pela fingerprint (spec §7.5, "Comparar A/B").
+#[tauri::command]
+pub(crate) async fn duplicates_align(
+    app: AppHandle,
+    ids: Vec<TrackId>,
+) -> IpcResult<Vec<Alignment>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let fps = state.with_db(|c| duplicates::fingerprints(c, &ids))?;
+        let Some((_, reference)) = fps.first() else {
+            return Ok(Vec::new());
+        };
+        Ok(fps
+            .iter()
+            .enumerate()
+            .map(|(i, (id, fp))| {
+                let off = if i == 0 {
+                    Some(0)
+                } else {
+                    djpro_analysis::signature::offset_ms(reference, fp)
+                };
+                Alignment {
+                    id: *id,
+                    offset_ms: off.unwrap_or(0),
+                    aligned: off.is_some(),
+                }
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| IpcError::internal(&e.to_string()))?
+}
+
 #[tauri::command]
 pub(crate) fn duplicates_ignore(state: State<'_, AppState>, key: String) -> IpcResult<()> {
     state.with_db(|c| duplicates::ignore(c, &key, now()))

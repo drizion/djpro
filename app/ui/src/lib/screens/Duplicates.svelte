@@ -3,6 +3,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import AppShell from '../components/AppShell.svelte';
+  import ABCompare from '../components/ABCompare.svelte';
   import Button from '../components/ui/Button.svelte';
   import { fmt, t, tError } from '../i18n';
   import { open } from '@tauri-apps/plugin-dialog';
@@ -17,6 +18,8 @@
   /** Grupo esperando confirmação de "Resolver". */
   let confirming = $state<string | null>(null);
   let busy = $state<string | null>(null);
+  /** Grupo com o comparador A/B aberto (um por vez). */
+  let comparing = $state<string | null>(null);
 
   async function load(): Promise<void> {
     loading = true;
@@ -197,6 +200,9 @@
                 </label>
               {/each}
             </div>
+            {#if comparing === g.key}
+              <ABCompare members={g.members} {quality} onclose={() => (comparing = null)} />
+            {/if}
             <footer>
               {#if confirming === g.key}
                 <span class="confirm">
@@ -206,6 +212,10 @@
                 <Button kind="ghost" onclick={() => (confirming = null)}>{t('genres-cancel')}</Button>
                 <Button kind="primary" disabled={busy === g.key} onclick={() => resolve(g)}>{t('genres-confirm')}</Button>
               {:else}
+                {#if comparing !== g.key}
+                  <Button kind="ghost" icon="play" onclick={() => (comparing = g.key)}>{t('ab-open')}</Button>
+                {/if}
+                <span class="spacer"></span>
                 <Button kind="ghost" onclick={() => ignore(g)}>{t('dup-ignore')}</Button>
                 <Button kind="outline" disabled={busy !== null} onclick={() => (confirming = g.key)}>{t('dup-resolve')}</Button>
               {/if}
@@ -421,6 +431,9 @@
     justify-content: flex-end;
     gap: 8px;
     margin-top: 10px;
+  }
+  .spacer {
+    flex: 1;
   }
   .confirm {
     margin-right: auto;

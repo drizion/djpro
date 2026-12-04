@@ -372,6 +372,8 @@ export type DupMember = {
   keep: boolean;
 };
 export type DupGroup = { key: string; level: DupLevel; members: DupMember[]; recoverable_bytes: number };
+/** Deslocamento de cada versão em relação à primeira (comparar A/B). */
+export type Alignment = { id: number; offset_ms: number; aligned: boolean };
 export type Duplicates = { groups: DupGroup[]; files: number; recoverable_bytes: number };
 export type ResolveReport = {
   trashed: number;
@@ -454,6 +456,7 @@ export const ipc = {
     return path ? convertFileSrc(path) : null;
   },
   duplicatesList: () => invoke<Duplicates>('duplicates_list'),
+  duplicatesAlign: (ids: number[]) => invoke<Alignment[]>('duplicates_align', { ids }),
   duplicatesIgnore: (key: string) => invoke<void>('duplicates_ignore', { key }),
   duplicatesUnignore: (key: string) => invoke<void>('duplicates_unignore', { key }),
   duplicatesResolve: (key: string, keep: number) =>

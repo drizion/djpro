@@ -20,7 +20,7 @@ use djpro_core::{
     history::{ActionKind, Change, Entity, Origin},
     ids::{ActionId, TrackId},
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use crate::{
@@ -221,6 +221,18 @@ pub fn decode_fp(b: &[u8]) -> Vec<u32> {
         .0
         .iter()
         .map(|c| u32::from_le_bytes(*c))
+        .collect()
+}
+
+/// Fingerprints guardadas das faixas (vazia quando a assinatura ainda não foi calculada), na
+/// ordem pedida.
+pub fn fingerprints(conn: &Connection, ids: &[TrackId]) -> Result<Vec<(TrackId, Vec<u32>)>> {
+    let mut stmt = conn.prepare("SELECT fingerprint FROM track_signature WHERE track_id = ?1")?;
+    ids.iter()
+        .map(|id| {
+            let fp: Option<Vec<u8>> = stmt.query_row([id.0], |r| r.get(0)).optional()?.flatten();
+            Ok((*id, fp.map_or_else(Vec::new, |b| decode_fp(&b))))
+        })
         .collect()
 }
 

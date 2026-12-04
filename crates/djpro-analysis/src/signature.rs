@@ -114,6 +114,26 @@ pub fn coverage(a: &[u32], b: &[u32]) -> f32 {
     }
 }
 
+/// Deslocamento entre duas gravações da mesma música, pelo trecho coincidente mais longo das
+/// fingerprints: o instante `t` de `a` corresponde a `t + offset` em `b` (positivo = `b` começa
+/// mais tarde). Precisão de um item da fingerprint (~0,12 s): serve para ouvir lado a lado (A/B),
+/// não para posicionar cues. `None` se nada coincide.
+#[must_use]
+pub fn offset_ms(a: &[u32], b: &[u32]) -> Option<i64> {
+    if a.is_empty() || b.is_empty() {
+        return None;
+    }
+    let cfg = config();
+    let segments = match_fingerprints(a, b, &cfg).ok()?;
+    let best = segments
+        .iter()
+        .filter(|s| s.score <= MAX_SEGMENT_SCORE)
+        .max_by_key(|s| s.items_count)?;
+    let diff = f64::from(best.start2(&cfg)) - f64::from(best.start1(&cfg));
+    #[allow(clippy::cast_possible_truncation)]
+    Some((diff * 1000.0).round() as i64)
+}
+
 /// Prefixo de 16 bits de cada item: chave barata para achar candidatos parecidos antes de
 /// comparar de verdade (as conversões mudam poucos bits, e os mais altos mudam menos).
 #[must_use]
@@ -195,6 +215,19 @@ mod tests {
         assert!(same >= 0.9, "mesma música: {same}");
         assert!(diff < 0.3, "músicas diferentes: {diff}");
         assert_ne!(original.audio_hash, resampled_quieter.audio_hash);
+    }
+
+    #[test]
+    fn offset_finds_the_extra_silence_at_the_start() {
+        let a = song(3, 44_100, 20.0, 1.0);
+        let mut b = vec![0.0; 44_100 * 2];
+        b.extend_from_slice(&a);
+        let (sa, sb) = (sig(&a, 44_100), sig(&b, 44_100));
+        let off = offset_ms(&sa.fingerprint, &sb.fingerprint).unwrap();
+        assert!((1_800..=2_200).contains(&off), "b começa 2 s depois: {off}");
+        let back = offset_ms(&sb.fingerprint, &sa.fingerprint).unwrap();
+        assert!((-2_200..=-1_800).contains(&back), "e o contrário: {back}");
+        assert_eq!(offset_ms(&sa.fingerprint, &[]), None);
     }
 
     #[test]

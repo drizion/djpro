@@ -72,6 +72,7 @@ pub fn run() {
             genres::genre_merge,
             genres::genre_delete,
             duplicates::duplicates_list,
+            duplicates::duplicates_align,
             duplicates::duplicates_ignore,
             duplicates::duplicates_unignore,
             duplicates::duplicates_resolve,

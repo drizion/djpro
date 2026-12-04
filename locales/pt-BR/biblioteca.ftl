@@ -221,6 +221,16 @@ dup-sig-start = Analisar áudio
 dup-sig-running = Analisando…
 dup-sig-cancel = Parar
 
+## Comparar A/B (spec §7.5)
+ab-open = Comparar áudio (A/B)
+ab-title = Comparar as versões
+ab-position = Posição na música
+ab-close = Fechar a comparação
+ab-versions = Versões
+ab-unplayable = não toca aqui
+ab-not-aligned = sem alinhamento
+ab-hint = As versões tocam juntas, alinhadas pela assinatura do áudio. X alterna, 1–9 escolhe a versão, Espaço toca ou pausa, Esc fecha.
+
 ## Conversão (spec §8)
 conv-title = Conversão
 conv-tracks = { $count ->
