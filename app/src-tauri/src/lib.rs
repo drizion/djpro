@@ -19,6 +19,7 @@ mod genres;
 mod library;
 mod manifest;
 mod rekordbox;
+mod relocate;
 mod scan;
 mod signature;
 mod similar;
@@ -83,6 +84,12 @@ pub fn run() {
             signature::signature_start,
             signature::signature_cancel,
             similar::similar_tracks,
+            relocate::relocate_sources,
+            relocate::relocate_remap_preview,
+            relocate::relocate_remap_apply,
+            relocate::relocate_search,
+            relocate::relocate_cancel,
+            relocate::relocate_apply,
             signature::signature_status,
             conversion::convert_preview,
             conversion::convert_start,

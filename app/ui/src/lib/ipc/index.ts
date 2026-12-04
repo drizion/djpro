@@ -372,6 +372,25 @@ export type DupMember = {
   keep: boolean;
 };
 export type DupGroup = { key: string; level: DupLevel; members: DupMember[]; recoverable_bytes: number };
+/** Reconectar pastas (spec §5.3, §7.8). */
+export type SourceStatus = { id: number; root: string; reachable: boolean; tracks: number; missing: number };
+export type RemapPreview = { found: number; missing: number; mismatched: number };
+export type RelocateLevel = 'rel-path' | 'name-size' | 'quick-hash' | 'file-hash';
+export type RelocateCandidate = {
+  row: TrackRow;
+  path: string;
+  level: RelocateLevel;
+  confidence: number;
+  ambiguous: boolean;
+  /** Reconhecido pelo conteúdo e sem concorrente: pode religar sem perguntar. */
+  exact: boolean;
+  /** Dentro de uma pasta da biblioteca (só esses podem ser religados). */
+  inside: boolean;
+};
+export type RelinkResult = ChangeResult & {
+  skipped: { track: number; reason: 'outside-sources' | 'occupied' | 'not-missing' }[];
+};
+
 /** Pesos da similaridade (spec §7.6), 0 a 1 cada. */
 export type SimilarWeights = { timbre: number; bpm: number; key: number };
 /** Uma faixa parecida e o porquê: semelhança de timbre e BPM (0 a 1) e relação de tom. */
@@ -469,6 +488,14 @@ export const ipc = {
   },
   duplicatesList: () => invoke<Duplicates>('duplicates_list'),
   duplicatesAlign: (ids: number[]) => invoke<Alignment[]>('duplicates_align', { ids }),
+  relocateSources: () => invoke<SourceStatus[]>('relocate_sources'),
+  relocateRemapPreview: (source: number, newRoot: string) =>
+    invoke<RemapPreview>('relocate_remap_preview', { source, newRoot }),
+  relocateRemapApply: (source: number, newRoot: string) =>
+    invoke<ChangeResult>('relocate_remap_apply', { source, newRoot }),
+  relocateSearch: (roots: string[]) => invoke<RelocateCandidate[]>('relocate_search', { roots }),
+  relocateCancel: () => invoke<void>('relocate_cancel'),
+  relocateApply: (matches: [number, string][]) => invoke<RelinkResult>('relocate_apply', { matches }),
   similarTracks: (ids: number[], weights: SimilarWeights, limit = 10) =>
     invoke<SimilarResult>('similar_tracks', { ids, weights, limit }),
   duplicatesIgnore: (key: string) => invoke<void>('duplicates_ignore', { key }),

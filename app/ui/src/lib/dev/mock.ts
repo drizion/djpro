@@ -152,6 +152,12 @@ function mockCover(path: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
+/** Pastas da área simulada: uma delas "não existe neste computador" (tela Reconectar pastas). */
+const mockSources = [
+  { id: 1, root: 'D:/Musicas', reachable: true, tracks: 2435, missing: 3 },
+  { id: 2, root: 'E:/Pendrive/Musicas', reachable: false, tracks: 412, missing: 0 },
+];
+
 export function installMockBackend(): void {
   mockWindows('main');
   mockIPC(
@@ -252,6 +258,35 @@ export function installMockBackend(): void {
           return '';
         case 'duplicates_list':
           return mockLibrary.duplicates();
+        case 'relocate_sources':
+          return mockSources.map((x) => ({ ...x }));
+        case 'relocate_remap_preview':
+          return { found: 405, missing: 5, mismatched: 2 };
+        case 'relocate_remap_apply': {
+          const src = mockSources.find((x) => x.id === Number(a.source));
+          if (src) Object.assign(src, { root: String(a.newRoot), reachable: true, missing: 5 });
+          return { action: null, rows: [], can_undo: true, can_redo: false };
+        }
+        case 'relocate_search': {
+          const rows = mockLibrary.query({ view: 'all', genre: null, folder: null, search: '', sort: 'artist', descending: false, offset: 0, limit: 4 }).rows;
+          return rows.map((row, i) => ({
+            row,
+            path: `${i === 3 ? 'F:/Backup' : 'D:/Musicas/Movidas'}/${row.rel_path.split('/').pop()}`,
+            level: i === 2 ? 'name-size' : 'quick-hash',
+            confidence: i === 2 ? 0.6 : 0.95,
+            ambiguous: i === 2,
+            exact: i < 2,
+            inside: i !== 3,
+          }));
+        }
+        case 'relocate_cancel':
+          return null;
+        case 'relocate_apply': {
+          const m = a.matches as [number, string][];
+          const src = mockSources[0];
+          if (src) src.missing = Math.max(0, src.missing - m.length);
+          return { action: { id: 1, description_key: 'history-relink', args_json: null, tracks: m.map(([id]) => id) }, rows: [], can_undo: true, can_redo: false, skipped: [] };
+        }
         case 'similar_tracks':
           return mockLibrary.similar(a.ids as number[], Number(a.limit ?? 10));
         case 'duplicates_align':

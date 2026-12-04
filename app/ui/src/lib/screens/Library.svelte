@@ -13,7 +13,8 @@
   import Icon from '../components/ui/Icon.svelte';
   import Splitter from '../components/ui/Splitter.svelte';
   import { fmt, t } from '../i18n';
-  import { ipc, onArtworkDone, onBpmEvents } from '../ipc';
+  import { ipc, onArtworkDone, onBpmEvents, type SourceStatus } from '../ipc';
+  import { go } from '../stores/router.svelte';
   import type { TrackRow } from '../ipc';
   import {
     DIVIDER,
@@ -64,8 +65,17 @@
   let total = $state(1280);
   $effect(() => fit(total));
 
+  /** Pastas da área de trabalho: as que não existem neste computador pedem reconexão (§5.3). */
+  let sources = $state<SourceStatus[]>([]);
+  const unreachable = $derived(sources.filter((s) => !s.reachable).length);
+  const missingFiles = $derived(sources.reduce((n, s) => n + s.missing, 0));
+
   onMount(() => {
     void initLibrary();
+    void ipc
+      .relocateSources()
+      .then((s) => (sources = s))
+      .catch(() => {});
     let off: (() => void) | undefined;
     void onBpmEvents({
       progress: (p) => onBpmProgress(p.done, p.total ?? 0),
@@ -132,6 +142,13 @@
       />
     {/if}
     <section class="main">
+      {#if unreachable || (lib.query.view === 'missing' && missingFiles)}
+        <div class="reconnect" role="status">
+          <Icon name="alert" />
+          <span>{unreachable ? t('rc-banner', { count: unreachable }) : t('rc-banner-missing', { count: missingFiles })}</span>
+          <Button kind="outline" icon="folder" onclick={() => go('reconnect')}>{t('rc-title')}</Button>
+        </div>
+      {/if}
       <div class="toolbar">
         <label class="search">
           <Icon name="search" />
@@ -270,6 +287,23 @@
   }
   .main > :global(.table) {
     flex: 1 1 0;
+  }
+  .reconnect {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 12px 0;
+    padding: 6px 6px 6px 12px;
+    background: color-mix(in srgb, var(--warning) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border));
+    border-radius: var(--radius-md);
+    font-size: 12.5px;
+  }
+  .reconnect > span {
+    flex: 1;
+  }
+  .reconnect :global(svg) {
+    color: var(--warning);
   }
   .toolbar {
     display: flex;

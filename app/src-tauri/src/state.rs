@@ -28,6 +28,8 @@ pub(crate) struct AppState {
     pub tags: Mutex<Option<CancelToken>>,
     /// Leitura das capas embutidas em andamento, se houver.
     pub artwork: Mutex<Option<CancelToken>>,
+    /// Busca de faixas ausentes em andamento, se houver.
+    pub relocate: Mutex<Option<CancelToken>>,
 }
 
 /// Mutex envenenado não deve derrubar o app: recupera o valor interno.

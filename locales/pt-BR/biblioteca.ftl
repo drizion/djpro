@@ -675,3 +675,56 @@ sim-key-clash = tom { $key }
 sim-empty = Nenhuma faixa analisada para comparar ainda.
 sim-not-analyzed = Para achar as parecidas, o DJPro precisa analisar o som desta faixa (é a mesma análise que acha duplicatas).
 sim-coverage = Comparando com { $done } de { $total } faixas: analise o áudio para incluir as outras.
+
+## Reconectar pastas (spec §5.3, §7.8)
+rc-title = Reconectar pastas
+rc-explain = Se a música mudou de lugar (outro computador, outra letra de unidade, HD novo), aponte onde ela está agora. Nada se perde: nota, gênero, cues e histórico continuam nas faixas, e tudo dá para desfazer com Ctrl+Z.
+rc-banner = { $count ->
+    [one] 1 pasta da biblioteca não foi encontrada neste computador.
+   *[other] { $count } pastas da biblioteca não foram encontradas neste computador.
+}
+rc-banner-missing = { $count ->
+    [one] 1 faixa está ausente. Procure onde ela foi parar.
+   *[other] { $count } faixas estão ausentes. Procure onde elas foram parar.
+}
+rc-sources = Pastas da biblioteca
+rc-found = Encontrada
+rc-not-found = Não encontrada
+rc-tracks = { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+rc-missing = { $count } ausentes
+rc-locate = Indicar onde está…
+rc-change = Mudou de lugar?
+rc-checking = Conferindo os arquivos…
+rc-preview = { $found } encontradas · { $missing } não estão lá · { $changed } diferentes (ficam para revisar)
+rc-apply-remap = Reconectar
+rc-remapped = Pasta reconectada em { $path }
+rc-lost = Faixas ausentes ({ $count })
+rc-lost-explain = Escolha pastas onde as faixas podem estar. O DJPro reconhece cada arquivo pelo conteúdo, mesmo com outro nome ou em outra subpasta.
+rc-add-root = Adicionar pasta…
+rc-remove-root = Tirar esta pasta da busca
+rc-search = Procurar
+rc-searching = Procurando…
+rc-none = Nenhuma faixa ausente foi encontrada nessas pastas.
+rc-candidates = { $count ->
+    [one] 1 arquivo encontrado
+   *[other] { $count } arquivos encontrados
+}
+rc-relink = Religar { $count }
+rc-relinked = { $count ->
+    [one] 1 faixa religada
+   *[other] { $count } faixas religadas
+}
+rc-skipped = { $count ->
+    [one] 1 arquivo não foi religado (fora das pastas da biblioteca ou já usado por outra faixa)
+   *[other] { $count } arquivos não foram religados (fora das pastas da biblioteca ou já usados por outras faixas)
+}
+rc-level-rel-path = mesmo caminho
+rc-level-name-size = mesmo nome e tamanho
+rc-level-quick-hash = mesmo conteúdo
+rc-level-file-hash = arquivo idêntico
+rc-ambiguous = há outro parecido
+rc-outside = fora das pastas da biblioteca
+rc-outside-hint = Alguns arquivos estão fora das pastas da biblioteca. Se uma pasta inteira mudou de lugar, use "Mudou de lugar?" nela; se não, adicione a pasta nova à biblioteca e procure de novo.

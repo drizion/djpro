@@ -74,6 +74,38 @@ pub fn source_roots(conn: &Connection) -> Result<Vec<(i64, String)>> {
     Ok(rows)
 }
 
+/// Uma pasta da área de trabalho, para a tela "Reconectar pastas" (spec §5.3).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SourceOverview {
+    pub id: i64,
+    pub root: String,
+    /// Faixas da fonte (todas as situações).
+    pub tracks: i64,
+    /// Delas, ausentes.
+    pub missing: i64,
+}
+
+/// As pastas da área de trabalho (sem as excluídas), com quantas faixas têm e quantas faltam.
+pub fn source_overview(conn: &Connection) -> Result<Vec<SourceOverview>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.id, s.root_path, count(t.id), coalesce(sum(t.status = 'missing'), 0)
+         FROM source s LEFT JOIN track t ON t.source_id = s.id
+         WHERE s.excluded = 0
+         GROUP BY s.id ORDER BY s.id",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(SourceOverview {
+                id: r.get(0)?,
+                root: r.get(1)?,
+                tracks: r.get(2)?,
+                missing: r.get(3)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(rows)
+}
+
 fn norm(p: &str) -> String {
     p.replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
@@ -92,6 +124,11 @@ fn locate_in_sources(roots: &[(i64, String)], path: &Path) -> Option<(i64, Strin
         })
         .max_by_key(|(_, _, len)| *len)
         .map(|(id, rel, _)| (id, rel))
+}
+
+/// A fonte que contém `path` (e o caminho relativo), se o arquivo está dentro da biblioteca.
+pub fn source_of(conn: &Connection, path: &Path) -> Result<Option<(i64, String)>> {
+    Ok(locate_in_sources(&source_roots(conn)?, path))
 }
 
 /// Motivo de uma religação não aplicada.
@@ -490,6 +527,24 @@ mod tests {
             .query_row("SELECT count(*) FROM track", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn overview_counts_tracks_and_missing_per_source() {
+        let (conn, src) = seed();
+        let other = ensure_source(&conn, "/x", 0).unwrap();
+        conn.execute("UPDATE source SET excluded = 1 WHERE id = ?1", [other])
+            .unwrap();
+        assert_eq!(
+            source_overview(&conn).unwrap(),
+            vec![SourceOverview {
+                id: src,
+                root: "/m".into(),
+                tracks: 2,
+                missing: 1
+            }],
+            "fonte excluída fica de fora"
+        );
     }
 
     #[test]

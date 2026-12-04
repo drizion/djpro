@@ -66,7 +66,7 @@ Roadmap completo na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
 - [x] Loops na waveform
 - [x] Comparar A/B nas duplicatas
 - [x] Similaridade básica entre faixas ("Parecidas")
-- [ ] Assistente visual para reconectar pastas
+- [x] Assistente visual para reconectar pastas
 
 **Fase 2 — v1.0** (próxima): tom, energia/drop e loudness, sugestão de gênero, listas inteligentes, perfis de exportação, editor de paleta completo, exportação incremental.
 
