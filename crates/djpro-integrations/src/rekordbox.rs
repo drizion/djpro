@@ -6,12 +6,14 @@
 
 use std::{collections::BTreeMap, fmt::Write as _, path::Path};
 
-/// Hot cue ou cue de memória (`POSITION_MARK`).
+/// Hot cue, cue de memória ou loop (`POSITION_MARK`).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CuePoint {
     /// Slot do hot cue, 0 (A) a 7 (H); `None` = cue de memória.
     pub slot: Option<u8>,
     pub start_ms: i64,
+    /// Fim do loop (`Type="4"`); `None` = cue simples.
+    pub end_ms: Option<i64>,
     pub name: Option<String>,
     /// Cor `#RRGGBB`, usada só nos hot cues.
     pub color: Option<String>,
@@ -182,12 +184,17 @@ fn write_track(out: &mut String, t: &Track) {
     for c in &t.cues {
         out.push_str("      <POSITION_MARK");
         attr(out, "Name", c.name.as_deref().unwrap_or_default());
-        attr(out, "Type", "0");
+        // Type 0 = cue, Type 4 = loop (com `End`).
+        let end = c.end_ms.filter(|e| *e > c.start_ms);
+        attr(out, "Type", if end.is_some() { "4" } else { "0" });
         attr(
             out,
             "Start",
             &format!("{:.3}", (c.start_ms as f64 / 1000.0).max(0.0)),
         );
+        if let Some(e) = end {
+            attr(out, "End", &format!("{:.3}", e as f64 / 1000.0));
+        }
         // Hot cues levam o número do slot (0–7) e a cor; memória usa -1.
         attr(out, "Num", &c.slot.map_or(-1, i32::from).to_string());
         if c.slot.is_some()
@@ -408,18 +415,35 @@ mod tests {
                 start_ms: 12_345,
                 name: Some("Intro".into()),
                 color: Some("#FF4D5E".into()),
+                ..CuePoint::default()
             },
             CuePoint {
                 slot: None,
                 start_ms: 60_000,
-                name: None,
-                color: None,
+                ..CuePoint::default()
+            },
+            CuePoint {
+                slot: Some(1),
+                start_ms: 90_000,
+                end_ms: Some(93_750),
+                color: Some("#2E7CF6".into()),
+                ..CuePoint::default()
             },
         ];
         let xml = write_xml(&[t], &[], "DJPro");
         let els = well_formed(&xml);
         let marks: Vec<_> = els.iter().filter(|(n, _)| n == "POSITION_MARK").collect();
-        assert_eq!(marks.len(), 2);
+        assert_eq!(marks.len(), 3);
+        assert_eq!(get(&marks[0].1, "Type"), Some("0"));
+        assert_eq!(get(&marks[0].1, "End"), None);
+        assert_eq!(
+            (
+                get(&marks[2].1, "Type"),
+                get(&marks[2].1, "End"),
+                get(&marks[2].1, "Num")
+            ),
+            (Some("4"), Some("93.750"), Some("1"))
+        );
         assert_eq!(get(&marks[0].1, "Start"), Some("12.345"));
         assert_eq!(get(&marks[0].1, "Num"), Some("0"));
         assert_eq!(get(&marks[0].1, "Name"), Some("Intro"));

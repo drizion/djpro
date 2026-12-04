@@ -100,6 +100,7 @@ pub fn run() {
             cues::track_beatgrid_set,
             cues::cue_set_hot,
             cues::cue_add_memory,
+            cues::cue_add_loop,
             cues::cue_update,
             cues::cue_delete,
             foldercheck::folder_check,

@@ -49,8 +49,9 @@ fn date(secs: i64) -> Option<String> {
 
 fn to_cues(cues: Vec<djpro_db::cues::Cue>) -> Vec<CuePoint> {
     cues.into_iter()
-        .filter(|c| c.state == "active" && c.kind != "loop")
+        .filter(|c| c.state == "active")
         .map(|c| CuePoint {
+            end_ms: c.length_ms.map(|l| c.position_ms + l),
             slot: c
                 .slot
                 .as_deref()
@@ -351,6 +352,7 @@ fn build_import(state: &AppState, file: &str, overwrite: bool) -> IpcResult<Impo
             .map(|c| NewCue {
                 slot: c.slot,
                 position_ms: c.start_ms,
+                length_ms: c.end_ms.map(|e| e - c.start_ms),
                 label: c.name.clone(),
                 color: c.color.clone(),
             })

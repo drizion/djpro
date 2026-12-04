@@ -1,4 +1,4 @@
-//! Cue points e hot cues da waveform (spec §10.7.2). As posições vêm e vão em ms **do arquivo**;
+//! Cue points, hot cues e loops da waveform (spec §10.7.2). As posições vêm e vão em ms **do arquivo**;
 //! o banco guarda na linha do tempo da gravação (§10.7.3).
 
 // `#[tauri::command]` recebe `State` por valor por definição.
@@ -101,10 +101,25 @@ pub(crate) fn cue_set_hot(
     track: TrackId,
     slot: char,
     position_ms: i64,
+    length_ms: Option<i64>,
 ) -> IpcResult<CueResult> {
     state.with_db(|c| {
-        let a = cues::set_hot(c, track, slot, position_ms, &Origin::User, now())?;
+        let a = cues::set_hot(c, track, slot, position_ms, length_ms, &Origin::User, now())?;
         result(c, track, a)
+    })
+}
+
+/// Loop de memória (spec §10.7.2).
+#[tauri::command]
+pub(crate) fn cue_add_loop(
+    state: State<'_, AppState>,
+    track: TrackId,
+    position_ms: i64,
+    length_ms: i64,
+) -> IpcResult<CueResult> {
+    state.with_db(|c| {
+        let a = cues::add_loop(c, track, position_ms, length_ms, &Origin::User, now())?;
+        result(c, track, Some(a))
     })
 }
 

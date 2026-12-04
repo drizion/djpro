@@ -5,6 +5,9 @@
 //! a ela. A API fala em posição **no arquivo**; a conversão é feita aqui. Assim os cues de uma
 //! gravação aparecem em todos os arquivos ligados a ela, no lugar certo.
 //!
+//! Loops (§10.7.2) são cues `loop` com duração (`length_ms`): com slot A–H são *hot loops* (ocupam
+//! o slot como um hot cue), sem slot são loops de memória.
+//!
 //! Cada alteração é uma ação `cue` do histórico, na pilha do Ctrl+Z. As alterações guardam o
 //! cue inteiro em JSON (campo `exists`): criar = `∅ → cue`, excluir = `cue → ∅`, mudar = `cue → cue`.
 
@@ -27,13 +30,17 @@ pub const SLOT_COLORS: [&str; 8] = [
 ];
 /// Cor padrão dos cues de memória.
 pub const MEMORY_COLOR: &str = "#F4F4F4";
+/// Cor padrão dos loops de memória.
+pub const LOOP_COLOR: &str = "#F5A623";
+/// Maior loop aceito (64 tempos a 40 BPM dá 96 s; acima disso não é loop).
+pub const LOOP_MAX_MS: i64 = 120_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Cue {
     pub id: i64,
     /// `hot`, `memory` ou `loop`.
     pub kind: String,
-    /// Letra A–H dos hot cues.
+    /// Letra A–H dos hot cues e hot loops.
     pub slot: Option<String>,
     /// Posição **no arquivo**, em ms.
     pub position_ms: i64,
@@ -230,6 +237,15 @@ fn change(cue: i64, old: Option<&Snapshot>, new: Option<&Snapshot>) -> Change {
     }
 }
 
+/// Duração de loop válida: de 10 ms a [`LOOP_MAX_MS`].
+fn loop_length(length_ms: i64) -> Result<i64> {
+    if (10..=LOOP_MAX_MS).contains(&length_ms) {
+        Ok(length_ms)
+    } else {
+        Err(invalid("length", length_ms))
+    }
+}
+
 /// Posição de arquivo → canônica.
 fn canonical(position_ms: i64, offset: i64) -> Result<i64> {
     if position_ms < 0 {
@@ -238,12 +254,14 @@ fn canonical(position_ms: i64, offset: i64) -> Result<i64> {
     Ok(position_ms - offset)
 }
 
-/// Cria (ou move) o hot cue do slot `A`–`H` para a posição do playhead.
+/// Cria (ou move) o hot cue do slot `A`–`H` para a posição do playhead. Com `length_ms`, o slot
+/// guarda um *hot loop* daquela duração. O que ocupava o slot (cue ou loop) é substituído.
 pub fn set_hot(
     conn: &mut Connection,
     track: TrackId,
     slot: char,
     position_ms: i64,
+    length_ms: Option<i64>,
     origin: &Origin,
     now: i64,
 ) -> Result<Option<ActionSummary>> {
@@ -251,27 +269,32 @@ pub fn set_hot(
     let Some(idx) = ('A'..='H').position(|c| c == slot) else {
         return Err(invalid("slot", slot));
     };
+    let length_ms = length_ms.map(loop_length).transpose()?;
+    let kind = if length_ms.is_some() { "loop" } else { "hot" };
     let (rec, offset) = ensure_recording(conn, track, now)?;
     let pos = canonical(position_ms, offset)?;
     let tx = conn.transaction()?;
     let existing: Option<i64> = tx
         .query_row(
-            "SELECT id FROM cue WHERE recording_id = ?1 AND kind = 'hot' AND slot = ?2",
+            "SELECT id FROM cue WHERE recording_id = ?1 AND slot = ?2",
             params![rec, slot.to_string()],
             |r| r.get(0),
         )
         .optional()?;
     let old = existing.map(|id| snapshot(&tx, id)).transpose()?.flatten();
-    if old.as_ref().is_some_and(|o| o.position_ms == pos) {
+    if old
+        .as_ref()
+        .is_some_and(|o| o.position_ms == pos && o.length_ms == length_ms)
+    {
         return Ok(None);
     }
     let new = Snapshot {
         id: old.as_ref().map_or(0, |o| o.id),
         recording_id: rec,
-        kind: "hot".into(),
+        kind: kind.into(),
         slot: Some(slot.to_string()),
         position_ms: pos,
-        length_ms: None,
+        length_ms,
         label: old.as_ref().and_then(|o| o.label.clone()),
         color: old
             .as_ref()
@@ -284,7 +307,11 @@ pub fn set_hot(
     let summary = finish(
         &tx,
         rec,
-        "history-cue-set",
+        if length_ms.is_some() {
+            "history-loop-set"
+        } else {
+            "history-cue-set"
+        },
         &serde_json::json!({ "slot": slot.to_string() }),
         change(new.id, old.as_ref(), Some(&new)),
         origin,
@@ -348,6 +375,47 @@ pub fn add_memory(
     Ok(summary)
 }
 
+/// Cria um loop de memória de `length_ms` a partir de `position_ms` (no arquivo).
+pub fn add_loop(
+    conn: &mut Connection,
+    track: TrackId,
+    position_ms: i64,
+    length_ms: i64,
+    origin: &Origin,
+    now: i64,
+) -> Result<ActionSummary> {
+    let length_ms = loop_length(length_ms)?;
+    let (rec, offset) = ensure_recording(conn, track, now)?;
+    let pos = canonical(position_ms, offset)?;
+    let tx = conn.transaction()?;
+    let new = insert_or_update(
+        &tx,
+        Snapshot {
+            id: 0,
+            recording_id: rec,
+            kind: "loop".into(),
+            slot: None,
+            position_ms: pos,
+            length_ms: Some(length_ms),
+            label: None,
+            color: Some(LOOP_COLOR.into()),
+            origin: origin.to_db(),
+            state: "active".into(),
+        },
+    )?;
+    let summary = finish(
+        &tx,
+        rec,
+        "history-loop-add",
+        &serde_json::json!({}),
+        change(new.id, None, Some(&new)),
+        origin,
+        now,
+    )?;
+    tx.commit()?;
+    Ok(summary)
+}
+
 /// O que mudar num cue existente; `None` = não mexe.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Patch {
@@ -356,6 +424,8 @@ pub struct Patch {
     /// `Some(None)` apaga o nome.
     pub label: Option<Option<String>>,
     pub color: Option<String>,
+    /// Nova duração (só loops).
+    pub length_ms: Option<i64>,
 }
 
 /// Move, renomeia ou muda a cor de um cue.
@@ -395,6 +465,12 @@ pub fn update(
         }
         new.color = Some(c.clone());
     }
+    if let Some(l) = patch.length_ms {
+        if old.kind != "loop" {
+            return Err(invalid("length", l));
+        }
+        new.length_ms = Some(loop_length(l)?);
+    }
     if new == old {
         return Ok(None);
     }
@@ -433,11 +509,13 @@ pub fn delete(conn: &mut Connection, cue: i64, origin: &Origin, now: i64) -> Res
 }
 
 /// Cue a importar de outro programa. Posição **no arquivo**, em ms.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct NewCue {
     /// Slot 0 (A) a 7 (H); `None` = memória.
     pub slot: Option<u8>,
     pub position_ms: i64,
+    /// Duração, se é um loop.
+    pub length_ms: Option<i64>,
     pub label: Option<String>,
     pub color: Option<String>,
 }
@@ -451,23 +529,29 @@ pub fn missing(conn: &Connection, track: TrackId, incoming: &[NewCue]) -> Result
     let have = list(conn, track)?;
     let mut out: Vec<NewCue> = Vec::new();
     for c in incoming {
-        let dup = match c.slot {
-            Some(n) => {
-                let letter = char::from(b'A' + n.min(7)).to_string();
-                have.iter()
-                    .chain(std::iter::empty())
-                    .any(|h| h.kind == "hot" && h.slot.as_deref() == Some(letter.as_str()))
-                    || out.iter().any(|o| o.slot == Some(n))
-            }
-            None => {
-                have.iter().any(|h| {
-                    h.kind == "memory" && (h.position_ms - c.position_ms).abs() <= SAME_CUE_MS
-                }) || out.iter().any(|o| {
-                    o.slot.is_none() && (o.position_ms - c.position_ms).abs() <= SAME_CUE_MS
-                })
-            }
+        let dup = if let Some(n) = c.slot {
+            let letter = char::from(b'A' + n.min(7)).to_string();
+            have.iter()
+                .any(|h| h.slot.as_deref() == Some(letter.as_str()))
+                || out.iter().any(|o| o.slot == Some(n))
+        } else {
+            // Mesmo tipo (cue ou loop), quase no mesmo lugar e com quase a mesma duração.
+            let near = |pos: i64, len: Option<i64>| {
+                (pos - c.position_ms).abs() <= SAME_CUE_MS
+                    && match (len, c.length_ms) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => (a - b).abs() <= SAME_CUE_MS,
+                        _ => false,
+                    }
+            };
+            have.iter()
+                .any(|h| h.slot.is_none() && near(h.position_ms, h.length_ms))
+                || out
+                    .iter()
+                    .any(|o| o.slot.is_none() && near(o.position_ms, o.length_ms))
         };
-        if !dup && c.position_ms >= 0 {
+        let valid_len = c.length_ms.is_none_or(|l| loop_length(l).is_ok());
+        if !dup && c.position_ms >= 0 && valid_len {
             out.push(c.clone());
         }
     }
@@ -499,16 +583,24 @@ pub fn add_many(
             Snapshot {
                 id: 0,
                 recording_id: rec,
-                kind: if c.slot.is_some() { "hot" } else { "memory" }.into(),
+                kind: match (c.length_ms, c.slot) {
+                    (Some(_), _) => "loop",
+                    (None, Some(_)) => "hot",
+                    (None, None) => "memory",
+                }
+                .into(),
                 slot: c.slot.map(|n| char::from(b'A' + n.min(7)).to_string()),
                 position_ms: pos,
-                length_ms: None,
+                length_ms: c.length_ms,
                 label: c.label.clone(),
                 color: c.color.clone().or_else(|| {
                     Some(
-                        c.slot
-                            .map_or(MEMORY_COLOR, |n| SLOT_COLORS[usize::from(n.min(7))])
-                            .into(),
+                        match (c.slot, c.length_ms) {
+                            (Some(n), _) => SLOT_COLORS[usize::from(n.min(7))],
+                            (None, Some(_)) => LOOP_COLOR,
+                            (None, None) => MEMORY_COLOR,
+                        }
+                        .into(),
                     )
                 }),
                 origin: origin.to_db(),
@@ -599,10 +691,10 @@ mod tests {
         let t = TrackId(1);
         assert_eq!(list(&conn, t).unwrap(), vec![]);
 
-        set_hot(&mut conn, t, 'b', 30_000, &Origin::User, 1)
+        set_hot(&mut conn, t, 'b', 30_000, None, &Origin::User, 1)
             .unwrap()
             .unwrap();
-        set_hot(&mut conn, t, 'A', 10_000, &Origin::User, 2)
+        set_hot(&mut conn, t, 'A', 10_000, None, &Origin::User, 2)
             .unwrap()
             .unwrap();
         add_memory(&mut conn, t, 20_000, &Origin::User, 3).unwrap();
@@ -616,11 +708,11 @@ mod tests {
 
         // Mover o hot cue B (mesmo slot) reaproveita o cue e não repete a mesma posição.
         assert!(
-            set_hot(&mut conn, t, 'B', 30_000, &Origin::User, 4)
+            set_hot(&mut conn, t, 'B', 30_000, None, &Origin::User, 4)
                 .unwrap()
                 .is_none()
         );
-        set_hot(&mut conn, t, 'B', 35_000, &Origin::User, 5)
+        set_hot(&mut conn, t, 'B', 35_000, None, &Origin::User, 5)
             .unwrap()
             .unwrap();
         assert_eq!(list(&conn, t).unwrap().len(), 3);
@@ -661,7 +753,7 @@ mod tests {
     fn cues_belong_to_the_recording_and_follow_the_file_offset() {
         let mut conn = seed();
         // O WAV (faixa 1) marca um cue em 10 s.
-        set_hot(&mut conn, TrackId(1), 'A', 10_000, &Origin::User, 1).unwrap();
+        set_hot(&mut conn, TrackId(1), 'A', 10_000, None, &Origin::User, 1).unwrap();
         let rec = ensure_recording(&conn, TrackId(1), 1).unwrap().0;
 
         // O MP3 (faixa 2) é a mesma gravação, com 50 ms de atraso do codificador.
@@ -682,7 +774,7 @@ mod tests {
         );
 
         // A ação avisa todos os arquivos da gravação.
-        let a = set_hot(&mut conn, TrackId(1), 'C', 5_000, &Origin::User, 3)
+        let a = set_hot(&mut conn, TrackId(1), 'C', 5_000, None, &Origin::User, 3)
             .unwrap()
             .unwrap();
         assert_eq!(a.tracks, vec![TrackId(1), TrackId(2)]);
@@ -692,12 +784,13 @@ mod tests {
     fn import_skips_existing_slots_and_near_duplicates_and_is_one_undoable_action() {
         let mut conn = seed();
         let t = TrackId(1);
-        set_hot(&mut conn, t, 'A', 1_000, &Origin::User, 1).unwrap();
+        set_hot(&mut conn, t, 'A', 1_000, None, &Origin::User, 1).unwrap();
         add_memory(&mut conn, t, 30_000, &Origin::User, 2).unwrap();
 
         let cue = |slot, ms, label: Option<&str>, color: Option<&str>| NewCue {
             slot,
             position_ms: ms,
+            length_ms: None,
             label: label.map(Into::into),
             color: color.map(Into::into),
         };
@@ -744,14 +837,96 @@ mod tests {
     }
 
     #[test]
+    fn memory_loops_hot_loops_resize_and_import() {
+        let mut conn = seed();
+        let t = TrackId(1);
+        // Loop de memória de 4 tempos a 128 BPM.
+        add_loop(&mut conn, t, 60_000, 1_875, &Origin::User, 1).unwrap();
+        // Hot loop no slot A; depois o slot vira hot cue de novo (substitui o loop).
+        set_hot(&mut conn, t, 'A', 90_000, Some(3_750), &Origin::User, 2)
+            .unwrap()
+            .unwrap();
+        let cues = list(&conn, t).unwrap();
+        assert_eq!(
+            cues.iter()
+                .map(|c| (c.kind.as_str(), c.slot.as_deref(), c.length_ms))
+                .collect::<Vec<_>>(),
+            [
+                ("loop", None, Some(1_875)),
+                ("loop", Some("A"), Some(3_750))
+            ]
+        );
+        assert_eq!(cues[0].color.as_deref(), Some(LOOP_COLOR));
+
+        // Dobrar o loop de memória.
+        let id = cues[0].id;
+        let p = Patch {
+            length_ms: Some(3_750),
+            ..Patch::default()
+        };
+        update(&mut conn, id, &p, &Origin::User, 3)
+            .unwrap()
+            .unwrap();
+        assert_eq!(list(&conn, t).unwrap()[0].length_ms, Some(3_750));
+
+        set_hot(&mut conn, t, 'A', 90_000, None, &Origin::User, 4)
+            .unwrap()
+            .unwrap();
+        let a = list(&conn, t)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.slot.as_deref() == Some("A"))
+            .unwrap();
+        assert_eq!((a.kind.as_str(), a.length_ms), ("hot", None));
+
+        // Importar: o loop igual ao que existe é ignorado; um cue simples no mesmo ponto, não.
+        let incoming = vec![
+            NewCue {
+                position_ms: 60_010,
+                length_ms: Some(3_760),
+                ..NewCue::default()
+            },
+            NewCue {
+                position_ms: 60_000,
+                ..NewCue::default()
+            },
+            NewCue {
+                position_ms: 1_000,
+                length_ms: Some(999_999),
+                ..NewCue::default()
+            },
+        ];
+        let fresh = missing(&conn, t, &incoming).unwrap();
+        assert_eq!(fresh.len(), 1);
+        assert_eq!(fresh[0].length_ms, None);
+
+        // Desfazer volta o hot loop e depois a duração original.
+        undo(&mut conn, 5).unwrap().unwrap();
+        undo(&mut conn, 5).unwrap().unwrap();
+        let cues = list(&conn, t).unwrap();
+        assert_eq!(cues[0].length_ms, Some(1_875));
+        assert_eq!(cues[1].kind, "loop");
+    }
+
+    #[test]
     fn validation() {
         let mut conn = seed();
-        assert!(set_hot(&mut conn, TrackId(1), 'I', 0, &Origin::User, 1).is_err());
-        assert!(set_hot(&mut conn, TrackId(1), 'A', -5, &Origin::User, 1).is_err());
-        assert!(set_hot(&mut conn, TrackId(99), 'A', 0, &Origin::User, 1).is_err());
+        assert!(set_hot(&mut conn, TrackId(1), 'I', 0, None, &Origin::User, 1).is_err());
+        assert!(set_hot(&mut conn, TrackId(1), 'A', -5, None, &Origin::User, 1).is_err());
+        assert!(set_hot(&mut conn, TrackId(1), 'A', 0, Some(0), &Origin::User, 1).is_err());
+        assert!(add_loop(&mut conn, TrackId(1), 0, LOOP_MAX_MS + 1, &Origin::User, 1).is_err());
+        assert!(set_hot(&mut conn, TrackId(99), 'A', 0, None, &Origin::User, 1).is_err());
         assert!(delete(&mut conn, 42, &Origin::User, 1).is_err());
         add_memory(&mut conn, TrackId(1), 1000, &Origin::User, 1).unwrap();
         let id = list(&conn, TrackId(1)).unwrap()[0].id;
+        let grow = Patch {
+            length_ms: Some(1_000),
+            ..Patch::default()
+        };
+        assert!(
+            update(&mut conn, id, &grow, &Origin::User, 2).is_err(),
+            "cue simples não tem duração"
+        );
         assert!(
             update(
                 &mut conn,

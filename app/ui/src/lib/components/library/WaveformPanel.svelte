@@ -7,22 +7,31 @@
   import { isFirstBeatKey } from '../../shortcuts';
   import type { TrackRow } from '../../ipc';
   import {
+    activeLoop,
+    addLoopAt,
     addMemoryCue,
+    createLoop,
     deleteCue,
+    exitLoop,
     gridStart,
     hasGrid,
     hotCue,
     jumpToCue,
     loadWaveform,
+    loopKeyDigit,
+    loopKeyDown,
     playback,
+    resizeLoop,
     seek,
     setFirstBeat,
     setHotCue,
     setZoom,
+    toggleLoop,
     togglePlay,
     wave,
   } from '../../stores/waveform.svelte';
-  import { beatsBetween } from '../../beatgrid';
+  import { beatsBetween, beatsLabel } from '../../beatgrid';
+  import type { Cue } from '../../ipc';
   import { layout } from '../../stores/layout.svelte';
   import { formatTime, mixBands, parseColor, peak, type Rgb } from '../../waveform';
 
@@ -77,6 +86,24 @@
     ctx.fillRect(x, h / 2 - half, 1, half * 2);
   }
 
+  /** Faixa do loop sobre a waveform: fundo translúcido e bordas na cor do cue. */
+  function loopBand(ctx: CanvasRenderingContext2D, x1: number, x2: number, h: number, color: string, active: boolean): void {
+    const w = Math.max(2, x2 - x1);
+    ctx.globalAlpha = active ? 0.34 : 0.18;
+    ctx.fillStyle = color;
+    ctx.fillRect(x1, 0, w, h);
+    ctx.globalAlpha = 1;
+    ctx.fillRect(x1, 0, 1, h);
+    ctx.fillRect(x1 + w - 1, 0, 1, h);
+    if (active) {
+      ctx.fillRect(x1, 0, w, 2);
+      ctx.fillRect(x1, h - 2, w, 2);
+    }
+  }
+
+  /** Letra do marcador: slot do hot cue/loop, `M` para memória e `L` para loop de memória. */
+  const mark = (c: Cue): string => c.slot ?? (c.kind === 'loop' ? 'L' : 'M');
+
   function drawOverview(): void {
     if (!overview) return;
     const ctx = setup(overview, OVERVIEW_H);
@@ -86,6 +113,13 @@
     const per = d.count / width;
     for (let x = 0; x < width; x++) column(ctx, x, OVERVIEW_H, peak(d, x * per, (x + 1) * per), pal);
     const px = (wave.position / d.durationMs) * width;
+    const text = getComputedStyle(overview).getPropertyValue('--text');
+    for (const c of wave.cues) {
+      if (!c.length_ms) continue;
+      const x1 = (c.position_ms / d.durationMs) * width;
+      const x2 = ((c.position_ms + c.length_ms) / d.durationMs) * width;
+      loopBand(ctx, x1, x2, OVERVIEW_H, c.color ?? text, wave.activeLoop === c.id);
+    }
     for (const c of wave.cues) {
       const x = Math.round((c.position_ms / d.durationMs) * width);
       ctx.fillStyle = c.color ?? getComputedStyle(overview).getPropertyValue('--text');
@@ -93,7 +127,7 @@
       ctx.fillRect(x - 1, 0, 9, 11);
       ctx.fillStyle = getComputedStyle(overview).getPropertyValue('--bg');
       ctx.font = '700 9px sans-serif';
-      ctx.fillText(c.slot ?? 'M', x + 1, 9);
+      ctx.fillText(mark(c), x + 1, 9);
     }
     ctx.fillStyle = getComputedStyle(overview).getPropertyValue('--text');
     ctx.fillRect(Math.round(px) - 1, 0, 2, OVERVIEW_H);
@@ -165,15 +199,28 @@
       column(ctx, x, DETAIL_H, peak(d, from, from + binsPerPx), pal);
     }
     if (wave.showGrid && hasGrid()) drawGrid(ctx, center);
+    const toX = (ms: number): number => center + ((ms - wave.position) / 1000 / wave.zoom) * width;
+    const text = getComputedStyle(detail).getPropertyValue('--text');
     for (const c of wave.cues) {
-      const x = Math.round(center + ((c.position_ms - wave.position) / 1000 / wave.zoom) * width);
+      if (!c.length_ms) continue;
+      const x1 = toX(c.position_ms);
+      const x2 = toX(c.position_ms + c.length_ms);
+      if (x2 < 0 || x1 > width) continue;
+      loopBand(ctx, x1, x2, DETAIL_H, c.color ?? text, wave.activeLoop === c.id);
+    }
+    if (wave.draftLoop) {
+      const accent = getComputedStyle(detail).getPropertyValue('--accent');
+      loopBand(ctx, toX(wave.draftLoop.start), toX(wave.draftLoop.end), DETAIL_H, accent, true);
+    }
+    for (const c of wave.cues) {
+      const x = Math.round(toX(c.position_ms));
       if (x < -20 || x > width + 20) continue;
       ctx.fillStyle = c.color ?? getComputedStyle(detail).getPropertyValue('--text');
       ctx.fillRect(x - 1, 0, 2, DETAIL_H);
       ctx.fillRect(x - 1, 0, 14, 14);
       ctx.fillStyle = getComputedStyle(detail).getPropertyValue('--bg');
       ctx.font = '700 10px sans-serif';
-      ctx.fillText(c.slot ?? 'M', x + 2, 11);
+      ctx.fillText(mark(c), x + 2, 11);
     }
     ctx.fillStyle = getComputedStyle(detail).getPropertyValue('--accent');
     ctx.fillRect(Math.round(center) - 1, 0, 2, DETAIL_H);
@@ -181,7 +228,7 @@
 
   // Redesenha ao mudar dados, posição, zoom ou largura.
   $effect(() => {
-    void [wave.data, wave.position, wave.zoom, width, wave.cues, wave.bpm, wave.firstBeat, wave.phraseStart, wave.showGrid, DETAIL_H];
+    void [wave.data, wave.position, wave.zoom, width, wave.cues, wave.bpm, wave.firstBeat, wave.phraseStart, wave.showGrid, DETAIL_H, wave.activeLoop, wave.draftLoop];
     drawOverview();
     drawDetail();
   });
@@ -193,12 +240,37 @@
   }
 
   let drag: { x: number; pos: number } | null = null;
+  /** Alt+arrastar desenha um loop: ponto onde começou, em ms do arquivo. */
+  let loopDrag: number | null = null;
+
+  /** Ms do arquivo sob o ponteiro no detalhe (o centro é o playhead). */
+  function detailMs(e: PointerEvent): number {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return wave.position + ((e.clientX - r.left - r.width / 2) / r.width) * wave.zoom * 1000;
+  }
 
   function detailDown(e: PointerEvent): void {
-    drag = { x: e.clientX, pos: wave.position };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    if (e.altKey) {
+      loopDrag = detailMs(e);
+      wave.draftLoop = { start: loopDrag, end: loopDrag };
+      return;
+    }
+    drag = { x: e.clientX, pos: wave.position };
+  }
+  function detailUp(): void {
+    drag = null;
+    const d = wave.draftLoop;
+    loopDrag = null;
+    wave.draftLoop = null;
+    if (d) void addLoopAt(d.start, d.end);
   }
   function detailMove(e: PointerEvent): void {
+    if (loopDrag !== null) {
+      const ms = detailMs(e);
+      wave.draftLoop = { start: Math.min(loopDrag, ms), end: Math.max(loopDrag, ms) };
+      return;
+    }
     if (!drag) return;
     // Arrastar para a esquerda avança, como puxar a faixa por baixo do playhead.
     seek(drag.pos - ((e.clientX - drag.x) / width) * wave.zoom * 1000);
@@ -223,6 +295,17 @@
   function onkeydown(e: KeyboardEvent): void {
     const el = e.target as HTMLElement | null;
     if (!keys || !wave.data || e.ctrlKey || e.metaKey || isTyping(el)) return;
+    // `L` + duração (`L` `4`, `L` `1` `6`…): loop de memória do tamanho digitado.
+    const anyDigit = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1];
+    if (anyDigit && !e.shiftKey && !e.altKey && loopKeyDigit(anyDigit)) {
+      e.preventDefault();
+      return;
+    }
+    if (e.code === 'KeyL' && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      loopKeyDown();
+      return;
+    }
     const digit = /^Digit([1-8])$/.exec(e.code)?.[1];
     if (digit && e.shiftKey) {
       e.preventDefault();
@@ -260,6 +343,11 @@
   }
 
   const title = $derived(row?.title ?? row?.rel_path.split('/').pop() ?? '');
+  const memoryLoops = $derived(wave.cues.filter((c) => c.kind === 'loop' && !c.slot));
+  const sizeLabel = (beats: number): string => (beats === 0.25 ? '1/4' : beats === 0.5 ? '1/2' : String(beats));
+  /** Duração do loop em tempos ("4"), ou em segundos quando não cabe no grid. */
+  const loopLen = (c: Cue): string =>
+    beatsLabel(c.length_ms ?? 0, wave.bpm) ?? t('loop-seconds', { seconds: ((c.length_ms ?? 0) / 1000).toFixed(1) });
 </script>
 
 <svelte:window {onkeydown} {onkeyup} />
@@ -318,8 +406,12 @@
         ondblclick={() => addMemoryCue()}
         onpointerdown={detailDown}
         onpointermove={detailMove}
-        onpointerup={() => (drag = null)}
-        onpointercancel={() => (drag = null)}
+        onpointerup={detailUp}
+        onpointercancel={() => {
+          drag = null;
+          loopDrag = null;
+          wave.draftLoop = null;
+        }}
         onwheel={detailWheel}
       >
         <canvas bind:this={detail} style:height="{DETAIL_H}px"></canvas>
@@ -332,8 +424,14 @@
         {#each SLOTS as slot (slot)}
           {@const c = hotCue(slot)}
           <span class="slot" class:filled={!!c} style:--c={c?.color ?? 'var(--border)'}>
-            <button class="go" title={c ? t('cue-jump', { slot }) : t('cue-set', { slot })} onclick={() => (c ? jumpToCue(c) : setHotCue(slot))}>
+            <button
+              class="go"
+              class:active={!!c && wave.activeLoop === c.id}
+              title={c ? t(c.length_ms ? 'loop-hot-jump' : 'cue-jump', { slot }) : t(activeLoop() ? 'loop-hot-set' : 'cue-set', { slot })}
+              onclick={() => (c ? jumpToCue(c) : setHotCue(slot))}
+            >
               <b>{slot}</b>{#if c}<span class="num">{formatTime(c.position_ms)}</span>{/if}
+              {#if c?.length_ms}<span class="len"><Icon name="loop" size={10} />{loopLen(c)}</span>{/if}
             </button>
             {#if c}<button class="del" aria-label={t('cue-delete')} onclick={() => deleteCue(c.id)}><Icon name="x" size={10} /></button>{/if}
           </span>
@@ -346,6 +444,24 @@
           </span>
         {/each}
         <button class="add" title={t('cue-add-memory')} onclick={addMemoryCue}>+ M</button>
+
+        <span class="label mem">{t('loop-memory', { count: memoryLoops.length })}</span>
+        {#each memoryLoops as c (c.id)}
+          <span class="slot filled" style:--c={c.color ?? 'var(--text)'}>
+            <button class="go" class:active={wave.activeLoop === c.id} title={t(wave.activeLoop === c.id ? 'loop-exit' : 'loop-play')} onclick={() => toggleLoop(c)}>
+              <Icon name="loop" size={10} /><span class="num">{formatTime(c.position_ms)}</span><span class="len">{loopLen(c)}</span>
+            </button>
+            <button class="del" aria-label={t('loop-delete')} onclick={() => deleteCue(c.id)}><Icon name="x" size={10} /></button>
+          </span>
+        {/each}
+        <span class="loopctl" title={hasGrid() ? t('loop-hint') : t('loop-needs-bpm')}>
+          <button aria-label={t('loop-halve')} disabled={!hasGrid()} onclick={() => resizeLoop(-1)}>½</button>
+          <button class="add" disabled={!hasGrid()} onclick={() => createLoop()}>
+            <Icon name="loop" size={11} />{t('loop-add', { beats: sizeLabel(wave.loopBeats) })}
+          </button>
+          <button aria-label={t('loop-double')} disabled={!hasGrid()} onclick={() => resizeLoop(1)}>×2</button>
+          {#if activeLoop()}<button class="exit" onclick={exitLoop}>{t('loop-exit')}</button>{/if}
+        </span>
       </div>
     {/if}
   {/if}
@@ -427,6 +543,42 @@
   }
   .slot b {
     color: var(--c);
+  }
+  .slot .go.active {
+    background: color-mix(in srgb, var(--c) 40%, transparent);
+  }
+  .slot .len {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--text-muted);
+  }
+  .loopctl {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .loopctl button:not(.add) {
+    padding: 2px 6px;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-muted);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .loopctl .add {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .loopctl .exit {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .loopctl button:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
   .slot:not(.filled) b {
     color: var(--text-dim);

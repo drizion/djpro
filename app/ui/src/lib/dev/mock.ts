@@ -326,6 +326,8 @@ export function installMockBackend(): void {
           return mockLibrary.cueOp('set_hot', a);
         case 'cue_add_memory':
           return mockLibrary.cueOp('add_memory', a);
+        case 'cue_add_loop':
+          return mockLibrary.cueOp('add_loop', a);
         case 'cue_update':
           return mockLibrary.cueOp('update', a);
         case 'cue_delete':

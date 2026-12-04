@@ -1,7 +1,7 @@
 /** Estado do painel de waveform: faixa carregada, posição do playhead e zoom (spec §10.7.1). */
 import { t } from '../i18n';
 import { ipc, isIpcError, type Cue, type CueResult } from '../ipc';
-import { snapToBeat } from '../beatgrid';
+import { DEFAULT_LOOP_BEATS, loopDigits, loopMs, snapToBeat, stepLoop, wrapLoop } from '../beatgrid';
 import type { Waveform } from '../waveform';
 import { lib, onRowsChanged } from './library.svelte';
 import { toast } from './toast.svelte';
@@ -30,7 +30,17 @@ export const wave = $state({
   showGrid: true,
   /** Cues grudam no tempo mais próximo do grid. */
   snap: true,
+  /** Tamanho dos loops novos, em tempos (1/4 a 64). */
+  loopBeats: DEFAULT_LOOP_BEATS,
+  /** Loop tocando em repetição (id do cue), se houver. */
+  activeLoop: null as number | null,
+  /** Loop sendo desenhado com Alt+arrastar (ms do arquivo). */
+  draftLoop: null as { start: number; end: number } | null,
 });
+
+/** O loop ativo, se ainda existe. */
+export const activeLoop = (): Cue | undefined =>
+  wave.activeLoop === null ? undefined : wave.cues.find((c) => c.id === wave.activeLoop && c.length_ms);
 
 /** Primeiro tempo efetivo: sem detecção, o grid começa em 0. */
 export const gridStart = (): number => wave.firstBeat ?? 0;
@@ -61,6 +71,8 @@ export const playback = $state({ playing: false });
 let generation = 0;
 let audio: HTMLAudioElement | null = null;
 let frame = 0;
+/** Posição no quadro anterior: o loop só repete ao *cruzar* o fim. */
+let lastMs = 0;
 /** Sem backend real (modo `?mock`) o tempo corre num relógio simulado, sem som. */
 let fake: { startedAt: number; from: number } | null = null;
 
@@ -72,7 +84,14 @@ function tick(): void {
     pause();
     return;
   }
-  wave.position = ms;
+  const loop = activeLoop();
+  const back = loop ? wrapLoop(lastMs, ms, loop.position_ms, loop.length_ms as number) : null;
+  if (back !== null) {
+    seek(back);
+  } else {
+    wave.position = ms;
+  }
+  lastMs = wave.position;
   frame = requestAnimationFrame(tick);
 }
 
@@ -117,6 +136,7 @@ export async function togglePlay(): Promise<void> {
       fake = { startedAt: performance.now(), from: wave.position };
     }
     playback.playing = true;
+    lastMs = wave.position;
     frame = requestAnimationFrame(tick);
   } catch {
     toast(t('player-unsupported'), 'error');
@@ -131,6 +151,8 @@ export async function loadWaveform(id: number | null): Promise<void> {
   stopPlayback();
   wave.trackId = id;
   wave.cues = [];
+  wave.activeLoop = null;
+  wave.draftLoop = null;
   wave.firstBeat = null;
   wave.phraseStart = null;
   wave.data = null;
@@ -163,6 +185,7 @@ export async function loadWaveform(id: number | null): Promise<void> {
 export function seek(ms: number): void {
   const max = wave.data?.durationMs ?? 0;
   wave.position = Math.max(0, Math.min(max, ms));
+  lastMs = wave.position;
   if (audio) audio.currentTime = wave.position / 1000;
   if (fake) fake = { startedAt: performance.now(), from: wave.position };
 }
@@ -176,6 +199,7 @@ export function setZoom(seconds: number): void {
 /** Aplica o resultado de uma alteração de cue: lista nova e botões de desfazer/refazer. */
 function applyCues(res: CueResult): void {
   wave.cues = res.cues;
+  if (!activeLoop()) wave.activeLoop = null;
   lib.canUndo = res.can_undo;
   lib.canRedo = res.can_redo;
 }
@@ -188,10 +212,113 @@ async function cueOp(run: () => Promise<CueResult>): Promise<void> {
   }
 }
 
-/** Marca (ou move) o hot cue `slot` (A–H) no playhead. */
+/**
+ * Marca (ou move) o hot cue `slot` (A–H) no playhead. Com um loop ativo, o slot guarda esse loop
+ * (hot loop), como nos players.
+ */
 export async function setHotCue(slot: string): Promise<void> {
   const id = wave.trackId;
-  if (id !== null && wave.data) await cueOp(() => ipc.cueSetHot(id, slot, cuePosition(wave.position)));
+  if (id === null || !wave.data) return;
+  const loop = activeLoop();
+  if (loop) {
+    await cueOp(() => ipc.cueSetHot(id, slot, loop.position_ms, loop.length_ms));
+    const hot = hotCue(slot);
+    if (hot?.length_ms) wave.activeLoop = hot.id;
+    return;
+  }
+  await cueOp(() => ipc.cueSetHot(id, slot, cuePosition(wave.position)));
+}
+
+// ---- Loops (spec §10.7.2) ----
+
+/** Cria um loop de memória de `beats` tempos no playhead e já o deixa tocando em repetição. */
+export async function createLoop(beats = wave.loopBeats): Promise<void> {
+  const id = wave.trackId;
+  if (id === null || !wave.data) return;
+  if (!hasGrid()) {
+    toast(t('loop-needs-bpm'), 'error');
+    return;
+  }
+  wave.loopBeats = beats;
+  const start = cuePosition(wave.position);
+  await addLoopAt(start, start + loopMs(beats, wave.bpm as number));
+}
+
+/** Loop de memória entre dois pontos (Alt+arrastar). Gruda no grid se a quantização está ligada. */
+export async function addLoopAt(from: number, to: number): Promise<void> {
+  const id = wave.trackId;
+  if (id === null || !wave.data) return;
+  const start = cuePosition(Math.min(from, to));
+  const end = Math.min(cuePosition(Math.max(from, to)), wave.data.durationMs);
+  if (end - start < 10) return;
+  const before = new Set(wave.cues.map((c) => c.id));
+  await cueOp(() => ipc.cueAddLoop(id, start, end - start));
+  const made = wave.cues.find((c) => !before.has(c.id) && c.kind === 'loop');
+  if (made) {
+    wave.activeLoop = made.id;
+    if (wave.position < start || wave.position >= end) seek(start);
+  }
+}
+
+/** Liga a repetição do loop (indo ao início dele) ou desliga, se já é o ativo. */
+export function toggleLoop(cue: Cue): void {
+  if (wave.activeLoop === cue.id) {
+    wave.activeLoop = null;
+    return;
+  }
+  wave.activeLoop = cue.id;
+  seek(cue.position_ms);
+}
+
+export function exitLoop(): void {
+  wave.activeLoop = null;
+}
+
+/** Metade ou dobro: muda o tamanho dos próximos loops e, se houver, o do loop ativo. */
+export async function resizeLoop(dir: -1 | 1): Promise<void> {
+  wave.loopBeats = stepLoop(wave.loopBeats, dir);
+  const id = wave.trackId;
+  const loop = activeLoop();
+  if (id === null || !loop || !hasGrid()) return;
+  const beats = (loop.length_ms as number) / loopMs(1, wave.bpm as number);
+  const length = loopMs(stepLoop(beats, dir), wave.bpm as number);
+  await cueOp(() => ipc.cueUpdate(id, loop.id, { length_ms: Math.round(length) }));
+}
+
+/** Teclado `L` + duração: os dígitos que vêm logo depois do `L` escolhem o tamanho. */
+let loopKey: { buffer: string; timer: ReturnType<typeof setTimeout> } | null = null;
+const LOOP_KEY_WAIT = 700;
+
+function finishLoopKey(beats: number | null): void {
+  if (loopKey) clearTimeout(loopKey.timer);
+  const typed = loopKey?.buffer ?? '';
+  loopKey = null;
+  if (beats !== null) void createLoop(beats);
+  else if (typed === '') {
+    // Só `L`: sai do loop ativo ou cria um do tamanho atual.
+    if (activeLoop()) exitLoop();
+    else void createLoop();
+  }
+}
+
+/** `L` pressionado. */
+export function loopKeyDown(): void {
+  if (loopKey) clearTimeout(loopKey.timer);
+  loopKey = { buffer: '', timer: setTimeout(() => finishLoopKey(null), LOOP_KEY_WAIT) };
+}
+
+/** Dígito depois do `L`; `false` se não havia `L` pendente (o dígito segue o uso normal). */
+export function loopKeyDigit(d: string): boolean {
+  if (!loopKey) return false;
+  clearTimeout(loopKey.timer);
+  loopKey.buffer += d;
+  const r = loopDigits(loopKey.buffer);
+  if (r.done) finishLoopKey(r.beats ?? null);
+  else {
+    const beats = r.beats;
+    loopKey.timer = setTimeout(() => finishLoopKey(beats), LOOP_KEY_WAIT);
+  }
+  return true;
 }
 
 /** Cue de memória no playhead. */
@@ -205,15 +332,25 @@ export async function deleteCue(cue: number): Promise<void> {
   if (id !== null) await cueOp(() => ipc.cueDelete(id, cue));
 }
 
-/** Leva o playhead ao cue (e continua tocando se já estava tocando). */
+/** Leva o playhead ao cue (e continua tocando se já estava tocando). Num loop, liga a repetição. */
 export function jumpToCue(cue: Cue): void {
+  if (cue.length_ms) {
+    if (wave.activeLoop !== cue.id) toggleLoop(cue);
+    else seek(cue.position_ms);
+    return;
+  }
   seek(cue.position_ms);
 }
 
-export const hotCue = (slot: string): Cue | undefined => wave.cues.find((c) => c.kind === 'hot' && c.slot === slot);
+/** O que ocupa o slot A–H: hot cue ou hot loop. */
+export const hotCue = (slot: string): Cue | undefined => wave.cues.find((c) => c.slot === slot);
 
 // Desfazer/refazer global que mexe nos cues da faixa aberta: recarrega a lista.
 onRowsChanged((rows) => {
   const id = wave.trackId;
-  if (id !== null && rows.some((r) => r.id === id)) void ipc.cueList(id).then((c) => (wave.cues = c));
+  if (id !== null && rows.some((r) => r.id === id))
+    void ipc.cueList(id).then((c) => {
+      wave.cues = c;
+      if (!activeLoop()) wave.activeLoop = null;
+    });
 });

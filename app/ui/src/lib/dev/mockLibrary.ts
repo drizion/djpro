@@ -640,12 +640,19 @@ export const mockLibrary = {
     const colors = ['#FF4D5E', '#FF8A3D', '#FFC043', '#3DDC84', '#00C2A8', '#2E7CF6', '#7C5CFF', '#E85CD6'];
     if (op === 'set_hot') {
       const slot = String(a.slot).toUpperCase();
-      const i = list.findIndex((c) => c.kind === 'hot' && c.slot === slot);
-      const cue: Cue = { id: i >= 0 ? (list[i] as Cue).id : nextCue++, kind: 'hot', slot, position_ms: Number(a.positionMs), length_ms: null, label: null, color: colors['ABCDEFGH'.indexOf(slot)] ?? '#fff', state: 'active' };
+      const i = list.findIndex((c) => c.slot === slot);
+      const len = a.lengthMs == null ? null : Number(a.lengthMs);
+      const cue: Cue = { id: i >= 0 ? (list[i] as Cue).id : nextCue++, kind: len ? 'loop' : 'hot', slot, position_ms: Number(a.positionMs), length_ms: len, label: null, color: colors['ABCDEFGH'.indexOf(slot)] ?? '#fff', state: 'active' };
       if (i >= 0) list[i] = cue;
       else list.push(cue);
     } else if (op === 'add_memory') {
       list.push({ id: nextCue++, kind: 'memory', slot: null, position_ms: Number(a.positionMs), length_ms: null, label: null, color: '#F4F4F4', state: 'active' });
+    } else if (op === 'add_loop') {
+      list.push({ id: nextCue++, kind: 'loop', slot: null, position_ms: Number(a.positionMs), length_ms: Number(a.lengthMs), label: null, color: '#F5A623', state: 'active' });
+    } else if (op === 'update') {
+      const c = list.find((x) => x.id === Number(a.cue));
+      const p = (a.patch ?? {}) as Partial<Cue>;
+      if (c) Object.assign(c, Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)));
     } else if (op === 'delete') {
       const i = list.findIndex((c) => c.id === Number(a.cue));
       if (i >= 0) list.splice(i, 1);

@@ -234,10 +234,13 @@ export type BpmDone = { analyzed: number; failed: number; canceled: boolean };
 /** Resultado de gerar o rekordbox.xml (spec §14.2). */
 export type RekordboxReport = { tracks: number; playlists: number; path: string };
 
-/** Cue points (spec §10.7.2). Posições em ms do arquivo. */
 /** Beatgrid (ms do arquivo): tempo 1 do primeiro compasso e início de frase de 16 tempos. */
 export type Beatgrid = { first_beat_ms: number; phrase_start_ms: number | null };
 
+/**
+ * Cue points e loops (spec §10.7.2). Posições em ms do arquivo. Loop = `kind: 'loop'` com
+ * `length_ms`; com `slot` é hot loop, sem slot é loop de memória.
+ */
 export type Cue = {
   id: number;
   kind: 'hot' | 'memory' | 'loop';
@@ -479,11 +482,22 @@ export const ipc = {
   trackBeatgridSet: (track: number, firstBeatMs: number) =>
     invoke<void>('track_beatgrid_set', { track, firstBeatMs }),
   cueList: (track: number) => invoke<Cue[]>('cue_list', { track }),
-  cueSetHot: (track: number, slot: string, positionMs: number) =>
-    invoke<CueResult>('cue_set_hot', { track, slot, positionMs: Math.round(positionMs) }),
+  cueSetHot: (track: number, slot: string, positionMs: number, lengthMs: number | null = null) =>
+    invoke<CueResult>('cue_set_hot', {
+      track,
+      slot,
+      positionMs: Math.round(positionMs),
+      lengthMs: lengthMs === null ? null : Math.round(lengthMs),
+    }),
+  cueAddLoop: (track: number, positionMs: number, lengthMs: number) =>
+    invoke<CueResult>('cue_add_loop', { track, positionMs: Math.round(positionMs), lengthMs: Math.round(lengthMs) }),
   cueAddMemory: (track: number, positionMs: number) =>
     invoke<CueResult>('cue_add_memory', { track, positionMs: Math.round(positionMs) }),
-  cueUpdate: (track: number, cue: number, patch: { position_ms?: number; label?: string | null; color?: string }) =>
+  cueUpdate: (
+    track: number,
+    cue: number,
+    patch: { position_ms?: number; label?: string | null; color?: string; length_ms?: number },
+  ) =>
     invoke<CueResult>('cue_update', { track, cue, patch }),
   cueDelete: (track: number, cue: number) => invoke<CueResult>('cue_delete', { track, cue }),
   manifestExport: (path: string) => invoke<ManifestExport>('manifest_export', { path }),

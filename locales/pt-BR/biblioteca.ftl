@@ -444,6 +444,22 @@ cue-jump = Ir para o hot cue { $slot }
 cue-set = Marcar o hot cue { $slot } aqui
 cue-delete = Excluir cue
 cue-add-memory = Cue de memória no playhead (M)
+
+## Loops (spec §10.7.2)
+history-loop-add = Loop de memória criado
+history-loop-set = Hot loop { $slot } marcado
+loop-memory = Loops ({ $count })
+loop-add = Loop { $beats }
+loop-hint = Loop de memória no playhead (L, ou L + duração: L 4, L 1 6). Para desenhar, arraste na waveform segurando Alt
+loop-needs-bpm = Os loops são medidos em tempos: analise o BPM da faixa primeiro
+loop-halve = Metade do tamanho
+loop-double = Dobro do tamanho
+loop-exit = Sair do loop
+loop-play = Tocar em loop
+loop-delete = Excluir loop
+loop-hot-jump = Tocar o hot loop { $slot }
+loop-hot-set = Guardar o loop ativo no slot { $slot }
+loop-seconds = { $seconds } s
 history-rekordbox-import = Importado do Rekordbox: { $fields } em { $count ->
     [one] 1 faixa
    *[other] { $count } faixas
@@ -451,7 +467,7 @@ history-rekordbox-import = Importado do Rekordbox: { $fields } em { $count ->
 history-cue-import = Cues importados: { $count }
 
 int-rb-import-title = Importar do Rekordbox
-int-rb-import-explain = No Rekordbox, exporte a coleção em Arquivo › Exportar coleção em formato xml. O DJPro lê as faixas que já estão na sua biblioteca: preenche campos vazios e traz os hot cues e cues de memória.
+int-rb-import-explain = No Rekordbox, exporte a coleção em Arquivo › Exportar coleção em formato xml. O DJPro lê as faixas que já estão na sua biblioteca: preenche campos vazios e traz os hot cues, cues de memória e loops.
 int-rb-import-choose = Escolher rekordbox.xml
 int-rb-import-matched = faixas encontradas na biblioteca (de { $total } no arquivo)
 int-rb-import-unmatched = faixas fora das pastas desta área de trabalho (ignoradas)

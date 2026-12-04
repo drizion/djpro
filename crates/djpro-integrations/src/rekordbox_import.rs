@@ -120,11 +120,22 @@ fn track_from(a: &[(String, String)]) -> Imported {
 }
 
 fn cue_from(a: &[(String, String)]) -> Option<CuePoint> {
-    // Só cues simples (Type 0). Loops (Type 4) ficam de fora por enquanto.
-    if get(a, "Type").is_some_and(|t| t != "0") {
+    // Cues simples (Type 0) e loops (Type 4, com `End`). Os demais tipos (fade, load) ficam de fora.
+    let kind = get(a, "Type").unwrap_or("0");
+    if kind != "0" && kind != "4" {
         return None;
     }
     let start: f64 = get(a, "Start")?.parse().ok()?;
+    #[allow(clippy::cast_possible_truncation)]
+    let end_ms = if kind == "4" {
+        let end: f64 = get(a, "End")?.parse().ok()?;
+        (end > start).then(|| (end * 1000.0).round() as i64)
+    } else {
+        None
+    };
+    if kind == "4" && end_ms.is_none() {
+        return None;
+    }
     let num: i32 = get(a, "Num").and_then(|n| n.parse().ok()).unwrap_or(-1);
     let slot = u8::try_from(num).ok().filter(|n| *n < 8);
     let rgb = (|| {
@@ -137,6 +148,7 @@ fn cue_from(a: &[(String, String)]) -> Option<CuePoint> {
     Some(CuePoint {
         slot,
         start_ms: (start * 1000.0).round() as i64,
+        end_ms,
         name: text(a, "Name"),
         color: rgb,
     })
@@ -252,12 +264,13 @@ mod tests {
                     start_ms: 12_345,
                     name: Some("Drop".into()),
                     color: Some("#FF4D5E".into()),
+                    ..CuePoint::default()
                 },
                 CuePoint {
                     slot: None,
                     start_ms: 60_000,
-                    name: None,
-                    color: None,
+                    end_ms: Some(61_875),
+                    ..CuePoint::default()
                 },
             ],
             ..Default::default()
@@ -281,20 +294,23 @@ mod tests {
                 slot: Some(2),
                 start_ms: 12_345,
                 name: Some("Drop".into()),
-                color: Some("#FF4D5E".into())
+                color: Some("#FF4D5E".into()),
+                ..CuePoint::default()
             }
         );
-        assert_eq!(t.cues[1].slot, None);
+        assert_eq!((t.cues[1].slot, t.cues[1].end_ms), (None, Some(61_875)));
     }
 
     #[test]
-    fn reads_a_foreign_file_ignoring_playlists_and_loops() {
+    fn reads_a_foreign_file_with_loops_ignoring_playlists() {
         let xml = r#"<?xml version="1.0"?>
 <DJ_PLAYLISTS Version="1.0.0">
   <COLLECTION Entries="2">
     <TRACK TrackID="1" Name="A" Rating="255" Location="file://localhost/x/a.mp3" AverageBpm="0.00">
       <POSITION_MARK Name="" Type="4" Start="1.0" End="5.0" Num="-1"/>
       <POSITION_MARK Name="" Type="0" Start="2.5" Num="-1"/>
+      <POSITION_MARK Name="" Type="4" Start="9.0" Num="-1"/>
+      <POSITION_MARK Name="" Type="1" Start="3.0" Num="-1"/>
     </TRACK>
     <TRACK TrackID="2" Name="B" Rating="0" Location="file://localhost/x/b.mp3"/>
   </COLLECTION>
@@ -303,8 +319,15 @@ mod tests {
         let got = parse(xml).unwrap();
         assert_eq!(got.len(), 2, "o TRACK da playlist não conta");
         assert_eq!((got[0].rating, got[0].bpm), (5, None));
-        assert_eq!(got[0].cues.len(), 1, "loop ignorado");
-        assert_eq!(got[0].cues[0].start_ms, 2500);
+        assert_eq!(
+            got[0]
+                .cues
+                .iter()
+                .map(|c| (c.start_ms, c.end_ms))
+                .collect::<Vec<_>>(),
+            [(1000, Some(5000)), (2500, None)],
+            "loop sem fim e fade ficam de fora"
+        );
         assert!(parse("<outro/>").is_err());
         assert!(parse("<DJ_PLAYLISTS><COLLECTION></DJ_PLAYLISTS>").is_err());
     }

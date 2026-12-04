@@ -80,12 +80,15 @@ pub struct SuggestionEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CueEntry {
-    /// `hot` ou `memory`.
+    /// `hot`, `memory` ou `loop` (manifestos antigos não têm loops; leitores antigos os ignoram).
     pub kind: String,
-    /// Letra A–H dos hot cues.
+    /// Letra A–H dos hot cues e hot loops.
     pub slot: Option<String>,
     /// Posição no arquivo de origem, em ms.
     pub position_ms: i64,
+    /// Duração dos loops, em ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_ms: Option<i64>,
     pub label: Option<String>,
     pub color: Option<String>,
 }
@@ -207,11 +210,12 @@ pub fn export(conn: &Connection, now: i64) -> Result<(Manifest, ExportReport)> {
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let cue_list = cues::list(conn, id)?
             .into_iter()
-            .filter(|c| c.state == "active" && (c.kind == "hot" || c.kind == "memory"))
+            .filter(|c| c.state == "active" && matches!(c.kind.as_str(), "hot" | "memory" | "loop"))
             .map(|c| CueEntry {
                 kind: c.kind,
                 slot: c.slot,
                 position_ms: c.position_ms,
+                length_ms: c.length_ms,
                 label: c.label,
                 color: c.color,
             })
@@ -553,11 +557,20 @@ pub fn collect(
                 let slot = match c.kind.as_str() {
                     "hot" => Some(c.slot.as_deref().and_then(slot_number)?),
                     "memory" => None,
+                    "loop" => match c.slot.as_deref() {
+                        Some(s) => Some(slot_number(s)?),
+                        None => None,
+                    },
                     _ => return None,
+                };
+                let length_ms = match c.kind.as_str() {
+                    "loop" => Some(c.length_ms?),
+                    _ => None,
                 };
                 Some(NewCue {
                     slot,
                     position_ms: c.position_ms,
+                    length_ms,
                     label: c.label.clone(),
                     color: c.color.clone(),
                 })
@@ -755,17 +768,15 @@ mod tests {
                     NewCue {
                         slot: Some(0),
                         position_ms: 1000,
-                        label: None,
-                        color: None,
+                        ..NewCue::default()
                     },
                 ),
                 (
                     song,
                     NewCue {
-                        slot: None,
                         position_ms: 5000,
-                        label: None,
-                        color: None,
+                        length_ms: Some(2000),
+                        ..NewCue::default()
                     },
                 ),
             ],
