@@ -24,6 +24,8 @@ pub(crate) struct AppState {
     pub bpm: Mutex<Option<CancelToken>>,
     /// Análise de tom em andamento, se houver.
     pub key: Mutex<Option<CancelToken>>,
+    /// Análise de loudness/energia em andamento, se houver.
+    pub energy: Mutex<Option<CancelToken>>,
     /// Exportação em andamento, se houver.
     pub export: Mutex<Option<CancelToken>>,
     /// Gravação de tags nos arquivos em andamento, se houver.

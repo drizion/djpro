@@ -77,6 +77,7 @@ export type SortColumn =
   | 'genre'
   | 'bpm'
   | 'key'
+  | 'energy'
   | 'rating'
   | 'duration'
   | 'format'
@@ -137,6 +138,10 @@ export type TrackRow = {
   review: boolean;
   /** Hash da capa (arquivos no cache da área; ver `artworkThumbUrl`). */
   artwork: string | null;
+  /** Energia 1–10 (módulo de energia). */
+  energy: number | null;
+  /** Loudness integrado (LUFS). */
+  lufs: number | null;
 };
 
 /** Imagem de capa guardada no cache da área (spec §10.5). */
@@ -179,7 +184,9 @@ export type Field =
   | 'year'
   | 'comment'
   | 'review'
-  | 'artwork';
+  | 'artwork'
+  | 'energy'
+  | 'lufs';
 
 export type Edit = { field: Field; value: string | null };
 
@@ -233,6 +240,9 @@ export type BpmDone = { analyzed: number; failed: number; canceled: boolean };
 /** Análise de tom: só faixas sem tom, ou só estas (reanalisando). */
 export type KeyOptions = { only_missing: boolean; ids: number[] | null };
 export type KeyDone = BpmDone;
+export type EnergyOptions = KeyOptions;
+/** Fim da análise de energia; `action` é a ação com os LUFS medidos (para desfazer). */
+export type EnergyDone = BpmDone & { action: number | null };
 
 /** Resultado de gerar o rekordbox.xml (spec §14.2). */
 export type RekordboxReport = { tracks: number; playlists: number; path: string };
@@ -515,6 +525,10 @@ export const ipc = {
   bpmCancel: () => invoke<void>('bpm_cancel'),
   keyStart: (options: KeyOptions) => invoke<void>('key_start', { options }),
   keyCancel: () => invoke<void>('key_cancel'),
+  energyStart: (options: EnergyOptions) => invoke<void>('energy_start', { options }),
+  energyCancel: () => invoke<void>('energy_cancel'),
+  /** Ponto do drop (ms) da faixa, se já analisada. */
+  trackDrop: (id: number) => invoke<number | null>('track_drop', { id }),
   suggestionsList: (field: Field, minConfidence: number, ids?: number[]) =>
     invoke<PendingSuggestion[]>('suggestions_list', { field, minConfidence, ids: ids ?? null }),
   suggestionsAccept: (ids: number[], value?: string) =>
@@ -638,6 +652,19 @@ export async function onKeyEvents(handlers: {
     listen<JobProgress>('key://progress', (e) => handlers.progress(e.payload)),
     listen<KeyDone>('key://done', (e) => handlers.done(e.payload)),
     listen<IpcError>('key://failed', (e) => handlers.failed(e.payload)),
+  ]);
+  return () => offs.forEach((off) => off());
+}
+
+export async function onEnergyEvents(handlers: {
+  progress: (p: JobProgress) => void;
+  done: (d: EnergyDone) => void;
+  failed: (e: IpcError) => void;
+}): Promise<UnlistenFn> {
+  const offs = await Promise.all([
+    listen<JobProgress>('energy://progress', (e) => handlers.progress(e.payload)),
+    listen<EnergyDone>('energy://done', (e) => handlers.done(e.payload)),
+    listen<IpcError>('energy://failed', (e) => handlers.failed(e.payload)),
   ]);
   return () => offs.forEach((off) => off());
 }

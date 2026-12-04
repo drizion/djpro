@@ -44,6 +44,9 @@ const cuesByTrack = new Map<number, Cue[]>();
 let nextCue = 1;
 const bpmSuggestions: PendingSuggestion[] = [];
 const keySuggestions: PendingSuggestion[] = [];
+const energySuggestions: PendingSuggestion[] = [];
+/** Drop (ms) das faixas já analisadas. */
+const drops = new Map<number, number>();
 const CAMELOT = ['1A', '2A', '3A', '4A', '5A', '6A', '7A', '8A', '9A', '10A', '11A', '12A', '1B', '2B', '3B', '4B', '5B', '6B', '7B', '8B', '9B', '10B', '11B', '12B'];
 let nextSuggestion = 1;
 const favorites = new Set(demo ? demo.data.genres.filter((g) => g.favorite).map((g) => g.id) : [1, 2, 3, 4, 5]);
@@ -78,7 +81,7 @@ function rand(seed: number): () => number {
 }
 
 const rnd = rand(42);
-const tracks: TrackRow[] = demo ? demo.data.tracks.map((t) => ({ ...t })) : Array.from({ length: 2847 }, (_, i) => {
+const tracks: TrackRow[] = demo ? demo.data.tracks.map((t) => ({ ...t, energy: t.energy ?? null, lufs: t.lufs ?? null })) : Array.from({ length: 2847 }, (_, i) => {
   const [title, artist] = SONGS[i % SONGS.length] as [string, string];
   const g = rnd() < 0.32 ? null : (GENRES[Math.floor(rnd() * GENRES.length)] as [string, string]);
   const format = FORMATS[Math.floor(rnd() * FORMATS.length)] as string;
@@ -105,6 +108,9 @@ const tracks: TrackRow[] = demo ? demo.data.tracks.map((t) => ({ ...t })) : Arra
     review: false,
     // Capas por "álbum" (12 imagens); algumas faixas sem capa.
     artwork: i % 5 === 3 ? null : `mock${(i % 12) + 1}`,
+    // Metade já analisada (loudness e energia); o resto fica para o botão "Analisar energia".
+    energy: i % 2 ? null : 3 + (i % 8),
+    lufs: i % 2 ? null : -6 - (i % 9),
   };
 });
 
@@ -130,6 +136,11 @@ function get(t: TrackRow, f: Edit['field']): string | null {
 function set(t: TrackRow, f: Edit['field'], v: string | null): void {
   if (f === 'review') {
     t.review = v === '1';
+    return;
+  }
+  if (f === 'energy' || f === 'lufs') {
+    // Dados de análise: não vão para as tags, então não deixam a faixa pendente.
+    t[f] = v == null ? null : Number(v);
     return;
   }
   t.dirty = true;
@@ -204,6 +215,7 @@ export const mockLibrary = {
         genre: t.genre?.toLowerCase(),
         bpm: t.bpm,
         key: t.key,
+        energy: t.energy,
         rating: t.rating,
         duration: t.duration_ms,
         format: t.format,
@@ -560,11 +572,40 @@ export const mockLibrary = {
       });
     }
   },
+  /** Energia simulada: LUFS entram direto (uma ação), energia vira sugestão, drop vira artefato. */
+  runEnergy(ids: number[] | null = null): number | null {
+    const todo = ids
+      ? tracks.filter((t) => ids.includes(t.id))
+      : tracks.filter((t) => t.energy == null && t.status !== 'missing').slice(0, 120);
+    for (const t of todo) {
+      const i = energySuggestions.findIndex((s) => s.track_id === t.id);
+      if (i >= 0) energySuggestions.splice(i, 1);
+      energySuggestions.push({
+        id: nextSuggestion++,
+        track_id: t.id,
+        module: 'energy',
+        field: 'energy',
+        value_json: String(3 + (t.id % 8)),
+        confidence: 0.6,
+        alternatives_json: null,
+      });
+      drops.set(t.id, 30_000 + (t.id % 6) * 16_000);
+    }
+    const res = mockLibrary.applyEach(
+      todo.map((t): [number, Edit[]] => [t.id, [{ field: 'lufs', value: (-6 - (t.id % 9) - 0.4).toFixed(1) }]]),
+      'history-loudness',
+    );
+    return res.action?.id ?? null;
+  },
+  drop(id: number): number | null {
+    return drops.get(id) ?? null;
+  },
   suggestions(field: string = 'bpm'): PendingSuggestion[] {
-    return (field === 'key' ? keySuggestions : bpmSuggestions).map((s) => ({ ...s }));
+    const list = field === 'key' ? keySuggestions : field === 'energy' ? energySuggestions : bpmSuggestions;
+    return list.map((s) => ({ ...s }));
   },
   acceptSuggestions(ids: number[], value: string | null): ChangeResult {
-    const picked = [...bpmSuggestions, ...keySuggestions].filter((s) => ids.includes(s.id));
+    const picked = [...bpmSuggestions, ...keySuggestions, ...energySuggestions].filter((s) => ids.includes(s.id));
     const res = mockLibrary.applyEach(
       picked.map((s): [number, Edit[]] => [
         s.track_id,
@@ -573,13 +614,13 @@ export const mockLibrary = {
       'history-suggestion',
     );
     for (const s of picked) {
-      const list = s.field === 'key' ? keySuggestions : bpmSuggestions;
+      const list = s.field === 'key' ? keySuggestions : s.field === 'energy' ? energySuggestions : bpmSuggestions;
       list.splice(list.indexOf(s), 1);
     }
     return res;
   },
   rejectSuggestions(ids: number[]): null {
-    for (const list of [bpmSuggestions, keySuggestions]) {
+    for (const list of [bpmSuggestions, keySuggestions, energySuggestions]) {
       for (const id of ids) {
         const i = list.findIndex((s) => s.id === id);
         if (i >= 0) list.splice(i, 1);

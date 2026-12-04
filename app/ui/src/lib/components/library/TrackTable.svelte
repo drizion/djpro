@@ -18,6 +18,7 @@
     select,
     suggestionFor,
     keySuggestionFor,
+    energySuggestionFor,
     keyValue,
     toggleSort,
   } from '../../stores/library.svelte';
@@ -55,6 +56,7 @@
     { key: 'genre', label: 'col-genre', cls: 'c-genre' },
     { key: 'bpm', label: 'col-bpm', cls: 'c-bpm' },
     { key: 'key', label: 'col-key', cls: 'c-key' },
+    { key: 'energy', label: 'col-energy', cls: 'c-energy' },
     { key: 'rating', label: 'col-rating', cls: 'c-rating' },
     { key: 'duration', label: 'col-duration', cls: 'c-dur' },
     { key: 'format', label: 'col-format', cls: 'c-fmt' },
@@ -163,6 +165,25 @@
             {:else}
               <span class="c-key num muted">{r.key ?? ''}</span>
             {/if}
+            {@const esug = r.energy == null ? energySuggestionFor(r.id) : undefined}
+            {#if esug}
+              <span class="c-energy sug num" title={t('energy-suggested-hint')}>
+                <span>{esug.value_json}</span>
+                <button
+                  class="mini ok"
+                  aria-label={t('bpm-accept')}
+                  title={t('bpm-accept')}
+                  onmousedown={(e) => e.stopPropagation()}
+                  onclick={() => acceptSuggestions([esug.id])}
+                ><Icon name="check" size={12} stroke={2.5} /></button>
+              </span>
+            {:else}
+              <span class="c-energy num" title={r.lufs != null ? t('energy-lufs', { lufs: r.lufs.toFixed(1) }) : undefined}>
+                {#if r.energy != null}
+                  <i class="ebar" style:--e="{r.energy * 10}%"></i>{r.energy}
+                {/if}
+              </span>
+            {/if}
             <span class="c-rating">
               <Stars value={r.rating} onchange={(n) => applyEdits([{ field: 'rating', value: String(n) }], [r.id])} />
             </span>
@@ -196,13 +217,13 @@
     display: grid;
     grid-template-rows: 28px 1fr;
     height: 100%;
-    min-width: 804px;
+    min-width: 866px;
     min-height: 0;
   }
   .head,
   .row {
     display: grid;
-    grid-template-columns: 22px 24px minmax(120px, 2fr) minmax(90px, 1.4fr) 110px 96px 44px 90px 54px 72px;
+    grid-template-columns: 22px 24px minmax(120px, 2fr) minmax(90px, 1.4fr) 110px 96px 44px 54px 90px 54px 72px;
     align-items: center;
     column-gap: 8px;
     padding: 0 12px 0 4px;
@@ -313,8 +334,21 @@
     border-radius: 50%;
     background: var(--warning);
   }
+  .c-energy {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-muted);
+  }
+  .ebar {
+    width: 22px;
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, var(--accent) var(--e), var(--surface-3) 0);
+  }
   .c-bpm.sug,
-  .c-key.sug {
+  .c-key.sug,
+  .c-energy.sug {
     display: flex;
     align-items: center;
     gap: 3px;

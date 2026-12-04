@@ -13,7 +13,7 @@
   import Icon from '../components/ui/Icon.svelte';
   import Splitter from '../components/ui/Splitter.svelte';
   import { fmt, t } from '../i18n';
-  import { ipc, onArtworkDone, onBpmEvents, onKeyEvents, type SourceStatus } from '../ipc';
+  import { ipc, onArtworkDone, onBpmEvents, onEnergyEvents, onKeyEvents, type SourceStatus } from '../ipc';
   import { go } from '../stores/router.svelte';
   import type { TrackRow } from '../ipc';
   import {
@@ -30,6 +30,7 @@
   import {
     acceptSuggestions,
     analyzeBpm,
+    analyzeEnergy,
     analyzeKey,
     applyEdits,
     AUTO_WRITE_SECONDS,
@@ -40,6 +41,8 @@
     onArtworkRead,
     onBpmDone,
     onBpmProgress,
+    onEnergyDone,
+    onEnergyProgress,
     onKeyDone,
     onKeyProgress,
     type BpmRange,
@@ -92,11 +95,18 @@
       done: (d) => void onKeyDone(d.analyzed, d.failed),
       failed: () => void onKeyDone(0, 0),
     }).then((u) => (offKey = u));
+    let offEnergy: (() => void) | undefined;
+    void onEnergyEvents({
+      progress: (p) => onEnergyProgress(p.done, p.total ?? 0),
+      done: (d) => void onEnergyDone(d.analyzed, d.failed, d.action),
+      failed: () => void onEnergyDone(0, 0, null),
+    }).then((u) => (offEnergy = u));
     let offArt: (() => void) | undefined;
     void onArtworkDone((d) => onArtworkRead(d.found)).then((u) => (offArt = u));
     return () => {
       off?.();
       offKey?.();
+      offEnergy?.();
       offArt?.();
     };
   });
@@ -190,6 +200,12 @@
             <Button kind="ghost" onclick={() => ipc.keyCancel()}>{t('dup-sig-cancel')}</Button>
           {:else}
             <Button kind="ghost" icon="music" onclick={() => analyzeKey()}>{t('key-analyze')}</Button>
+          {/if}
+          {#if lib.energyJob}
+            <span class="muted num">{t('energy-running', lib.energyJob)}</span>
+            <Button kind="ghost" onclick={() => ipc.energyCancel()}>{t('dup-sig-cancel')}</Button>
+          {:else}
+            <Button kind="ghost" icon="sparkle" onclick={() => analyzeEnergy()}>{t('energy-analyze')}</Button>
           {/if}
           {#if highConfidenceKeys().length}
             <Button kind="outline" icon="sparkle" onclick={() => acceptSuggestions(highConfidenceKeys().map((s) => s.id))}>

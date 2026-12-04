@@ -70,9 +70,10 @@ Roadmap completo na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
 - [x] Assistente visual para reconectar pastas
 
 **Fase 2 — v1.0** (em andamento):
+- **Loudness, energia e drop**: LUFS pelo padrão EBU R128, energia de 1 a 10 explicada (volume, pegada, fôlego) e o ponto do drop, onde o Garimpo começa a tocar.
 
 - [x] Tom (sugestão em Camelot, com alternativas)
-- [ ] Energia/drop e loudness
+- [x] Energia/drop e loudness (EBU R128)
 - [ ] Sugestão de gênero
 - [ ] Listas inteligentes
 - [ ] Perfis de exportação

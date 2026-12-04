@@ -5,7 +5,9 @@
 //! funções e transformam o resultado em sugestões.
 
 pub mod bpm;
+pub mod energy;
 pub mod key;
+pub mod loudness;
 pub mod signature;
 pub mod similarity;
 pub mod timbre;

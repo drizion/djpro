@@ -32,10 +32,14 @@ pub enum Field {
     Review,
     /// Capa: id da imagem (`djpro_db::artwork`); vazio remove a capa.
     Artwork,
+    /// Energia 1–10 (módulo de energia). Dado do DJPro: não vai para as tags.
+    Energy,
+    /// Loudness integrado em LUFS (módulo de loudness). Não vai para as tags.
+    Lufs,
 }
 
 impl Field {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Title,
         Self::Artist,
         Self::Album,
@@ -48,6 +52,8 @@ impl Field {
         Self::Comment,
         Self::Review,
         Self::Artwork,
+        Self::Energy,
+        Self::Lufs,
     ];
 
     /// Nome estável (histórico, IPC, i18n `field-<chave>`).
@@ -65,6 +71,8 @@ impl Field {
             Self::Comment => "comment",
             Self::Review => "review",
             Self::Artwork => "artwork",
+            Self::Energy => "energy",
+            Self::Lufs => "lufs",
         }
     }
 
@@ -87,6 +95,8 @@ impl Field {
             Self::Comment => "comment",
             Self::Review => "CAST(review AS TEXT)",
             Self::Artwork => "CAST(artwork_id AS TEXT)",
+            Self::Energy => "CAST(energy AS TEXT)",
+            Self::Lufs => "CAST(lufs AS TEXT)",
         }
     }
 }
@@ -136,6 +146,20 @@ fn normalize(field: Field, value: Option<&str>) -> Result<Option<String>> {
             }
             n.to_string()
         }
+        Field::Energy => {
+            let n: u8 = v.parse().map_err(|_| invalid())?;
+            if !(1..=10).contains(&n) {
+                return Err(invalid());
+            }
+            n.to_string()
+        }
+        Field::Lufs => {
+            let n: f64 = v.replace(',', ".").parse().map_err(|_| invalid())?;
+            if !(-70.0..=0.0).contains(&n) {
+                return Err(invalid());
+            }
+            format!("{n:.1}")
+        }
         Field::Year => {
             let n: i32 = v.parse().map_err(|_| invalid())?;
             if !(1900..=2100).contains(&n) {
@@ -182,6 +206,19 @@ pub(crate) fn write_field(
                 "UPDATE track SET artwork_id = ?1, artwork_edited = 1, dirty = 1, updated_at = ?2
                  WHERE id = ?3",
                 params![art, now, id.0],
+            )?;
+            return Ok(());
+        }
+        Field::Energy | Field::Lufs => {
+            // Dados de análise do DJPro: não vão para as tags, então não ficam pendentes.
+            let col = if field == Field::Energy {
+                "energy"
+            } else {
+                "lufs"
+            };
+            tx.execute(
+                &format!("UPDATE track SET {col} = ?1, updated_at = ?2 WHERE id = ?3"),
+                params![value, now, id.0],
             )?;
             return Ok(());
         }
@@ -602,6 +639,35 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(list_tracks(&conn, &q).unwrap().rows.len(), 0);
+    }
+
+    #[test]
+    fn energy_and_lufs_are_validated_undoable_and_not_pending() {
+        let (mut conn, ids) = seed();
+        let a = apply(
+            &mut conn,
+            &ids[..1],
+            &[edit(Field::Energy, "7"), edit(Field::Lufs, "-8,46")],
+            &Origin::Module("energy".into()),
+            None,
+            5,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(a.tracks, ids[..1]);
+        let row = tracks_by_ids(&conn, &ids[..1]).unwrap().remove(0);
+        assert_eq!((row.energy, row.lufs), (Some(7), Some(-8.5)));
+        assert!(!row.dirty, "análise não vai para as tags");
+        for (f, v) in [
+            (Field::Energy, "0"),
+            (Field::Energy, "11"),
+            (Field::Lufs, "3"),
+        ] {
+            assert!(apply(&mut conn, &ids, &[edit(f, v)], &Origin::User, None, 6).is_err());
+        }
+        undo(&mut conn, 7).unwrap().unwrap();
+        let row = tracks_by_ids(&conn, &ids[..1]).unwrap().remove(0);
+        assert_eq!((row.energy, row.lufs), (None, None));
     }
 
     #[test]

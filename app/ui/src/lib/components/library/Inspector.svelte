@@ -9,7 +9,9 @@
   import type { Field, TrackRow } from '../../ipc';
   import {
     acceptSuggestions,
+    analyzeEnergy,
     analyzeKey,
+    energySuggestionFor,
     applyEdits,
     keySuggestionFor,
     keyValue,
@@ -83,6 +85,7 @@
       ? (JSON.parse(keySug.alternatives_json) as [string, number][]).filter(([, c]) => c >= 0.2).map(([v]) => v)
       : [],
   );
+  const energySug = $derived(single ? energySuggestionFor(single.id) : undefined);
   const ratingCommon = $derived(rows.length ? common('rating') : undefined);
 </script>
 
@@ -182,6 +185,33 @@
         </button>
       {/if}
 
+      {#if single}
+        <div class="energy">
+          <span>{t('field-energy')}</span>
+          <div class="energy-row">
+          {#if energySug}
+            <div class="sug">
+              <span class="spark"><Icon name="sparkle" size={14} /></span>
+              <span class="val num">{energySug.value_json}</span>
+              <button class="ok" onclick={() => acceptSuggestions([energySug.id])}>{t('bpm-accept')}</button>
+              <button class="x" aria-label={t('energy-reject')} title={t('energy-reject')} onclick={() => rejectSuggestions([energySug.id])}>
+                <Icon name="x" size={12} />
+              </button>
+            </div>
+          {:else if single.energy != null}
+            <span class="num">{single.energy}<span class="muted"> / 10</span></span>
+          {:else if !lib.energyJob}
+            <button class="analyze-key" title={t('energy-analyze-hint')} onclick={() => analyzeEnergy([single.id])}>
+              <Icon name="sparkle" size={13} /> {t('energy-analyze')}
+            </button>
+          {/if}
+          {#if single.lufs != null}
+            <span class="lufs num muted" title={t('energy-lufs-hint')}>{t('energy-lufs', { lufs: single.lufs.toFixed(1) })}</span>
+          {/if}
+          </div>
+        </div>
+      {/if}
+
       <div class="rating">
         <span>{t('field-rating')}</span>
         <Stars
@@ -255,6 +285,7 @@
   }
   label,
   .rating,
+  .energy,
   .file {
     display: flex;
     flex-direction: column;
@@ -263,6 +294,7 @@
   }
   label > span,
   .rating > span,
+  .energy > span,
   .file > span {
     font-size: 10.5px;
     font-weight: 600;
@@ -334,6 +366,19 @@
     margin-left: auto;
     color: var(--accent);
     border-color: var(--accent);
+  }
+  .energy-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+    font-size: 12px;
+  }
+  .energy .sug {
+    flex: 1;
+  }
+  .lufs {
+    margin-left: auto;
   }
   .analyze-key {
     display: inline-flex;

@@ -24,6 +24,7 @@ col-artist = Artista
 col-genre = Gênero
 col-bpm = BPM
 col-key = Tom
+col-energy = Energia
 col-rating = Nota
 col-duration = Tempo
 col-format = Formato
@@ -37,6 +38,8 @@ field-genre = Gênero
 field-rating = Nota
 field-bpm = BPM
 field-key = Tom
+field-energy = Energia
+field-lufs = Loudness (LUFS)
 field-year = Ano
 field-comment = Comentário
 field-artwork = Capa
@@ -743,3 +746,21 @@ key-done = { $analyzed ->
    *[other] Tom sugerido para { $analyzed } faixas
 }
 key-done-failed = Tom sugerido para { $analyzed }; { $failed } não puderam ser analisadas
+
+## Loudness e energia (spec §13.3)
+energy-analyze = Analisar energia
+energy-analyze-hint = Mede o loudness (LUFS) e sugere a energia (1–10) e o ponto do drop
+energy-running = Analisando energia… { $done } de { $total }
+energy-suggested-hint = Energia sugerida pelo volume, pela pegada e pelo fôlego da faixa
+energy-reject = Recusar sugestão de energia
+energy-lufs = { $lufs } LUFS
+energy-lufs-hint = Loudness integrado (EBU R128): quanto mais perto de 0, mais alta a faixa soa
+energy-done = { $analyzed ->
+    [one] Loudness medido e energia sugerida para 1 faixa
+   *[other] Loudness medido e energia sugerida para { $analyzed } faixas
+}
+energy-done-failed = Analisadas { $analyzed }; { $failed } não puderam ser lidas
+history-loudness = Loudness medido em { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}

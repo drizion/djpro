@@ -53,6 +53,8 @@ enum Command {
     },
     /// Detecta o tom de um arquivo de áudio (sem área de trabalho).
     Key { file: PathBuf },
+    /// Mede loudness (LUFS, pico), energia 1–10 e o drop de um arquivo de áudio.
+    Energy { file: PathBuf },
     /// Exporta metadados, cues, beatgrid e sugestões para um manifesto portátil (JSON).
     ExportManifest { file: PathBuf, out: PathBuf },
     /// Importa um manifesto: casa as faixas pela assinatura (não pelo nome ou pasta). Sem
@@ -131,6 +133,7 @@ fn main() -> Result<()> {
         Command::Scan { file } => scan(&file)?,
         Command::Bpm { file, min, max } => bpm(&file, min, max)?,
         Command::Key { file } => key(&file)?,
+        Command::Energy { file } => energy(&file)?,
         Command::Sources { file } => sources(&file)?,
         Command::ExportManifest { file, out } => export_manifest(&file, &out)?,
         Command::ImportManifest {
@@ -229,6 +232,41 @@ fn key(file: &std::path::Path) -> Result<()> {
         r.key.musical(),
         r.confidence * 100.0,
         alts.join(", ")
+    ));
+    Ok(())
+}
+
+fn energy(file: &std::path::Path) -> Result<()> {
+    let mut meter: Option<djpro_analysis::loudness::LoudnessMeter> = None;
+    djpro_audio::decode_interleaved(file, |s, channels, rate| {
+        meter
+            .get_or_insert_with(|| djpro_analysis::loudness::LoudnessMeter::new(rate, channels))
+            .push(s);
+    })
+    .with_context(|| format!("decodificando {}", file.display()))?;
+    let l = meter
+        .and_then(djpro_analysis::loudness::LoudnessMeter::finish)
+        .context("áudio curto demais")?;
+    let e = djpro_analysis::energy::analyze(&l);
+    out(&format!(
+        "{:.1} LUFS · pico {:.1} dBFS · energia {} · drop {}",
+        l.integrated,
+        l.peak_db,
+        e.as_ref().map_or("—".into(), |e| format!(
+            "{} (volume {:.2}, pegada {:.2}, fôlego {:.2})",
+            e.level, e.loudness, e.punch, e.sustain
+        )),
+        e.and_then(|e| e.drop_ms.map(|d| format!(
+            "{}:{:02}{}",
+            d / 60_000,
+            (d / 1000) % 60,
+            if e.clear_drop {
+                ""
+            } else {
+                " (sem salto claro)"
+            }
+        )))
+        .unwrap_or_else(|| "—".into())
     ));
     Ok(())
 }

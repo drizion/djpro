@@ -58,6 +58,10 @@ export const lib = $state<{
   keySuggestions: PendingSuggestion[];
   /** Análise de tom em andamento. */
   keyJob: { done: number; total: number } | null;
+  /** Sugestões de energia pendentes. */
+  energySuggestions: PendingSuggestion[];
+  /** Análise de loudness/energia em andamento. */
+  energyJob: { done: number; total: number } | null;
   /** Pasta das capas no cache (`null` até carregar ou sem backend). */
   artworkDir: string | null;
   /** Normalizar capas novas para CDJ/XDJ (JPEG quadrado até 800 px). */
@@ -82,6 +86,8 @@ export const lib = $state<{
   bpmJob: null,
   keySuggestions: [],
   keyJob: null,
+  energySuggestions: [],
+  energyJob: null,
   artworkDir: null,
   artworkNormalize: localStorage.getItem('djpro.artworkNormalize') !== '0',
 });
@@ -132,7 +138,7 @@ export async function reload(): Promise<void> {
 
 export async function refreshSidebar(): Promise<void> {
   try {
-    const [genres, folders, stats, hist, pending, suggestions, keySuggestions] = await Promise.all([
+    const [genres, folders, stats, hist, pending, suggestions, keySuggestions, energySuggestions] = await Promise.all([
       ipc.genresList(),
       ipc.foldersList(),
       ipc.libraryStats(),
@@ -140,6 +146,7 @@ export async function refreshSidebar(): Promise<void> {
       ipc.tagsPending(),
       ipc.suggestionsList('bpm', 0),
       ipc.suggestionsList('key', 0),
+      ipc.suggestionsList('energy', 0),
     ]);
     lib.genres = genres;
     lib.folders = folders;
@@ -149,6 +156,7 @@ export async function refreshSidebar(): Promise<void> {
     lib.pending = pending;
     lib.suggestions = suggestions;
     lib.keySuggestions = keySuggestions;
+    lib.energySuggestions = energySuggestions;
   } catch (e) {
     fail(e);
   }
@@ -541,6 +549,35 @@ export async function onKeyDone(analyzed: number, failed: number): Promise<void>
   lib.keyJob = null;
   await refreshSidebar();
   toast(failed ? t('key-done-failed', { analyzed, failed }) : t('key-done', { analyzed }));
+}
+
+// ---- Loudness e energia (spec §13.3) ----
+
+export const energySuggestionFor = (trackId: number): PendingSuggestion | undefined =>
+  lib.energySuggestions.find((s) => s.track_id === trackId);
+
+/** Mede loudness e sugere energia das faixas sem energia (ou das escolhidas, reanalisando). */
+export async function analyzeEnergy(ids?: number[]): Promise<void> {
+  try {
+    lib.energyJob = { done: 0, total: 0 };
+    await ipc.energyStart({ only_missing: !ids, ids: ids ?? null });
+  } catch (e) {
+    lib.energyJob = null;
+    fail(e);
+  }
+}
+
+export function onEnergyProgress(done: number, total: number): void {
+  lib.energyJob = { done, total };
+}
+
+export async function onEnergyDone(analyzed: number, failed: number, action: number | null): Promise<void> {
+  lib.energyJob = null;
+  // Os LUFS entraram nas faixas: recarrega a tabela e oferece desfazer.
+  if (action != null) await reload();
+  await refreshSidebar();
+  const msg = failed ? t('energy-done-failed', { analyzed, failed }) : t('energy-done', { analyzed });
+  toast(msg, 'info', action != null ? { label: t('action-undo'), run: undo } : undefined);
 }
 
 /** Aceita sugestões (aplica o valor) numa ação desfazível. `value` troca o valor sugerido. */

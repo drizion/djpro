@@ -192,6 +192,8 @@ mod tests {
             dirty: false,
             review: false,
             artwork: None,
+            energy: None,
+            lufs: None,
         }
     }
 

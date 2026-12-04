@@ -23,7 +23,7 @@ export const FILTERS: Filter[] = ['no-genre', 'no-rating', 'no-bpm', 'all'];
 /** Quantas faixas entram na fila de uma sessão (o resto vem numa sessão seguinte). */
 const QUEUE_LIMIT = 2000;
 const PAGE = 200;
-/** Ponto de partida da prévia: onde costuma estar o drop, até a análise de energia existir. */
+/** Ponto de partida da prévia quando a faixa ainda não tem drop analisado (módulo de energia). */
 const PREVIEW_START = 0.3;
 const PREFETCH = 3;
 
@@ -169,6 +169,15 @@ export async function start(filter: Filter = gar.filter): Promise<void> {
   if (gar.queue.length) await arrive(0);
 }
 
+/** Drop da faixa atual (ms), quando o módulo de energia já achou. */
+let dropMs: number | null = null;
+
+/** Ponto de prévia: o drop, se houver; senão 30% da faixa. */
+function previewPoint(): number {
+  const d = wave.data?.durationMs ?? 0;
+  return dropMs != null && dropMs < d ? dropMs : d * PREVIEW_START;
+}
+
 /** Chega numa faixa: carrega a waveform, toca a partir do ponto representativo e pré-carrega as próximas. */
 async function arrive(i: number): Promise<void> {
   gar.index = i;
@@ -176,11 +185,13 @@ async function arrive(i: number): Promise<void> {
   if (!row) return;
   if (!gar.visited.includes(row.id)) gar.visited.push(row.id);
   pause();
-  await loadWaveform(row.id);
+  dropMs = null;
+  const [, drop] = await Promise.all([loadWaveform(row.id), ipc.trackDrop(row.id).catch(() => null)]);
+  if (current()?.id === row.id) dropMs = drop;
   for (const next of gar.queue.slice(i + 1, i + 1 + PREFETCH)) void ipc.trackWaveform(next.id).catch(() => {});
   // Se o usuário já seguiu adiante enquanto carregava, não toca esta.
   if (gar.autoplay && wave.data && current()?.id === row.id) {
-    seek(wave.data.durationMs * PREVIEW_START);
+    seek(previewPoint());
     await togglePlay();
   }
 }
@@ -290,7 +301,7 @@ export function jumpToStart(): void {
 }
 
 export function jumpToPreview(): void {
-  if (wave.data) seek(wave.data.durationMs * PREVIEW_START);
+  if (wave.data) seek(previewPoint());
 }
 
 export type Summary = {

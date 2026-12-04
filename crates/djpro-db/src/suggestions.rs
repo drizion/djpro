@@ -29,6 +29,8 @@ pub fn to_analyze(
         Some(Field::Bpm) => " AND t.bpm IS NULL",
         Some(Field::Key) => " AND t.musical_key IS NULL",
         Some(Field::Genre) => " AND t.genre_id IS NULL",
+        Some(Field::Energy) => " AND t.energy IS NULL",
+        Some(Field::Lufs) => " AND t.lufs IS NULL",
         _ => "",
     };
     let done = if skip_done {

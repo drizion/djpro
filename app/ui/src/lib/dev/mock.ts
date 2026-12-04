@@ -127,6 +127,16 @@ async function fakeKey(options: { ids: number[] | null }): Promise<void> {
   await emit('key://done', { analyzed: total, failed: 0, canceled: false });
 }
 
+async function fakeEnergy(options: { ids: number[] | null }): Promise<void> {
+  const total = options.ids?.length ?? 120;
+  for (let done = 0; done <= total; done += Math.max(1, Math.round(total / 10))) {
+    await emit('energy://progress', { done, total, stage_key: 'job-energy' });
+    await new Promise((r) => setTimeout(r, 90));
+  }
+  const action = mockLibrary.runEnergy(options.ids);
+  await emit('energy://done', { analyzed: total, failed: 0, canceled: false, action });
+}
+
 let tagsCanceled = false;
 
 /** Gravação simulada: emite o andamento arquivo a arquivo, como o backend de verdade. */
@@ -347,6 +357,13 @@ export function installMockBackend(): void {
           return null;
         case 'key_cancel':
           return null;
+        case 'energy_start':
+          void fakeEnergy(a.options as { ids: number[] | null });
+          return null;
+        case 'energy_cancel':
+          return null;
+        case 'track_drop':
+          return mockLibrary.drop(Number(a.id));
         case 'suggestions_list':
           return mockLibrary.suggestions(String(a.field));
         case 'suggestions_accept':

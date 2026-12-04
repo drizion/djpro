@@ -40,6 +40,7 @@ pub enum SortColumn {
     Genre,
     Bpm,
     Key,
+    Energy,
     Rating,
     Duration,
     Format,
@@ -54,6 +55,7 @@ impl SortColumn {
             Self::Genre => "g.name COLLATE NOCASE",
             Self::Bpm => "t.bpm",
             Self::Key => "t.musical_key",
+            Self::Energy => "t.energy",
             Self::Rating => "t.rating",
             Self::Duration => "t.duration_ms",
             Self::Format => "t.format",
@@ -117,6 +119,10 @@ pub struct TrackRow {
     pub review: bool,
     /// Hash da capa (arquivos em `<cache>/artwork/`, ver `crate::artwork`).
     pub artwork: Option<String>,
+    /// Energia 1–10.
+    pub energy: Option<u8>,
+    /// Loudness integrado (LUFS).
+    pub lufs: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -128,7 +134,7 @@ pub struct TrackPage {
 
 const SELECT: &str = "SELECT t.id, t.rel_path, t.title, t.artist, t.album, t.version, t.genre_id,
         g.name, g.color, t.rating, t.bpm, t.musical_key, t.year, t.comment, t.duration_ms,
-        t.format, t.bitrate, t.status, t.dirty, t.review, a.hash
+        t.format, t.bitrate, t.status, t.dirty, t.review, a.hash, t.energy, t.lufs
      FROM track t LEFT JOIN genre g ON g.id = t.genre_id
      LEFT JOIN artwork a ON a.id = t.artwork_id";
 
@@ -155,6 +161,8 @@ fn map_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TrackRow> {
         dirty: r.get(18)?,
         review: r.get(19)?,
         artwork: r.get(20)?,
+        energy: r.get(21)?,
+        lufs: r.get(22)?,
     })
 }
 
@@ -917,9 +925,13 @@ mod ipc_contract {
             dirty: true,
             review: false,
             artwork: Some("abc".into()),
+            energy: Some(7),
+            lufs: Some(-8.5),
         };
         let v = serde_json::to_value(&row).unwrap();
         assert_eq!(v["artwork"], "abc");
+        assert_eq!(v["energy"], 7);
+        assert_eq!(v["lufs"], -8.5);
         assert_eq!(v["id"], 1);
         assert_eq!(v["genre_id"], 2);
         assert_eq!(v["dirty"], true);

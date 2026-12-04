@@ -11,6 +11,7 @@ mod commands;
 mod conversion;
 mod cues;
 mod duplicates;
+mod energy;
 mod error;
 mod export;
 mod filename;
@@ -101,6 +102,9 @@ pub fn run() {
             bpm::bpm_cancel,
             key::key_start,
             key::key_cancel,
+            energy::energy_start,
+            energy::energy_cancel,
+            energy::track_drop,
             bpm::suggestions_list,
             bpm::suggestions_accept,
             bpm::suggestions_reject,
