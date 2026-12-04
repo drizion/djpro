@@ -782,3 +782,17 @@ genre-sug-not-analyzed = { $count ->
     [one] 1 faixa sem gênero ainda precisa do áudio analisado.
    *[other] { $count } faixas sem gênero ainda precisam do áudio analisado.
 }
+
+## Listas inteligentes (spec §10.1)
+smart-section = Listas inteligentes
+smart-save = Salvar o filtro atual como lista inteligente
+smart-save-hint = Filtre a biblioteca (busca, gênero, pasta, "Sem BPM"…) para salvar como lista inteligente
+smart-name-placeholder = Nome da lista (Enter salva)
+smart-rename = Renomear lista
+smart-delete = Apagar lista (as faixas não são tocadas)
+smart-update = Atualizar a lista com este filtro
+smart-empty = Salve um filtro com + para ter uma lista que se atualiza sozinha.
+history-smart-create = Lista inteligente criada: { $name }
+history-smart-rename = Lista inteligente renomeada: { $name }
+history-smart-update = Filtro da lista inteligente atualizado: { $name }
+history-smart-delete = Lista inteligente apagada: { $name }

@@ -241,6 +241,9 @@ export type BpmDone = { analyzed: number; failed: number; canceled: boolean };
 export type KeyOptions = { only_missing: boolean; ids: number[] | null };
 export type KeyDone = BpmDone;
 export type EnergyOptions = KeyOptions;
+/** Lista inteligente: filtro salvo (JSON da consulta) e quantas faixas tem agora. */
+export type SmartList = { id: number; name: string; query: string; count: number };
+
 /** Resultado de "Sugerir gênero" (kNN sobre as faixas já classificadas). */
 export type GenreReport = {
   suggested: number;
@@ -538,6 +541,11 @@ export const ipc = {
   energyStart: (options: EnergyOptions) => invoke<void>('energy_start', { options }),
   energyCancel: () => invoke<void>('energy_cancel'),
   genreSuggest: () => invoke<GenreReport>('genre_suggest'),
+  smartLists: () => invoke<SmartList[]>('smart_lists'),
+  smartCreate: (name: string, query: string) => invoke<ChangeResult & { id: number }>('smart_create', { name, query }),
+  smartUpdate: (id: number, name: string | null, query: string | null) =>
+    invoke<ChangeResult>('smart_update', { id, name, query }),
+  smartDelete: (id: number) => invoke<ChangeResult>('smart_delete', { id }),
   /** Ponto do drop (ms) da faixa, se já analisada. */
   trackDrop: (id: number) => invoke<number | null>('track_drop', { id }),
   suggestionsList: (field: Field, minConfidence: number, ids?: number[]) =>

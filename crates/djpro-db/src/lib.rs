@@ -19,6 +19,7 @@ pub mod genres;
 pub mod history;
 pub mod library;
 pub mod manifest;
+pub mod playlists;
 pub mod query;
 pub mod relocate;
 pub mod signature;

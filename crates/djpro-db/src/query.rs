@@ -384,6 +384,17 @@ pub fn list_tracks(conn: &Connection, q: &TrackQuery) -> Result<TrackPage> {
     Ok(TrackPage { rows, total })
 }
 
+/// Quantas faixas atendem ao filtro (listas inteligentes).
+pub fn count_tracks(conn: &Connection, q: &TrackQuery) -> Result<i64> {
+    let (where_sql, params) = where_clause(q);
+    let refs: Vec<&dyn ToSql> = params.iter().map(AsRef::as_ref).collect();
+    Ok(conn.query_row(
+        &format!("SELECT count(*) FROM track t{where_sql}"),
+        refs.as_slice(),
+        |r| r.get(0),
+    )?)
+}
+
 /// Faixas por id (para atualizar linhas na tela após uma edição).
 pub fn tracks_by_ids(conn: &Connection, ids: &[TrackId]) -> Result<Vec<TrackRow>> {
     let mut stmt = conn.prepare_cached(&format!("{SELECT} WHERE t.id = ?1"))?;

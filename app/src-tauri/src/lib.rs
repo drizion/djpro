@@ -21,6 +21,7 @@ mod genres;
 mod key;
 mod library;
 mod manifest;
+mod playlists;
 mod rekordbox;
 mod relocate;
 mod scan;
@@ -107,6 +108,10 @@ pub fn run() {
             energy::energy_cancel,
             energy::track_drop,
             genre::genre_suggest,
+            playlists::smart_lists,
+            playlists::smart_create,
+            playlists::smart_update,
+            playlists::smart_delete,
             bpm::suggestions_list,
             bpm::suggestions_accept,
             bpm::suggestions_reject,

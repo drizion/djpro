@@ -362,6 +362,14 @@ export function installMockBackend(): void {
           return null;
         case 'energy_cancel':
           return null;
+        case 'smart_lists':
+          return mockLibrary.smartLists();
+        case 'smart_create':
+          return mockLibrary.smartCreate(String(a.name), String(a.query));
+        case 'smart_update':
+          return mockLibrary.smartUpdate(Number(a.id), (a.name as string | null) ?? null, (a.query as string | null) ?? null);
+        case 'smart_delete':
+          return mockLibrary.smartDelete(Number(a.id));
         case 'genre_suggest':
           return mockLibrary.suggestGenres();
         case 'track_drop':

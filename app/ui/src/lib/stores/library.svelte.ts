@@ -12,6 +12,7 @@ import {
   type ChangeResult,
   type GenreResult,
   type PendingSuggestion,
+  type SmartList,
   type Edit,
   type GenreCount,
   type SourceFolders,
@@ -66,6 +67,10 @@ export const lib = $state<{
   genreSuggestions: PendingSuggestion[];
   /** "Sugerir gênero" em andamento. */
   genreBusy: boolean;
+  /** Listas inteligentes (filtros salvos). */
+  smartLists: SmartList[];
+  /** Lista inteligente aberta (o filtro atual veio dela). */
+  activeSmart: number | null;
   /** Pasta das capas no cache (`null` até carregar ou sem backend). */
   artworkDir: string | null;
   /** Normalizar capas novas para CDJ/XDJ (JPEG quadrado até 800 px). */
@@ -94,6 +99,8 @@ export const lib = $state<{
   energyJob: null,
   genreSuggestions: [],
   genreBusy: false,
+  smartLists: [],
+  activeSmart: null,
   artworkDir: null,
   artworkNormalize: localStorage.getItem('djpro.artworkNormalize') !== '0',
 });
@@ -144,7 +151,7 @@ export async function reload(): Promise<void> {
 
 export async function refreshSidebar(): Promise<void> {
   try {
-    const [genres, folders, stats, hist, pending, suggestions, keySuggestions, energySuggestions, genreSuggestions] =
+    const [genres, folders, stats, hist, pending, suggestions, keySuggestions, energySuggestions, genreSuggestions, smart] =
       await Promise.all([
       ipc.genresList(),
       ipc.foldersList(),
@@ -155,6 +162,7 @@ export async function refreshSidebar(): Promise<void> {
       ipc.suggestionsList('key', 0),
       ipc.suggestionsList('energy', 0),
       ipc.suggestionsList('genre', 0),
+      ipc.smartLists(),
     ]);
     lib.genres = genres;
     lib.folders = folders;
@@ -166,6 +174,9 @@ export async function refreshSidebar(): Promise<void> {
     lib.keySuggestions = keySuggestions;
     lib.energySuggestions = energySuggestions;
     lib.genreSuggestions = genreSuggestions;
+    lib.smartLists = smart;
+    // A lista aberta pode ter sumido (apagada, ou criação desfeita).
+    if (lib.activeSmart != null && !smart.some((l) => l.id === lib.activeSmart)) lib.activeSmart = null;
   } catch (e) {
     fail(e);
   }
@@ -184,6 +195,7 @@ async function loadArtworkDir(): Promise<void> {
 }
 
 export function setView(view: View, genre: number | null = null): void {
+  lib.activeSmart = null;
   lib.query.view = view;
   lib.query.genre = genre;
   lib.query.folder = null;
@@ -193,6 +205,7 @@ export function setView(view: View, genre: number | null = null): void {
 
 /** Mostra todas as faixas de uma pasta (e das subpastas). `path` vazio = a pasta raiz inteira. */
 export function setFolder(source: number, path: string): void {
+  lib.activeSmart = null;
   lib.query.view = 'all';
   lib.query.genre = null;
   lib.query.folder = { source, path };
@@ -587,6 +600,113 @@ export async function onEnergyDone(analyzed: number, failed: number, action: num
   await refreshSidebar();
   const msg = failed ? t('energy-done-failed', { analyzed, failed }) : t('energy-done', { analyzed });
   toast(msg, 'info', action != null ? { label: t('action-undo'), run: undo } : undefined);
+}
+
+// ---- Listas inteligentes (spec §10.1) ----
+
+/** O filtro atual da Biblioteca, sem paginação, como a lista inteligente o guarda. */
+export function currentFilter(): string {
+  const { view, genre, folder, genres, artists, ratings, bpm_ranges, search, sort, descending } = lib.query;
+  return JSON.stringify({ view, genre, folder, genres, artists, ratings, bpm_ranges, search: search.trim(), sort, descending });
+}
+
+/** Há algum filtro para salvar? (Todas, sem busca, não é uma lista.) */
+export function hasFilter(): boolean {
+  const q = lib.query;
+  return (
+    q.view !== 'all' ||
+    q.genre != null ||
+    q.folder != null ||
+    q.search.trim() !== '' ||
+    !!q.genres?.length ||
+    !!q.artists?.length ||
+    !!q.ratings?.length ||
+    !!q.bpm_ranges?.length
+  );
+}
+
+/** Abre a lista: o filtro dela vira o filtro da Biblioteca. */
+export function openSmart(list: SmartList): void {
+  let saved: Partial<TrackQuery> = {};
+  try {
+    saved = JSON.parse(list.query) as Partial<TrackQuery>;
+  } catch {
+    // Filtro estragado: abre "Todas".
+  }
+  lib.query = {
+    view: 'all',
+    genre: null,
+    folder: null,
+    search: '',
+    sort: 'artist',
+    descending: false,
+    ...saved,
+    offset: 0,
+    limit: PAGE,
+  };
+  lib.activeSmart = list.id;
+  clearSelection();
+  void reload();
+}
+
+/** O filtro atual mudou desde que a lista foi aberta? */
+export function smartChanged(): boolean {
+  const l = lib.smartLists.find((x) => x.id === lib.activeSmart);
+  return !!l && normalizeFilter(l.query) !== normalizeFilter(currentFilter());
+}
+
+function normalizeFilter(json: string): string {
+  try {
+    const o = JSON.parse(json) as Record<string, unknown>;
+    // Campos vazios e ausentes são o mesmo filtro.
+    const clean = Object.fromEntries(
+      Object.entries(o)
+        .filter(([, v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length))
+        .sort(([a], [b]) => a.localeCompare(b)),
+    );
+    return JSON.stringify(clean);
+  } catch {
+    return json;
+  }
+}
+
+async function smartAction(run: () => Promise<ChangeResult>): Promise<boolean> {
+  try {
+    const res = await run();
+    if (res.action) {
+      afterChange(res);
+      toast(describe(res), 'info', { label: t('action-undo'), run: undo });
+    }
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+}
+
+/** Salva o filtro atual como lista inteligente e a deixa aberta. */
+export async function createSmart(name: string): Promise<void> {
+  try {
+    const res = await ipc.smartCreate(name, currentFilter());
+    afterChange(res);
+    lib.activeSmart = res.id;
+    toast(describe(res), 'info', { label: t('action-undo'), run: undo });
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export const renameSmart = (id: number, name: string): Promise<boolean> =>
+  smartAction(() => ipc.smartUpdate(id, name, null));
+
+/** Troca o filtro da lista aberta pelo filtro atual. */
+export const saveSmartFilter = (id: number): Promise<boolean> =>
+  smartAction(() => ipc.smartUpdate(id, null, currentFilter()));
+
+export async function deleteSmart(id: number): Promise<void> {
+  if (await smartAction(() => ipc.smartDelete(id))) {
+    if (lib.activeSmart === id) setView('all');
+  }
 }
 
 // ---- Sugestão de gênero (spec §13.3) ----

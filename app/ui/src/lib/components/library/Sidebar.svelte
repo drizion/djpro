@@ -1,11 +1,23 @@
-<!-- Navegação lateral da biblioteca (protótipo 04): visões, gêneros e pastas. -->
+<!-- Navegação lateral da biblioteca (protótipo 04): visões, listas inteligentes, gêneros e pastas. -->
 <script lang="ts">
   let { onmanage }: { onmanage: () => void } = $props();
 
   import Icon, { type IconName } from '../ui/Icon.svelte';
   import { fmt, t } from '../../i18n';
   import type { View } from '../../ipc';
-  import { initLibrary, lib, setFolder, setView } from '../../stores/library.svelte';
+  import {
+    createSmart,
+    deleteSmart,
+    hasFilter,
+    initLibrary,
+    lib,
+    openSmart,
+    renameSmart,
+    saveSmartFilter,
+    setFolder,
+    setView,
+    smartChanged,
+  } from '../../stores/library.svelte';
   import { addFolderAndScan, removeSourceByRoot, sourceAbsolute, workspace } from '../../stores/workspace.svelte';
   import { toast } from '../../stores/toast.svelte';
   import type { SourceFolders } from '../../ipc';
@@ -37,7 +49,7 @@
   const hasChildren = (src: SourceFolders, path: string): boolean =>
     src.folders.some((f) => f.path.startsWith(path + '/'));
   const isOn = (src: number, path: string): boolean =>
-    lib.query.folder?.source === src && lib.query.folder.path === path;
+    lib.activeSmart === null && lib.query.folder?.source === src && lib.query.folder.path === path;
 
   /** Lista de gêneros completa (`true`) ou só os favoritos (`false`); lembra a escolha. */
   let genresOpen = $state(localStorage.getItem('djpro.sidebar.genresOpen') === '1');
@@ -74,6 +86,28 @@
     toast(t('folders-removed', { name: baseName(src.root_path) }));
   }
 
+  /** Nome sendo digitado: lista nova (`id` null) ou renomeando uma existente. */
+  let naming = $state<{ id: number | null; name: string } | null>(null);
+
+  async function commitName(): Promise<void> {
+    const n = naming;
+    naming = null;
+    if (!n || !n.name.trim()) return;
+    if (n.id == null) await createSmart(n.name);
+    else await renameSmart(n.id, n.name);
+  }
+
+  function nameKey(e: KeyboardEvent): void {
+    if (e.key === 'Enter') void commitName();
+    else if (e.key === 'Escape') naming = null;
+  }
+
+  /** Foca o campo assim que aparece. */
+  function focus(el: HTMLInputElement): void {
+    el.focus();
+    el.select();
+  }
+
   const visibleViews = $derived(
     views.filter((v) => v.view === 'all' || v.view === 'no-genre' || v.view === 'no-bpm' || v.view === 'dirty' || v.view === 'review' || (v.count ?? 0) > 0),
   );
@@ -83,13 +117,70 @@
   <h3>{t('lib-section-library')}</h3>
   {#each visibleViews as v (v.view)}
     <button
-      class:on={lib.query.view === v.view && lib.query.genre === null && lib.query.folder === null}
+      class:on={lib.query.view === v.view && lib.query.genre === null && lib.query.folder === null && lib.activeSmart === null}
       onclick={() => setView(v.view)}
     >
       <span class="ico" class:warn={v.warn}><Icon name={v.icon} /></span>
       {t(v.key)}
       {#if v.count !== undefined}<span class="n num">{fmt.number(v.count)}</span>{/if}
     </button>
+  {/each}
+
+  <h3 class="with-action">
+    {t('smart-section')}
+    <button
+      class="manage"
+      aria-label={t('smart-save')}
+      title={hasFilter() ? t('smart-save') : t('smart-save-hint')}
+      disabled={!hasFilter()}
+      onclick={() => (naming = { id: null, name: '' })}
+    >
+      <Icon name="plus" size={13} />
+    </button>
+  </h3>
+  {#if naming?.id === null}
+    <input
+      class="naming"
+      placeholder={t('smart-name-placeholder')}
+      aria-label={t('smart-name-placeholder')}
+      bind:value={naming.name}
+      onkeydown={nameKey}
+      onblur={commitName}
+      use:focus
+    />
+  {/if}
+  {#each lib.smartLists as l (l.id)}
+    {#if naming?.id === l.id}
+      <input
+        class="naming"
+        aria-label={t('smart-rename')}
+        bind:value={naming.name}
+        onkeydown={nameKey}
+        onblur={commitName}
+        use:focus
+      />
+    {:else}
+      <div class="srcrow" class:on={lib.activeSmart === l.id}>
+        <button class="src" onclick={() => openSmart(l)} ondblclick={() => (naming = { id: l.id, name: l.name })}>
+          <Icon name="list" />
+          <span class="name">{l.name}</span>
+          <span class="n num">{fmt.number(l.count)}</span>
+        </button>
+        <span class="tools">
+          <button class="tool" aria-label={t('smart-rename')} title={t('smart-rename')} onclick={() => (naming = { id: l.id, name: l.name })}>
+            <Icon name="pencil" size={12} />
+          </button>
+          <button class="tool rmv" aria-label={t('smart-delete')} title={t('smart-delete')} onclick={() => deleteSmart(l.id)}>
+            <Icon name="x" size={12} />
+          </button>
+        </span>
+      </div>
+      {#if lib.activeSmart === l.id && smartChanged()}
+        <button class="more" onclick={() => saveSmartFilter(l.id)}>{t('smart-update')}</button>
+      {/if}
+    {/if}
+  {:else}
+    {#if naming?.id !== null}<p class="hint">{t('smart-empty')}</p>{/if}
   {/each}
 
   {#if lib.genres.length}
@@ -100,7 +191,7 @@
       </button>
     </h3>
     {#each shownGenres as g (g.id)}
-      <button class:on={lib.query.genre === g.id && lib.query.folder === null} onclick={() => setView('all', g.id)}>
+      <button class:on={lib.query.genre === g.id && lib.query.folder === null && lib.activeSmart === null} onclick={() => setView('all', g.id)}>
         <span class="dot" style:background={g.color}></span>
         {g.name}
         <span class="n num">{fmt.number(g.tracks)}</span>
@@ -194,6 +285,52 @@
   h3 .manage:hover {
     color: var(--accent);
     background: none;
+  }
+  h3 .manage:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .naming {
+    width: 100%;
+    height: 28px;
+    padding: 0 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-md);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+  }
+  .hint {
+    margin: 0 8px;
+    color: var(--text-dim);
+    font-size: 11.5px;
+  }
+  .tools {
+    position: absolute;
+    right: 4px;
+    top: 5px;
+    display: flex;
+    gap: 2px;
+    opacity: 0;
+  }
+  .srcrow:hover .tools,
+  .tools:focus-within {
+    opacity: 1;
+  }
+  .tool {
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    justify-content: center;
+    background: var(--surface-1);
+    color: var(--text-dim);
+  }
+  .tool:hover {
+    color: var(--text);
+  }
+  .tool.rmv:hover {
+    color: var(--danger);
   }
   button,
   .folder {

@@ -365,13 +365,13 @@ pub fn apply_each(
 pub fn next_kind(conn: &Connection, redo: bool) -> Result<Option<String>> {
     let sql = if redo {
         "SELECT kind FROM history_action
-         WHERE undone_at IS NOT NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config')
+         WHERE undone_at IS NOT NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config', 'playlist')
            AND id > coalesce((SELECT max(id) FROM history_action
-                              WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config')), 0)
+                              WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config', 'playlist')), 0)
          ORDER BY undone_at DESC, id ASC LIMIT 1"
     } else {
         "SELECT kind FROM history_action
-         WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config')
+         WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config', 'playlist')
          ORDER BY id DESC LIMIT 1"
     };
     Ok(conn.query_row(sql, [], |r| r.get(0)).optional()?)
@@ -396,7 +396,7 @@ pub fn undo(conn: &mut Connection, now: i64) -> Result<Option<ActionSummary>> {
     let target: Option<(i64, String, Option<String>)> = tx
         .query_row(
             "SELECT id, description_key, description_args_json FROM history_action
-             WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config') ORDER BY id DESC LIMIT 1",
+             WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config', 'playlist') ORDER BY id DESC LIMIT 1",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
@@ -425,8 +425,8 @@ pub fn redo(conn: &mut Connection, now: i64) -> Result<Option<ActionSummary>> {
     let target: Option<(i64, String, Option<String>)> = tx
         .query_row(
             "SELECT id, description_key, description_args_json FROM history_action
-             WHERE undone_at IS NOT NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config')
-               AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config')), 0)
+             WHERE undone_at IS NOT NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config', 'playlist')
+               AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config', 'playlist')), 0)
              ORDER BY undone_at DESC, id ASC LIMIT 1",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -457,7 +457,8 @@ fn replay(tx: &Transaction<'_>, action: i64, back: bool, now: i64) -> Result<Vec
     let order = if back { "DESC" } else { "ASC" };
     let mut stmt = tx.prepare(&format!(
         "SELECT entity, entity_id, field, old_value, new_value FROM change_log
-         WHERE action_id = ?1 AND entity IN ('track', 'genre', 'cue', 'config') ORDER BY id {order}"
+         WHERE action_id = ?1 AND entity IN ('track', 'genre', 'cue', 'config', 'playlist')
+         ORDER BY id {order}"
     ))?;
     let rows: Vec<ChangeRow> = stmt
         .query_map([action], |r| {
@@ -480,6 +481,10 @@ fn replay(tx: &Transaction<'_>, action: i64, back: bool, now: i64) -> Result<Vec
             if entity == "track" {
                 tracks.push(TrackId(id));
             }
+            continue;
+        }
+        if entity == "playlist" {
+            crate::playlists::replay_change(tx, id, old.as_deref(), new.as_deref(), back)?;
             continue;
         }
         if entity == "cue" {
@@ -519,13 +524,13 @@ fn replay(tx: &Transaction<'_>, action: i64, back: bool, now: i64) -> Result<Vec
 /// Há algo para desfazer/refazer? (estado dos botões e atalhos)
 pub fn can_undo_redo(conn: &Connection) -> Result<(bool, bool)> {
     let undo: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config'))",
+        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config', 'playlist'))",
         [],
         |r| r.get(0),
     )?;
     let redo: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NOT NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config')
-            AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config')), 0))",
+        "SELECT EXISTS(SELECT 1 FROM history_action WHERE undone_at IS NOT NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config', 'playlist')
+            AND id > coalesce((SELECT max(id) FROM history_action WHERE undone_at IS NULL AND kind IN ('metadata', 'genre', 'file_op', 'cue', 'config', 'playlist')), 0))",
         [],
         |r| r.get(0),
     )?;

@@ -124,7 +124,23 @@ function artworkDto(id: number): Artwork {
   return { id, hash, mime: normalized ? 'image/jpeg' : 'image/png', width: normalized ? 800 : 1400, height: normalized ? 800 : 1400 };
 }
 
-type Change = { id: number; field: Edit['field']; old: string | null; neu: string | null };
+type Change = { id: number; field: Edit['field'] | 'smart'; old: string | null; neu: string | null };
+
+/** Listas inteligentes simuladas: id → { name, query }. */
+const smart = new Map<number, { name: string; query: string }>();
+let nextSmart = 1;
+
+/** Aplica um valor de lista (`null` = não existe), como o desfazer do backend. */
+function setSmart(id: number, v: string | null): void {
+  if (v == null) smart.delete(id);
+  else smart.set(id, JSON.parse(v) as { name: string; query: string });
+}
+
+/** Aplica uma alteração registrada (faixa ou lista). */
+function applyChange(c: Change, v: string | null): void {
+  if (c.field === 'smart') setSmart(c.id, v);
+  else set(tracks[c.id - 1] as TrackRow, c.field, v);
+}
 type Action = ActionSummary & { changes: Change[]; undone: boolean; at: number };
 const actions: Action[] = [];
 
@@ -412,7 +428,7 @@ export const mockLibrary = {
   undo(): ChangeResult {
     const a = actions.filter((x) => !x.undone).at(-1);
     if (!a) return state(null, []);
-    for (const c of [...a.changes].reverse()) set(tracks[c.id - 1] as TrackRow, c.field, c.old);
+    for (const c of [...a.changes].reverse()) applyChange(c, c.old);
     a.undone = true;
     return state(a, a.tracks);
   },
@@ -420,7 +436,7 @@ export const mockLibrary = {
   redo(): ChangeResult {
     const a = actions.find((x) => x.undone);
     if (!a) return state(null, []);
-    for (const c of a.changes) set(tracks[c.id - 1] as TrackRow, c.field, c.neu);
+    for (const c of a.changes) applyChange(c, c.neu);
     a.undone = false;
     return state(a, a.tracks);
   },
@@ -626,6 +642,51 @@ export const mockLibrary = {
       not_analyzed: Math.max(0, todo.length - 600),
       not_enough: false,
     };
+  },
+  smartLists(): { id: number; name: string; query: string; count: number }[] {
+    return [...smart]
+      .map(([id, l]) => {
+        let count = 0;
+        try {
+          count = mockLibrary.query({ ...(JSON.parse(l.query) as TrackQuery), offset: 0, limit: 1 }).total;
+        } catch {
+          // filtro estragado conta como vazio
+        }
+        return { id, name: l.name, query: l.query, count };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  },
+  /** Registra uma mudança de lista como ação desfazível. */
+  smartChange(id: number, old: { name: string; query: string } | null, neu: { name: string; query: string } | null, key: string): ChangeResult {
+    const enc = (v: { name: string; query: string } | null) => (v ? JSON.stringify(v) : null);
+    setSmart(id, enc(neu));
+    for (let i = actions.length - 1; i >= 0; i--) if (actions[i]?.undone) actions.splice(i, 1);
+    const a: Action = {
+      id: (actions.at(-1)?.id ?? 0) + 1,
+      description_key: key,
+      args_json: JSON.stringify({ name: (neu ?? old)?.name ?? '' }),
+      tracks: [],
+      changes: [{ id, field: 'smart', old: enc(old), neu: enc(neu) }],
+      undone: false,
+      at: Math.floor(Date.now() / 1000),
+    };
+    actions.push(a);
+    return state(a, []);
+  },
+  smartCreate(name: string, query: string): ChangeResult & { id: number } {
+    const id = nextSmart++;
+    return { ...mockLibrary.smartChange(id, null, { name: name.trim(), query }, 'history-smart-create'), id };
+  },
+  smartUpdate(id: number, name: string | null, query: string | null): ChangeResult {
+    const old = smart.get(id);
+    if (!old) return state(null, []);
+    const neu = { name: name?.trim() || old.name, query: query ?? old.query };
+    if (neu.name === old.name && neu.query === old.query) return state(null, []);
+    return mockLibrary.smartChange(id, old, neu, neu.query === old.query ? 'history-smart-rename' : 'history-smart-update');
+  },
+  smartDelete(id: number): ChangeResult {
+    const old = smart.get(id);
+    return old ? mockLibrary.smartChange(id, old, null, 'history-smart-delete') : state(null, []);
   },
   drop(id: number): number | null {
     return drops.get(id) ?? null;
