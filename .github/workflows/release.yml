@@ -1,0 +1,178 @@
+# Release: ao enviar uma tag de versão (ex.: `v0.2.0`), gera os instaladores de
+# todas as plataformas do desktop (spec §3.1) e publica uma Release no GitHub.
+#
+# Fluxo:
+#   1. `preparar`  confere se a tag bate com a versão do projeto e cria a Release como rascunho.
+#   2. `build`     compila e empacota em cada plataforma e anexa os arquivos ao rascunho.
+#   3. `publicar`  só tira do rascunho se todas as plataformas deram certo.
+#
+# Se algo falhar, o rascunho fica no GitHub com o que já foi anexado; apague-o, corrija,
+# apague a tag (`git push --delete origin vX.Y.Z`) e envie a tag de novo.
+#
+# Versões `0.x` e tags com sufixo (`v1.0.0-beta.1`) saem como pré-lançamento.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag já existente para (re)gerar a release, ex.: v0.2.0"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  preparar:
+    name: Preparar release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.versao.outputs.version }}
+      prerelease: ${{ steps.versao.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Conferir versão da tag
+        id: versao
+        run: |
+          set -euo pipefail
+          tag_version="${TAG#v}"
+          cargo_version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p}' Cargo.toml)
+          tauri_version=$(jq -r .version app/src-tauri/tauri.conf.json)
+          echo "tag=$tag_version Cargo.toml=$cargo_version tauri.conf.json=$tauri_version"
+          if [ "$tag_version" != "$cargo_version" ] || [ "$tag_version" != "$tauri_version" ]; then
+            echo "::error::A tag $TAG não bate com a versão do projeto (Cargo.toml: $cargo_version, tauri.conf.json: $tauri_version). Atualize as duas antes de criar a tag."
+            exit 1
+          fi
+          prerelease=false
+          case "$tag_version" in
+            0.*|*-*) prerelease=true ;;
+          esac
+          echo "version=$tag_version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+      - name: Criar rascunho da release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.versao.outputs.version }}
+          PRERELEASE: ${{ steps.versao.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "A release $TAG já existe; os arquivos serão substituídos."
+            exit 0
+          fi
+          sed "s/{{VERSION}}/$VERSION/g" .github/release-notes.md > notas.md
+          flags=(--draft --title "DJPro $VERSION" --notes-file notas.md --generate-notes --verify-tag)
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "${flags[@]}"
+
+  build:
+    name: Build (${{ matrix.nome }})
+    needs: preparar
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nome: Windows x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+          - nome: Windows ARM64
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+            bundles: nsis
+          - nome: macOS universal
+            os: macos-latest
+            target: universal-apple-darwin
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            bundles: dmg
+          # 22.04 para o AppImage/.deb rodarem em distribuições com glibc mais antiga.
+          - nome: Linux x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage,deb,rpm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets || matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Dependências do Tauri (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf file rpm
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/ui/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/ui/pnpm-lock.yaml
+      - run: pnpm --dir app/ui install --frozen-lockfile
+
+      # O `beforeBuildCommand` do tauri.conf.json compila a interface.
+      - name: Compilar e empacotar
+        shell: bash
+        env:
+          # Sem certificado da Apple: assinatura ad hoc, para o macOS não acusar o app de "danificado".
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
+        run: pnpm --dir app/ui tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --ci
+
+      - name: Anexar à release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dir="target/${{ matrix.target }}/release/bundle"
+          arquivos=("$dir"/nsis/*-setup.exe "$dir"/dmg/*.dmg "$dir"/appimage/*.AppImage "$dir"/deb/*.deb "$dir"/rpm/*.rpm)
+          if [ ${#arquivos[@]} -eq 0 ]; then
+            echo "::error::Nenhum instalador encontrado em $dir"
+            find "$dir" -maxdepth 2 || true
+            exit 1
+          fi
+          printf 'Anexando: %s\n' "${arquivos[@]}"
+          gh release upload "$TAG" "${arquivos[@]}" --clobber
+
+  publicar:
+    name: Publicar release
+    needs: [preparar, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tirar do rascunho
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PRERELEASE: ${{ needs.preparar.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          flags=(--draft=false)
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); else flags+=(--latest); fi
+          gh release edit "$TAG" "${flags[@]}"
+          gh release view "$TAG" --json url -q .url

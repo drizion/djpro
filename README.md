@@ -11,16 +11,18 @@ Gerenciador de biblioteca de músicas para DJs. Escaneia suas pastas, organiza m
 
 Baixe o instalador na página de **[Releases](https://github.com/drizion/djpro/releases)**:
 
-| Sistema | Arquivo | Situação |
-|---|---|---|
-| Windows 10/11 (64 bits) | `DJPro_x.y.z_x64-setup.exe` | disponível |
-| macOS, Linux | — | ainda não há instalador; dá para [rodar pelo código](#rodar-pelo-código) |
+| Sistema | Arquivo |
+|---|---|
+| Windows 10/11 (64 bits) | `DJPro_x.y.z_x64-setup.exe` |
+| Windows 11 em ARM | `DJPro_x.y.z_arm64-setup.exe` |
+| macOS 12+ (Apple Silicon e Intel) | `DJPro_x.y.z_universal.dmg` |
+| Linux | `DJPro_x.y.z_amd64.AppImage`, `.deb` ou `.rpm` |
 
-1. Abra a [última versão](https://github.com/drizion/djpro/releases/latest) (ou a mais recente da lista, enquanto só existirem pré-lançamentos) e baixe o `.exe` em **Assets**.
-2. Execute. A instalação é por usuário e não pede administrador.
+1. Abra a [última versão](https://github.com/drizion/djpro/releases/latest) (ou a mais recente da lista, enquanto só existirem pré-lançamentos) e baixe o arquivo do seu sistema em **Assets**.
+2. Instale. No Windows a instalação é por usuário e não pede administrador.
 3. Abra o DJPro, crie uma área de trabalho e escolha uma ou mais pastas de músicas.
 
-> O instalador ainda **não é assinado**: o Windows SmartScreen pode mostrar "O Windows protegeu o computador". Clique em **Mais informações → Executar assim mesmo**.
+> Os instaladores ainda **não são assinados**. No Windows, o SmartScreen pode mostrar "O Windows protegeu o computador": clique em **Mais informações → Executar assim mesmo**. No macOS, na primeira vez clique com o botão direito no app → **Abrir**; se disser que está danificado, rode `xattr -dr com.apple.quarantine /Applications/DJPro.app`.
 
 ## O que já funciona
 
@@ -68,7 +70,7 @@ Roadmap completo na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
 
 **Fase 3 — Expansão**: Garimpo no celular, Serato, VirtualDJ, Engine DJ e Traktor, módulos de terceiros, novos idiomas.
 
-Instalador atual: só Windows, sem assinatura digital.
+Instaladores para Windows, macOS e Linux gerados automaticamente a cada versão (tag `vX.Y.Z`), ainda sem assinatura digital.
 
 ## Rodar pelo código
 

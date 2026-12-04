@@ -91,6 +91,13 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 - `cargo fmt`, `cargo clippy` (pedantic, sem warnings), `cargo test`, `svelte-check`, `vitest`, lint de i18n e `cargo deny` rodam no CI (`.github/workflows/ci.yml`).
 - `unsafe` proibido no workspace.
 
+### Release
+- `.github/workflows/release.yml` roda ao enviar uma tag `vX.Y.Z`: confere se a tag bate com `Cargo.toml` (`workspace.package.version`) e `app/src-tauri/tauri.conf.json`, cria a Release como rascunho, gera os instaladores (Windows x64 e ARM64 `.exe` NSIS, macOS universal `.dmg`, Linux `.AppImage`/`.deb`/`.rpm`) e só publica se todas as plataformas derem certo.
+- Texto fixo das notas em `.github/release-notes.md` (`{{VERSION}}` é substituído); a lista de mudanças é gerada pelo GitHub a partir dos commits/PRs desde a tag anterior.
+- `0.x` e tags com sufixo (`-beta.1`) saem como pré-lançamento.
+- Passo a passo: subir a versão nos dois arquivos (e no `Cargo.lock`, via `cargo check`), fazer commit em `main`, `git tag vX.Y.Z && git push origin vX.Y.Z`. Para refazer uma release com a mesma tag: *Actions → Release → Run workflow* informando a tag.
+- Ainda sem assinatura de código (Windows/Apple) nem Tauri updater; o macOS recebe assinatura ad hoc. Flatpak fica para depois (spec §18 "Distribuição").
+
 ## Decisões
 
 | Decisão | Motivo |
