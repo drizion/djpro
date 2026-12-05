@@ -16,6 +16,7 @@ mod error;
 mod export;
 mod filename;
 mod foldercheck;
+mod garimpo_prep;
 mod genre;
 mod genre_train;
 mod genres;
@@ -111,6 +112,7 @@ pub fn run() {
             genre::genre_suggest,
             genre::genre_confirm,
             genre::genre_doubt,
+            garimpo_prep::garimpo_prepare,
             genre_train::genre_model_status,
             genre_train::genre_model_refresh,
             genre_train::genre_train_queue,

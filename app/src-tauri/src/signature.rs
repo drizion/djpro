@@ -88,6 +88,30 @@ pub(crate) fn signature_cancel(state: State<'_, AppState>) {
     }
 }
 
+/// Guarda o resultado da análise de áudio de uma faixa: assinatura e timbre. Faixa que falhou
+/// também é marcada (vetor vazio), para não ser tentada de novo. `true` se a análise deu certo.
+pub(crate) fn store(
+    conn: &rusqlite::Connection,
+    id: djpro_core::ids::TrackId,
+    result: djpro_audio::Result<djpro_audio::AudioAnalysis>,
+    now: i64,
+) -> IpcResult<bool> {
+    let (stored, timbre) = match result {
+        Ok(a) => (
+            Some(Computed {
+                audio_hash: a.signature.audio_hash,
+                fingerprint: a.signature.fingerprint,
+                duration_ms: i64::try_from(a.signature.duration_ms).unwrap_or(i64::MAX),
+            }),
+            a.timbre.map(|v| djpro_analysis::timbre::encode(&v)),
+        ),
+        Err(_) => (None, None),
+    };
+    signature::save(conn, id, SIGNATURE_VERSION, stored.as_ref(), now)?;
+    djpro_db::timbre::save(conn, id, TIMBRE_VERSION, timbre.as_deref())?;
+    Ok(stored.is_some())
+}
+
 fn run(
     cache_dir: &std::path::Path,
     app: &AppHandle,
@@ -111,24 +135,11 @@ fn run(
         });
         for (id, result) in rx {
             let now = jiff::Timestamp::now().as_second();
-            let (stored, timbre) = match result {
-                Ok(a) => (
-                    Some(Computed {
-                        audio_hash: a.signature.audio_hash,
-                        fingerprint: a.signature.fingerprint,
-                        duration_ms: i64::try_from(a.signature.duration_ms).unwrap_or(i64::MAX),
-                    }),
-                    a.timbre.map(|v| djpro_analysis::timbre::encode(&v)),
-                ),
-                Err(_) => (None, None),
-            };
-            if stored.is_some() {
+            if store(&conn, id, result, now)? {
                 computed += 1;
             } else {
                 failed += 1;
             }
-            signature::save(&conn, id, SIGNATURE_VERSION, stored.as_ref(), now)?;
-            djpro_db::timbre::save(&conn, id, TIMBRE_VERSION, timbre.as_deref())?;
             seen += 1;
             if seen % 5 == 0 || seen == total {
                 let _ = app.emit(

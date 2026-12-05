@@ -182,6 +182,17 @@ export async function refreshSidebar(): Promise<void> {
   }
 }
 
+/** Recarrega só as sugestões de BPM e de gênero (o preparo do Garimpo as renova em segundo plano). */
+export async function refreshAutoSuggestions(): Promise<void> {
+  try {
+    const [bpm, genre] = await Promise.all([ipc.suggestionsList('bpm', 0), ipc.suggestionsList('genre', 0)]);
+    lib.suggestions = bpm;
+    lib.genreSuggestions = genre;
+  } catch (e) {
+    console.error(e);
+  }
+}
+
 export async function initLibrary(): Promise<void> {
   await Promise.all([reload(), refreshSidebar(), loadArtworkDir()]);
 }

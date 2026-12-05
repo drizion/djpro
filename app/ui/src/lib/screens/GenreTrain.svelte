@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import AppShell from '../components/AppShell.svelte';
   import GenreModeSwitch from '../components/GenreModeSwitch.svelte';
+  import GenrePicker from '../components/GenrePicker.svelte';
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import WaveformPanel from '../components/library/WaveformPanel.svelte';
@@ -30,8 +31,8 @@
   } from '../stores/genreTrain.svelte';
   import { togglePlay } from '../stores/waveform.svelte';
 
-  let newGenre = $state<string | null>(null);
-  let input = $state<HTMLInputElement>();
+  /** Busca de gênero aberta (tecla G ou o botão). */
+  let picking = $state(false);
 
   const item = $derived(current());
   const row = $derived(item?.row);
@@ -49,15 +50,9 @@
     return leave;
   });
 
-  function openNewGenre(): void {
-    newGenre = '';
-    queueMicrotask(() => input?.focus());
-  }
-
-  async function commitNewGenre(): Promise<void> {
-    const name = newGenre?.trim();
-    newGenre = null;
-    if (name) await chooseGenre(name);
+  async function pickGenre(name: string): Promise<void> {
+    picking = false;
+    await chooseGenre(name);
   }
 
   function onkeyup(e: KeyboardEvent): void {
@@ -67,7 +62,7 @@
   function onkeydown(e: KeyboardEvent): void {
     const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement | null)?.tagName ?? '');
     if (typing) {
-      if (e.key === 'Escape') newGenre = null;
+      if (e.key === 'Escape') picking = false;
       return;
     }
     const mod = e.ctrlKey || e.metaKey;
@@ -96,7 +91,8 @@
         return skip();
       case 'KeyG':
         e.preventDefault();
-        return openNewGenre();
+        picking = true;
+        return;
       case 'Space':
         e.preventDefault();
         return void togglePlay();
@@ -245,22 +241,10 @@
                   {#each favorites as g, i (g.id)}
                     <button class="chip" class:on={row.genre === g.name} onclick={() => chooseGenre(g.name)}><kbd>{i + 1}</kbd><i style:background={g.color}></i>{g.name}</button>
                   {/each}
-                  {#if newGenre === null}
-                    <button class="chip plus" onclick={openNewGenre}>+ {t('gar-new-genre')} <kbd>G</kbd></button>
+                  {#if !picking}
+                    <button class="chip plus" onclick={() => (picking = true)}>+ {t('train-search-genre')} <kbd>G</kbd></button>
                   {:else}
-                    <input
-                      class="newgenre"
-                      bind:this={input}
-                      bind:value={newGenre}
-                      list="train-genres"
-                      autocomplete="off"
-                      placeholder={t('gar-genre-placeholder')}
-                      onkeydown={(e) => e.key === 'Enter' && commitNewGenre()}
-                      onblur={() => (newGenre = null)}
-                    />
-                    <datalist id="train-genres">
-                      {#each lib.genres as g (g.id)}<option value={g.name}></option>{/each}
-                    </datalist>
+                    <GenrePicker genres={lib.genres} onpick={pickGenre} oncancel={() => (picking = false)} />
                   {/if}
                 </div>
               </div>
@@ -624,17 +608,6 @@
   }
   .gstate.dbt {
     color: var(--warning);
-  }
-  .newgenre {
-    height: 30px;
-    padding: 0 12px;
-    background: var(--bg);
-    border: 1px solid var(--accent);
-    border-radius: 999px;
-    color: var(--text);
-    font: inherit;
-    font-size: 12.5px;
-    outline: none;
   }
   kbd {
     padding: 0 5px;

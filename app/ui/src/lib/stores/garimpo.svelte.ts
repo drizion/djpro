@@ -7,13 +7,18 @@ import { shuffled } from '../shuffle';
 import {
   acceptSuggestions,
   analyzeBpm,
+  bpmPref,
+  bpmRanges,
+  genreSuggestionFor,
   reanalyzeBpm,
+  refreshAutoSuggestions,
   refusedBpm,
   applyEdits,
   confirmGenres,
   doubtGenres,
   onRowsChanged,
   suggestionFor,
+  suggestionText,
   undo,
   type BpmRange,
 } from './library.svelte';
@@ -28,6 +33,10 @@ const PAGE = 200;
 /** Ponto de partida da prévia quando a faixa ainda não tem drop analisado (módulo de energia). */
 const PREVIEW_START = 0.3;
 const PREFETCH = 3;
+/** Quantas faixas à frente já ganham sugestão de gênero e de BPM. */
+const AHEAD = 3;
+/** A cada tantas decisões de gênero o modelo é refeito, para as próximas sugestões já o refletirem. */
+const REFIT_EVERY = 10;
 
 export type Decision = { id: number; kind: 'genre' | 'rating' | 'remove' | 'bpm'; value: string | null };
 
@@ -41,6 +50,10 @@ export const gar = $state({
   showMarked: localStorage.getItem('djpro.garimpo.showMarked') === '1',
   /** Fila em ordem aleatória, para garimpar sem seguir a ordem da biblioteca. */
   shuffle: localStorage.getItem('djpro.garimpo.shuffle') === '1',
+  /** Sugere gênero e BPM sozinho, da faixa atual e das próximas (spec §12). */
+  autoSuggest: localStorage.getItem('djpro.garimpo.autoSuggest') !== '0',
+  /** Faixas cujas sugestões estão sendo preparadas agora (a tela mostra "analisando"). */
+  preparing: [] as number[],
   decisions: [] as Decision[],
   visited: [] as number[],
   startedAt: 0,
@@ -187,6 +200,7 @@ async function arrive(i: number): Promise<void> {
   gar.index = i;
   const row = gar.queue[i];
   if (!row) return;
+  schedulePrep();
   if (!gar.visited.includes(row.id)) gar.visited.push(row.id);
   pause();
   dropMs = null;
@@ -221,8 +235,90 @@ export function setShowMarked(on: boolean): void {
   void start();
 }
 
+let genreDecisions = 0;
+
 function record(d: Decision): void {
   gar.decisions.push(d);
+  // O DJ acabou de ensinar o módulo: de tempos em tempos o modelo é refeito em segundo plano.
+  if (d.kind === 'genre' && ++genreDecisions % REFIT_EVERY === 0) {
+    void ipc
+      .genreModelRefresh()
+      .then(() => schedulePrep())
+      .catch((e: unknown) => console.error(e));
+  }
+}
+
+// ---- Sugestões automáticas: gênero e BPM da faixa atual e das próximas ----
+
+let bpmRange: BpmRange = 'default';
+/** Faixa de BPM escolhida na tela, usada nas sugestões automáticas. */
+export function setPrepRange(range: BpmRange): void {
+  bpmRange = range;
+}
+
+/** Faixas sem BPM já tentadas: se o áudio não rendeu sugestão, não insiste a cada chegada. */
+const bpmTried = new Set<number>();
+let pumping = false;
+let again = false;
+
+export function setAutoSuggest(on: boolean): void {
+  gar.autoSuggest = on;
+  localStorage.setItem('djpro.garimpo.autoSuggest', on ? '1' : '0');
+  if (on) schedulePrep();
+}
+
+/** Pede o preparo da janela atual; se já há um em andamento, refaz quando ele acabar. */
+export function schedulePrep(): void {
+  if (!gar.autoSuggest) return;
+  if (pumping) {
+    again = true;
+    return;
+  }
+  pumping = true;
+  void (async () => {
+    try {
+      do {
+        again = false;
+        const from = gar.index;
+        // A faixa atual vai sozinha primeiro, para a sugestão dela não esperar as outras.
+        await prepare(gar.queue.slice(from, from + 1));
+        await prepare(gar.queue.slice(from + 1, from + 1 + AHEAD));
+      } while (again);
+    } finally {
+      pumping = false;
+    }
+  })();
+}
+
+/** Sugere gênero (se não está confirmado) e BPM (se falta) para as faixas, sem aplicar nada. */
+async function prepare(rows: TrackRow[]): Promise<void> {
+  const genre = rows.filter((r) => !(r.genre && r.genre_state === 'confirmed')).map((r) => r.id);
+  const bpm = rows.filter((r) => r.bpm == null && !bpmTried.has(r.id)).map((r) => r.id);
+  if (!genre.length && !bpm.length) return;
+  bpm.forEach((id) => bpmTried.add(id));
+  const ids = [...new Set([...genre, ...bpm])];
+  gar.preparing = [...gar.preparing, ...ids];
+  try {
+    const { min_bpm: min, max_bpm: max } = bpmRanges[bpmRange];
+    await ipc.garimpoPrepare({
+      genre,
+      bpm: bpm.length ? { ids: bpm, min, max, favorites: [...bpmPref.favorites] } : null,
+    });
+    await refreshAutoSuggestions();
+  } catch (e) {
+    console.error(e);
+  } finally {
+    gar.preparing = gar.preparing.filter((id) => !ids.includes(id));
+  }
+}
+
+/** Aceita a sugestão de gênero da faixa atual: o DJ olhou a faixa, então já nasce confirmado. */
+export async function acceptGenreSuggestion(): Promise<void> {
+  const row = current();
+  const s = row ? genreSuggestionFor(row.id) : undefined;
+  if (!row || !s) return;
+  await acceptSuggestions([s.id], undefined, true);
+  record({ id: row.id, kind: 'genre', value: suggestionText(s) });
 }
 
 export async function setGenre(name: string): Promise<void> {

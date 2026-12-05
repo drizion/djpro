@@ -237,7 +237,7 @@ function suggestable(): string[] {
   return GENRES.map(([n]) => n).filter((n) => (per.get(lower(n)) ?? 0) >= MIN_PER_GENRE);
 }
 
-function genreTally(): { id: number; name: string; color: string; confirmed: number; doubtful: number }[] {
+function genreTally(): { id: number; name: string; color: string; confirmed: number; doubtful: number; favorite: boolean }[] {
   return GENRES.map(([name, color], i) => {
     const own = tracks.filter((t) => t.status !== 'missing' && lower(t.genre) === lower(name));
     return {
@@ -247,6 +247,7 @@ function genreTally(): { id: number; name: string; color: string; confirmed: num
       total: own.length,
       confirmed: own.filter((t) => t.genre_state === 'confirmed').length,
       doubtful: own.filter((t) => t.genre_state === 'doubtful').length,
+      favorite: favorites.has(i + 1),
     };
   })
     .filter((g) => !removedGenres.has(g.id) && g.total > 0)
@@ -746,6 +747,49 @@ export const mockLibrary = {
     );
     return res.action?.id ?? null;
   },
+  /**
+   * Preparo do Garimpo: sugestão de gênero (palpite do último treino) e de BPM para as faixas
+   * pedidas, sem aplicar nada. O gênero é refeito a cada chamada; o BPM só nas que não têm.
+   */
+  prepare(genreIds: number[], bpmIds: number[]): { timbre: number; bpm: number; genre: number } {
+    if (genreIds.length && !model) mockLibrary.modelRefresh();
+    const out = { timbre: 0, bpm: 0, genre: 0 };
+    const find = (id: number): TrackRow | undefined => tracks.find((x) => x.id === id && x.status !== 'missing');
+    for (const id of genreIds) {
+      const t = find(id);
+      if (!t) continue;
+      const i = genreSuggestions.findIndex((s) => s.track_id === id);
+      if (i >= 0) genreSuggestions.splice(i, 1);
+      const guess = !(t.genre && t.genre_state === 'confirmed') && analyzed(t) ? guessFor(t) : null;
+      if (guess && (!t.genre || diverges(t, guess))) {
+        genreSuggestions.push({
+          id: nextSuggestion++,
+          track_id: id,
+          module: 'genre',
+          field: 'genre',
+          value_json: JSON.stringify(guess.genre),
+          confidence: guess.confidence,
+          alternatives_json: JSON.stringify(guess.alternatives),
+        });
+        out.genre++;
+      }
+    }
+    for (const id of bpmIds) {
+      const t = find(id);
+      if (!t || t.bpm != null || bpmSuggestions.some((s) => s.track_id === id)) continue;
+      bpmSuggestions.push({
+        id: nextSuggestion++,
+        track_id: id,
+        module: 'bpm',
+        field: 'bpm',
+        value_json: String(118 + (id % 20)),
+        confidence: Math.min(0.99, 0.5 + (id % 5) * 0.12),
+        alternatives_json: JSON.stringify([[59 + (id % 10), 0.4], [236 + (id % 20), 0.4]]),
+      });
+      out.bpm++;
+    }
+    return out;
+  },
   /** Gênero simulado: sugere para as faixas sem gênero, com o gênero "vizinho" de alternativa. */
   suggestGenres(): { suggested: number; learned: number; genres: number; accuracy: number; swaps: number; not_analyzed: number; not_enough: boolean } {
     genreSuggestions.length = 0;
@@ -875,10 +919,19 @@ export const mockLibrary = {
     const groups = genreTally()
       .map((g) => {
         const open = pending(g.name);
-        return { ...g, total: open.length + g.confirmed, unconfirmed: open.length, divergent: ready ? open.filter((t) => diverging(t)).length : 0 };
+        // Acerto simulado do gênero: só quando há confirmadas para medir (como no app de verdade).
+        const accuracy = ready && g.confirmed >= 5 ? 0.62 + ((g.id * 7) % 9) * 0.04 : null;
+        return {
+          ...g,
+          total: open.length + g.confirmed,
+          unconfirmed: open.length,
+          divergent: ready ? open.filter((t) => diverging(t)).length : 0,
+          accuracy,
+          checked: Math.min(g.confirmed, 150),
+        };
       })
       .filter((g) => g.unconfirmed > 0)
-      .sort((a, b) => b.divergent - a.divergent || b.unconfirmed - a.unconfirmed || a.name.localeCompare(b.name));
+      .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.divergent - a.divergent || b.unconfirmed - a.unconfirmed || a.name.localeCompare(b.name));
     return {
       model_ready: ready,
       confirmed: tracks.filter((t) => t.genre && t.genre_state === 'confirmed').length,

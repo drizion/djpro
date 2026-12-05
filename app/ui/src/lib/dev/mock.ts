@@ -382,6 +382,11 @@ export function installMockBackend(): void {
           return mockLibrary.smartDelete(Number(a.id));
         case 'genre_suggest':
           return mockLibrary.suggestGenres();
+        case 'garimpo_prepare': {
+          // Decodificar o áudio leva um instante; o palpite em si é imediato.
+          const o = a.options as { genre: number[]; bpm: { ids: number[] } | null };
+          return new Promise((r) => setTimeout(() => r(mockLibrary.prepare(o.genre, o.bpm?.ids ?? [])), 350));
+        }
         case 'track_drop':
           return mockLibrary.drop(Number(a.id));
         case 'suggestions_list':

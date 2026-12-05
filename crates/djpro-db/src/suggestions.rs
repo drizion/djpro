@@ -84,6 +84,23 @@ pub fn clear_pending(conn: &Connection, module: &str) -> Result<usize> {
     )?)
 }
 
+/// Tira a sugestão pendente de um campo só destas faixas (palpite que deixou de valer).
+pub fn clear_pending_for(
+    conn: &Connection,
+    module: &str,
+    field: Field,
+    tracks: &[TrackId],
+) -> Result<()> {
+    let mut stmt = conn.prepare(
+        "DELETE FROM suggestion WHERE track_id = ?1 AND module_id = ?2 AND field = ?3
+           AND state = 'pending'",
+    )?;
+    for t in tracks {
+        stmt.execute(params![t.0, module, field.key()])?;
+    }
+    Ok(())
+}
+
 /// Resultado de um módulo para uma faixa.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewSuggestion<'a> {

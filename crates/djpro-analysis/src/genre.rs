@@ -253,6 +253,31 @@ impl Model {
         out
     }
 
+    /// Acerto por gênero: para cada gênero, quantas das suas faixas confirmadas o modelo
+    /// acerta quando cada uma fica de fora do próprio voto (até `per_genre` faixas de cada,
+    /// espalhadas). Devolve `(testadas, acertos)` na ordem dos índices de gênero.
+    #[must_use]
+    pub fn accuracy_by_genre(&self, per_genre: usize) -> Vec<(u32, u32)> {
+        let mut by: Vec<Vec<usize>> = vec![Vec::new(); self.genres];
+        for (i, r) in self.rows.iter().enumerate() {
+            by[r.2].push(i);
+        }
+        by.iter()
+            .map(|rows| {
+                let step = (rows.len() / per_genre.max(1)).max(1);
+                let (mut tried, mut hits) = (0u32, 0u32);
+                for &i in rows.iter().step_by(step) {
+                    let (u, bpm, g) = &self.rows[i];
+                    if let Some(guess) = self.vote(u, *bpm, Some(i)) {
+                        tried += 1;
+                        hits += u32::from(guess.genre == *g);
+                    }
+                }
+                (tried, hits)
+            })
+            .collect()
+    }
+
     /// Quanto o modelo acerta nas faixas que o DJ já classificou, deixando cada uma de fora
     /// do próprio voto (até `sample` faixas, espalhadas pela biblioteca). 0 a 1.
     #[must_use]
@@ -363,6 +388,26 @@ mod tests {
         let m = fit(&mixed).unwrap();
         let pairs = m.confusions(100);
         assert_eq!(pairs.first().map(|p| (p.0, p.1)), Some((0, 1)), "{pairs:?}");
+    }
+
+    #[test]
+    fn accuracy_is_measured_per_genre() {
+        let m = fit(&labeled()).unwrap();
+        let by = m.accuracy_by_genre(100);
+        assert_eq!(by.len(), 2);
+        assert!(
+            by.iter().all(|&(tried, hits)| tried == 12 && hits == 12),
+            "{by:?}"
+        );
+        // Um gênero cujas faixas parecem outro erra bastante mais que o vizinho.
+        let mut mixed = labeled();
+        for l in mixed.iter_mut().filter(|l| l.genre == 1).take(6) {
+            l.genre = 0;
+        }
+        let by = fit(&mixed).unwrap().accuracy_by_genre(100);
+        assert!(by[1].1 < by[1].0, "{by:?}");
+        // O limite por gênero vale.
+        assert!(m.accuracy_by_genre(4)[0].0 <= 6);
     }
 
     #[test]

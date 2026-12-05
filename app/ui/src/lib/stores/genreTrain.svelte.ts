@@ -3,8 +3,10 @@
  * uma. Cada decisão é uma edição comum (histórico, Ctrl+Z). O modelo só é refeito ao começar e ao
  * terminar um lote; o painel mostra as contagens de agora, mas o acerto só muda no fim do lote.
  */
+import { t } from '../i18n';
 import { ipc, type ModelStatus, type TrainCard, type TrainItem } from '../ipc';
 import { applyEdits, confirmGenres, doubtGenres, forgetGenreTraining, onRowsChanged, undo, untrainGenres } from './library.svelte';
+import { toast } from './toast.svelte';
 import { loadWaveform, pause, seek, togglePlay, wave } from './waveform.svelte';
 
 /** Ponto de partida da prévia, como no Garimpo quando a faixa ainda não tem drop analisado. */
@@ -170,6 +172,11 @@ export async function chooseGenre(name: string): Promise<void> {
     await applyEdits([{ field: 'genre', value }], [row.id], 'garimpo');
   }
   train.last = row.id;
+  // Diz qual gênero ficou na faixa (o do palpite, o digitado ou o que já tinha) e dá o desfazer.
+  toast(t('train-chosen', { genre: row.genre?.toLowerCase() === value.toLowerCase() ? row.genre : value }), 'info', {
+    label: t('action-undo'),
+    run: undoLast,
+  });
   advance(edited, true);
 }
 

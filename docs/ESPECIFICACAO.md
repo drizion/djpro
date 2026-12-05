@@ -1036,6 +1036,7 @@ Teclas configuráveis em Ajustes.
 
 - **Reprodução automática** ao chegar na faixa, começando no ponto mais representativo (drop/maior energia detectado pela análise; fallback: 30% da duração), com fade-in curto. Opção de começar do início.
 - **Pré-carregamento** das próximas 3 faixas (decodificação + waveform + análise de BPM/gênero com prioridade *Interativo*) para transição instantânea.
+  - *Implementado:* a faixa atual e as 3 seguintes ganham sozinhas a sugestão de **gênero** (faixa sem gênero: o palpite; gênero ainda não confirmado: só se o modelo discordar com ≥ 75%; confirmado: nenhuma) e de **BPM** (faixa sem BPM), sem apertar nada. O palpite sai do modelo em memória e é instantâneo; o custo é decodificar o áudio (timbre e BPM, em paralelo e uma vez só por faixa). A atual vai primeiro. Nada é aplicado: aceitar (`S` gênero, `A` BPM) passa pelo histórico. O modelo é refeito a cada 10 decisões de gênero. Desligável em *Opções → Sugerir gênero e BPM sozinho*.
 - **Filtros de sessão:** sem gênero, sem nota, novas, por pasta, por playlist, aleatório.
 - Gênero: a sugestão principal aparece destacada com % de confiança; abaixo, favoritos com atalhos numéricos. Criar gênero novo é um passo só (`G`, digitar, `Enter`) e ele pode ser marcado como favorito na hora.
 - "Marcar para remover" não apaga nada: coloca a faixa na lista **Para revisar/remover**, tratada depois em lote (mover para lixeira, ignorar, excluir da exportação).

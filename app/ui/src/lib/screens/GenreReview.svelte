@@ -85,7 +85,22 @@
                 <span class="chev" class:down={open}><Icon name="chevron" size={14} /></span>
                 <i style:background={g.color}></i>
                 <b>{g.name}</b>
+                {#if g.favorite}<span class="fav" title={t('genres-favorite')} aria-label={t('genres-favorite')}>★</span>{/if}
                 <span class="meta">{t('review-group-meta', { total: g.total, unconfirmed: g.unconfirmed })}</span>
+                {#if overview.model_ready}
+                  {#if g.accuracy != null}
+                    {@const pct = Math.round(g.accuracy * 100)}
+                    <span
+                      class="acc num"
+                      class:good={pct >= 85}
+                      class:mid={pct >= 70 && pct < 85}
+                      class:low={pct < 70}
+                      title={t('review-accuracy-hint', { count: g.checked, genre: g.name, percent: pct })}
+                    >{t('review-accuracy', { percent: pct })}</span>
+                  {:else}
+                    <span class="acc none" title={t('review-accuracy-none-hint')}>{t('review-accuracy-none')}</span>
+                  {/if}
+                {/if}
                 {#if g.divergent > 0}
                   <span class="div"><Icon name="sparkle" size={12} />{t('review-group-diverge', { count: g.divergent })}</span>
                 {/if}
@@ -259,6 +274,35 @@
   }
   .ghead b {
     font-size: 15px;
+  }
+  .acc {
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .acc.good {
+    color: var(--success);
+    border-color: color-mix(in srgb, var(--success) 45%, transparent);
+  }
+  .acc.mid {
+    color: var(--warning);
+    border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  }
+  .acc.low {
+    color: var(--danger);
+    border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  }
+  .acc.none {
+    color: var(--text-dim);
+    font-weight: 500;
+  }
+  .fav {
+    color: var(--accent);
+    font-size: 13px;
+    line-height: 1;
   }
   .chev {
     display: grid;

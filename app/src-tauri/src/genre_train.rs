@@ -37,6 +37,10 @@ use crate::{
 const BATCH: usize = 20;
 /// Confiança mínima para a revisão marcar uma faixa como "parece de outro gênero".
 const DIVERGE: f32 = SWAP_MIN_CONFIDENCE;
+/// Faixas testadas por gênero ao medir o acerto de cada um.
+const BY_GENRE_SAMPLE: usize = 150;
+/// Menos testadas que isso e o acerto de um gênero não é confiável o bastante para mostrar.
+const MIN_CHECKED: u32 = 5;
 /// Faixas por grupo de divergência na revisão (o resto vem pela contagem).
 const MEMBERS: usize = 300;
 
@@ -50,6 +54,8 @@ pub(crate) struct Trained {
     learned: usize,
     /// Pares de gêneros que o modelo troca entre si (índices em `names`, nº de faixas).
     confusions: Vec<(usize, usize, u32)>,
+    /// Acerto por gênero (índice de `names`): (faixas testadas, acertos).
+    by_genre: Vec<(u32, u32)>,
 }
 
 /// Faixas e timbres lidos do banco.
@@ -72,6 +78,9 @@ fn fit(l: &Loaded) -> Trained {
         accuracy: model.as_ref().map_or(0.0, |m| m.self_check(300)),
         learned: model.as_ref().map_or(labeled.len(), Model::size),
         confusions: model.as_ref().map_or_else(Vec::new, |m| m.confusions(300)),
+        by_genre: model
+            .as_ref()
+            .map_or_else(Vec::new, |m| m.accuracy_by_genre(BY_GENRE_SAMPLE)),
         model,
         names,
     }
@@ -93,9 +102,32 @@ fn current(state: &AppState, l: &Loaded) -> Arc<Trained> {
 /// Palpite já sem os gêneros que o DJ recusou para a faixa.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct GuessDto {
-    genre: String,
-    confidence: f32,
-    alternatives: Vec<(String, f32)>,
+    pub(crate) genre: String,
+    pub(crate) confidence: f32,
+    pub(crate) alternatives: Vec<(String, f32)>,
+}
+
+/// O modelo guardado; se ainda não houve treino nesta sessão, treina agora com o que há no banco.
+pub(crate) fn cached_or_fit(
+    state: &AppState,
+    c: &rusqlite::Connection,
+) -> Result<Arc<Trained>, djpro_db::Error> {
+    if let Some(t) = guard(&state.genre_model).clone() {
+        return Ok(t);
+    }
+    Ok(refit(state, &load(c)?))
+}
+
+/// O palpite do modelo para uma faixa (já sem os gêneros que o DJ recusou para ela).
+pub(crate) fn guess_for(
+    t: &Trained,
+    vector: &[f32],
+    bpm: Option<f64>,
+    rejected: &HashSet<(i64, String)>,
+    track: i64,
+) -> Option<GuessDto> {
+    let g = t.model.as_ref()?.guess(vector, bpm)?;
+    visible(t, &g, rejected, track)
 }
 
 fn visible(
@@ -116,7 +148,7 @@ fn visible(
 }
 
 /// O palpite diverge do gênero atual com folga?
-fn diverges(current: Option<&str>, g: &GuessDto) -> bool {
+pub(crate) fn diverges(current: Option<&str>, g: &GuessDto) -> bool {
     current.is_some_and(|c| c.to_lowercase() != g.genre.to_lowercase()) && g.confidence >= DIVERGE
 }
 
@@ -505,6 +537,11 @@ pub(crate) struct ReviewGroup {
     unconfirmed: i64,
     /// Dessas, quantas o modelo acha que são de outro gênero, com folga.
     divergent: i64,
+    /// Acerto do modelo neste gênero (0 a 1), medido nas faixas confirmadas dele; `None` se há
+    /// poucas confirmadas para medir.
+    accuracy: Option<f32>,
+    /// Quantas confirmadas entraram na medida.
+    checked: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -514,7 +551,7 @@ pub(crate) struct ReviewOverview {
     confirmed: i64,
     unconfirmed: i64,
     divergent: i64,
-    /// Gêneros com faixas por confirmar, os com mais divergências primeiro.
+    /// Gêneros com faixas por confirmar: favoritos primeiro, depois os com mais divergências.
     groups: Vec<ReviewGroup>,
 }
 
@@ -562,15 +599,30 @@ pub(crate) async fn genre_review(app: AppHandle) -> IpcResult<ReviewOverview> {
             let mut groups: Vec<ReviewGroup> = tally
                 .into_iter()
                 .filter(|g| g.total > g.confirmed)
-                .map(|g| ReviewGroup {
-                    unconfirmed: g.total - g.confirmed,
-                    divergent: per_genre.get(&g.name.to_lowercase()).copied().unwrap_or(0),
-                    tally: g,
+                .map(|g| {
+                    let (checked, hits) = t
+                        .names
+                        .iter()
+                        .position(|n| n.to_lowercase() == g.name.to_lowercase())
+                        .and_then(|i| t.by_genre.get(i).copied())
+                        .unwrap_or((0, 0));
+                    ReviewGroup {
+                        unconfirmed: g.total - g.confirmed,
+                        divergent: per_genre.get(&g.name.to_lowercase()).copied().unwrap_or(0),
+                        #[allow(clippy::cast_precision_loss)]
+                        accuracy: (checked >= MIN_CHECKED).then(|| hits as f32 / checked as f32),
+                        checked,
+                        tally: g,
+                    }
                 })
                 .collect();
+            // Os favoritos vêm primeiro: são os que o DJ mede; dentro de cada bloco, os com mais
+            // divergências.
             groups.sort_by(|a, b| {
-                b.divergent
-                    .cmp(&a.divergent)
+                b.tally
+                    .favorite
+                    .cmp(&a.tally.favorite)
+                    .then(b.divergent.cmp(&a.divergent))
                     .then(b.unconfirmed.cmp(&a.unconfirmed))
                     .then(
                         a.tally

@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import AppShell from '../components/AppShell.svelte';
   import GenreModeSwitch from '../components/GenreModeSwitch.svelte';
+  import GenrePicker from '../components/GenrePicker.svelte';
   import Stars from '../components/Stars.svelte';
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
@@ -12,7 +13,6 @@
   import { ipc, onBpmEvents, type ArtistCount } from '../ipc';
   import { go } from '../stores/router.svelte';
   import {
-    acceptSuggestions,
     bpmPref,
     bpmRanges,
     genreSuggestionFor,
@@ -28,6 +28,7 @@
   import {
     FILTERS,
     acceptAlternative,
+    acceptGenreSuggestion,
     clearRefine,
     confirmGenre,
     doubtGenre,
@@ -45,7 +46,9 @@
     next,
     nextRow,
     prev,
+    setAutoSuggest,
     setAutoplay,
+    setPrepRange,
     setShowMarked,
     setShuffle,
     setBpm,
@@ -62,9 +65,11 @@
   } from '../stores/garimpo.svelte';
   import { addMemoryCue, setFirstBeat, togglePlay } from '../stores/waveform.svelte';
 
-  let newGenre = $state<string | null>(null);
-  let input = $state<HTMLInputElement>();
+  /** Busca de gênero aberta (tecla G ou o botão). */
+  let picking = $state(false);
   let bpmRange = $state<BpmRange>('default');
+  // As sugestões automáticas de BPM seguem a faixa de andamento escolhida aqui.
+  $effect(() => setPrepRange(bpmRange));
   /** Menu flutuante aberto: opções da sessão, faixa de BPM ou lista de atalhos. */
   let menu = $state<'options' | 'range' | 'keys' | 'filters' | null>(null);
   /** Painel lateral com os números da sessão (lembra a escolha). */
@@ -181,6 +186,10 @@
   const alternatives = $derived(
     suggestion?.alternatives_json ? (JSON.parse(suggestion.alternatives_json) as [number, number][]) : [],
   );
+  /** O preparo automático ainda está calculando algo desta faixa (e ainda não há o que mostrar). */
+  const preparing = $derived(!!row && gar.preparing.includes(row.id));
+  const analyzingGenre = $derived(preparing && !(row?.genre && row.genre_state === 'confirmed'));
+  const analyzingBpm = $derived(preparing && row?.bpm == null && !suggestion);
   const progress = $derived(gar.queue.length ? (gar.index + 1) / gar.queue.length : 0);
   const summary = $derived(gar.summary ? summarize() : null);
   /** Números da sessão para o painel lateral. */
@@ -188,15 +197,9 @@
 
   const RATING_KEYS = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT'];
 
-  function openNewGenre(): void {
-    newGenre = '';
-    queueMicrotask(() => input?.focus());
-  }
-
-  async function commitNewGenre(): Promise<void> {
-    const name = newGenre?.trim();
-    newGenre = null;
-    if (name) await setGenre(name);
+  async function pickGenre(name: string): Promise<void> {
+    picking = false;
+    await setGenre(name);
   }
 
   /** Espaço toca/pausa mesmo com um botão em foco: impede o "clique" do botão ao soltar a tecla. */
@@ -212,7 +215,7 @@
     }
     const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement | null)?.tagName ?? '');
     if (typing) {
-      if (e.key === 'Escape') newGenre = null;
+      if (e.key === 'Escape') picking = false;
       return;
     }
     const mod = e.ctrlKey || e.metaKey;
@@ -261,9 +264,12 @@
         return void toggleRemove();
       case 'KeyA':
         return void acceptSuggestion();
+      case 'KeyS':
+        return void acceptGenreSuggestion();
       case 'KeyG':
         e.preventDefault();
-        return openNewGenre();
+        picking = true;
+        return;
       case 'KeyB':
         return void (suggestion ? redetectBpm(bpmRange) : detectBpm(bpmRange));
       case 'KeyD':
@@ -325,6 +331,10 @@
               <label class="opt">
                 <input type="checkbox" checked={gar.autoplay} onchange={(e) => setAutoplay(e.currentTarget.checked)} />
                 <span><b>{t('gar-autoplay')}</b><small>{t('gar-autoplay-hint')}</small></span>
+              </label>
+              <label class="opt">
+                <input type="checkbox" checked={gar.autoSuggest} onchange={(e) => setAutoSuggest(e.currentTarget.checked)} />
+                <span><b>{t('gar-auto-suggest')}</b><small>{t('gar-auto-suggest-hint')}</small></span>
               </label>
               <label class="opt">
                 <input type="checkbox" checked={gar.shuffle} onchange={(e) => setShuffle(e.currentTarget.checked)} />
@@ -525,33 +535,29 @@
                     {/if}
                   {/if}
                   {#if gsug}
-                    <span class="chip small sugchip" title={t('genre-sug-hint', { percent: Math.round(gsug.confidence * 100) })}>
+                    <span
+                      class="chip small sugchip"
+                      title={row.genre
+                        ? t('genre-sug-swap-hint', { current: row.genre, percent: Math.round(gsug.confidence * 100) })
+                        : t('genre-sug-hint', { percent: Math.round(gsug.confidence * 100) })}
+                    >
                       <Icon name="sparkle" size={12} />{suggestionText(gsug)}
                       <span class="num conf">{Math.round(gsug.confidence * 100)}%</span>
                     </span>
-                    <button class="chip small okchip" onclick={() => acceptSuggestions([gsug.id], undefined, true)}>
-                      <Icon name="check" size={12} stroke={2.5} />{row.genre ? t('genre-sug-swap') : t('bpm-accept')}
+                    <button class="chip small okchip" title="{t('bpm-accept')} (S)" onclick={acceptGenreSuggestion}>
+                      <Icon name="check" size={12} stroke={2.5} />{row.genre ? t('genre-sug-swap') : t('bpm-accept')}<kbd>S</kbd>
                     </button>
                     <button class="chip small" aria-label={t('genre-sug-reject')} title={t('genre-sug-reject')} onclick={() => rejectSuggestions([gsug.id])}>
                       <Icon name="x" size={11} />
                     </button>
                   {/if}
-                  {#if newGenre === null}
-                    <button class="chip plus" onclick={openNewGenre}>+ {t('gar-new-genre')} <kbd>G</kbd></button>
+                  {#if !gsug && analyzingGenre}
+                    <span class="detecting" role="status"><i class="spin"></i>{t('gar-genre-analyzing')}</span>
+                  {/if}
+                  {#if !picking}
+                    <button class="chip plus" onclick={() => (picking = true)}>+ {t('gar-new-genre')} <kbd>G</kbd></button>
                   {:else}
-                    <input
-                      class="newgenre"
-                      bind:this={input}
-                      bind:value={newGenre}
-                      list="gar-genres"
-                      autocomplete="off"
-                      placeholder={t('gar-genre-placeholder')}
-                      onkeydown={(e) => e.key === 'Enter' && commitNewGenre()}
-                      onblur={() => (newGenre = null)}
-                    />
-                    <datalist id="gar-genres">
-                      {#each lib.genres as g (g.id)}<option value={g.name}></option>{/each}
-                    </datalist>
+                    <GenrePicker genres={lib.genres} onpick={pickGenre} oncancel={() => (picking = false)} />
                   {/if}
                 </div>
               </div>
@@ -578,7 +584,7 @@
                       {/key}
                     {/if}
 
-                    {#if lib.bpmJob}
+                    {#if lib.bpmJob || analyzingBpm}
                       <span class="detecting" role="status"><i class="spin"></i>{t('gar-bpm-detecting')}</span>
                     {:else}
                       {#if suggestion}
@@ -985,17 +991,6 @@
   }
   .gstate.dbt {
     color: var(--warning);
-  }
-  .newgenre {
-    height: 30px;
-    padding: 0 12px;
-    background: var(--bg);
-    border: 1px solid var(--accent);
-    border-radius: 999px;
-    color: var(--text);
-    font: inherit;
-    font-size: 12.5px;
-    outline: none;
   }
   kbd {
     padding: 0 5px;

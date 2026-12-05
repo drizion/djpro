@@ -302,6 +302,8 @@ pub struct GenreTally {
     pub confirmed: i64,
     /// Marcadas como duvidosas.
     pub doubtful: i64,
+    /// Gênero favorito do DJ (os que ele mais usa e quer medir).
+    pub favorite: bool,
 }
 
 /// Faixas por gênero e estado, dos gêneros que têm ao menos uma faixa; os mais confirmados primeiro.
@@ -309,7 +311,7 @@ pub fn tally(conn: &Connection) -> Result<Vec<GenreTally>> {
     let mut stmt = conn.prepare(
         "SELECT g.id, g.name, g.color, count(*),
                 coalesce(sum(t.genre_state = 'confirmed'), 0),
-                coalesce(sum(t.genre_state = 'doubtful'), 0)
+                coalesce(sum(t.genre_state = 'doubtful'), 0), g.favorite
          FROM track t JOIN genre g ON g.id = t.genre_id
          WHERE t.status != 'missing'
            AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
@@ -324,6 +326,7 @@ pub fn tally(conn: &Connection) -> Result<Vec<GenreTally>> {
             total: r.get(3)?,
             confirmed: r.get(4)?,
             doubtful: r.get(5)?,
+            favorite: r.get(6)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

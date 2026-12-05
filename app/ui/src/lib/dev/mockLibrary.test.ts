@@ -72,6 +72,28 @@ describe('treino e revisão do gênero (spec §11.2.3 e §11.2.4)', () => {
     expect(review.divergent).toBeGreaterThan(0);
   });
 
+  it('a revisão lista os gêneros favoritos primeiro', () => {
+    mockLibrary.modelRefresh();
+    const groups = mockLibrary.review().groups;
+    const firstOther = groups.findIndex((g) => !g.favorite);
+    expect(groups.some((g) => g.favorite)).toBe(true);
+    expect(firstOther).toBeGreaterThan(0);
+    expect(groups.slice(firstOther).every((g) => !g.favorite)).toBe(true);
+  });
+
+  it('cada grupo da revisão traz o acerto do gênero, quando há confirmadas para medir', () => {
+    mockLibrary.modelRefresh();
+    const groups = mockLibrary.review().groups;
+    const measured = groups.filter((g) => g.accuracy != null);
+    expect(measured.length).toBeGreaterThan(0);
+    for (const g of measured) {
+      expect(g.accuracy!).toBeGreaterThan(0);
+      expect(g.accuracy!).toBeLessThanOrEqual(1);
+      expect(g.checked).toBeGreaterThanOrEqual(5);
+    }
+    expect(groups.filter((g) => g.accuracy == null).every((g) => g.confirmed < 5)).toBe(true);
+  });
+
   it('"Confirmar estas" nunca inclui as divergentes e "Está tudo certo" inclui todas', () => {
     const group = mockLibrary.review().groups.find((g) => g.divergent > 0)!;
     const detail = mockLibrary.reviewGroup(group.id);

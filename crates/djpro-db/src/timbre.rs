@@ -79,6 +79,36 @@ pub fn vector_of(conn: &Connection, id: TrackId, version: &str) -> Result<Option
     Ok(v.filter(|v| !v.is_empty()))
 }
 
+/// Dentre `ids`, as faixas que ainda não tentaram o timbre da versão atual (nem as que falharam,
+/// que ficam com vetor vazio), com o caminho do arquivo. Mantém a ordem pedida.
+pub fn missing(
+    conn: &Connection,
+    ids: &[TrackId],
+    version: &str,
+) -> Result<Vec<(TrackId, std::path::PathBuf)>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.root_path, t.rel_path
+         FROM track t JOIN source s ON s.id = t.source_id
+         WHERE t.id = ?1 AND t.status = 'ok' AND s.excluded = 0
+           AND NOT EXISTS (SELECT 1 FROM track_embedding e
+                           WHERE e.track_id = t.id AND e.model_id = ?2 AND e.model_version = ?3)",
+    )?;
+    let mut out = Vec::new();
+    for &id in ids {
+        let found: Option<(String, String)> = {
+            use rusqlite::OptionalExtension;
+            stmt.query_row(params![id.0, MODEL, version], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?
+        };
+        if let Some((root, rel)) = found {
+            out.push((id, std::path::Path::new(&root).join(rel)));
+        }
+    }
+    Ok(out)
+}
+
 /// Quantas faixas têm vetor de timbre / quantas existem.
 pub fn coverage(conn: &Connection, version: &str) -> Result<(i64, i64)> {
     Ok(conn.query_row(
@@ -121,7 +151,13 @@ mod tests {
             "vazio = falhou; versão antiga não vale"
         );
         assert_eq!(coverage(&conn, "t1").unwrap(), (1, 3));
+        // Falta o timbre só na que nunca tentou esta versão (a que falhou e a feita não voltam).
+        let ids = [TrackId(1), TrackId(2), TrackId(3)];
+        let todo = missing(&conn, &ids, "t1").unwrap();
+        assert_eq!(todo.iter().map(|(id, _)| id.0).collect::<Vec<_>>(), [3]);
+        assert!(todo[0].1.ends_with("c"));
         save(&conn, TrackId(3), "t1", Some(&[5, 5, 5, 5])).unwrap();
+        assert_eq!(missing(&conn, &ids, "t1").unwrap().len(), 0);
         assert_eq!(coverage(&conn, "t1").unwrap(), (2, 3));
     }
 }

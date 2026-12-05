@@ -237,6 +237,14 @@ export type PendingSuggestion = {
   confidence: number;
   alternatives_json: string | null;
 };
+/** Preparo do Garimpo: o que sugerir para as próximas faixas (nada é aplicado). */
+export type PrepOptions = {
+  /** Faixas que ganham sugestão de gênero (calcula o timbre das que ainda não têm). */
+  genre: number[];
+  /** Faixas sem BPM que ganham sugestão de BPM; `null` não analisa BPM. */
+  bpm: { ids: number[]; min: number; max: number; favorites: number[] } | null;
+};
+export type PrepResult = { timbre: number; bpm: number; genre: number };
 export type BpmOptions = {
   only_missing: boolean;
   min_bpm: number;
@@ -313,9 +321,15 @@ export type ReviewGroup = {
   total: number;
   confirmed: number;
   doubtful: number;
+  /** Gênero favorito do DJ: vem primeiro na revisão. */
+  favorite: boolean;
   unconfirmed: number;
   /** Das por confirmar, quantas o modelo acha que são de outro gênero. */
   divergent: number;
+  /** Acerto do modelo neste gênero (0 a 1), medido nas confirmadas dele; `null` se há poucas. */
+  accuracy: number | null;
+  /** Quantas confirmadas entraram na medida. */
+  checked: number;
 };
 export type ReviewOverview = {
   model_ready: boolean;
@@ -649,6 +663,8 @@ export const ipc = {
   energyStart: (options: EnergyOptions) => invoke<void>('energy_start', { options }),
   energyCancel: () => invoke<void>('energy_cancel'),
   genreSuggest: () => invoke<GenreReport>('genre_suggest'),
+  /** Garimpo: deixa pronta a sugestão de gênero e de BPM das faixas pedidas (spec §12). */
+  garimpoPrepare: (options: PrepOptions) => invoke<PrepResult>('garimpo_prepare', { options }),
   /** "Está certo": o gênero atual das faixas passa a ser confirmado (ensina o módulo). */
   genreConfirm: (ids: number[], origin?: 'garimpo', screen?: string) =>
     invoke<ChangeResult>('genre_confirm', { ids, origin: origin ?? null, screen: screen ?? null }),

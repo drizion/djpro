@@ -104,8 +104,65 @@ pub(crate) fn bpm_cancel(state: State<'_, AppState>) {
     }
 }
 
+/// Guarda a sugestão de BPM (e o beatgrid que veio com ela). `false` se o valor não é numérico.
+pub(crate) fn save_suggestion(
+    conn: &rusqlite::Connection,
+    id: TrackId,
+    s: &djpro_modules::Suggestion,
+    now: i64,
+) -> IpcResult<bool> {
+    let Value::Number(n) = s.value else {
+        return Ok(false);
+    };
+    let alternatives = serde_json::to_string(
+        &s.alternatives
+            .iter()
+            .filter_map(|(v, c)| match v {
+                Value::Number(n) => Some((*n, *c)),
+                Value::Text(_) => None,
+            })
+            .collect::<Vec<_>>(),
+    )
+    .ok();
+    suggestions::save(
+        conn,
+        id,
+        &NewSuggestion {
+            module: ID,
+            version: BPM_VERSION,
+            field: Field::Bpm,
+            value_json: n.to_string(),
+            confidence: s.confidence,
+            alternatives_json: alternatives,
+        },
+        now,
+    )?;
+    if let Some(d) = &s.details {
+        suggestions::save_artifact(conn, id, ID, BPM_VERSION, "beatgrid", d.as_bytes())?;
+    }
+    Ok(true)
+}
+
+/// O módulo de BPM com a faixa de andamento e os favoritos do DJ.
+pub(crate) fn module_for(
+    min_bpm: f64,
+    max_bpm: f64,
+    exclude: Vec<f64>,
+    favorites: &[f64],
+) -> BpmModule {
+    BpmModule {
+        config: BpmConfig { min_bpm, max_bpm },
+        exclude,
+        favorites: favorites
+            .iter()
+            .copied()
+            .filter(|b| (30.0..=320.0).contains(b))
+            .collect(),
+    }
+}
+
 /// Decodifica a faixa e roda o módulo. `None` se não deu (curta demais, ilegível).
-fn analyze_file(
+pub(crate) fn analyze_file(
     module: &BpmModule,
     path: &std::path::Path,
 ) -> Option<(Vec<djpro_modules::Suggestion>, u32)> {
@@ -136,19 +193,12 @@ fn run(
         !explicit,
     )?;
     let total = todo.len() as u64;
-    let module = BpmModule {
-        config: BpmConfig {
-            min_bpm: options.min_bpm,
-            max_bpm: options.max_bpm,
-        },
-        exclude: options.exclude_bpm.clone(),
-        favorites: options
-            .favorite_bpm
-            .iter()
-            .copied()
-            .filter(|b| (30.0..=320.0).contains(b))
-            .collect(),
-    };
+    let module = module_for(
+        options.min_bpm,
+        options.max_bpm,
+        options.exclude_bpm.clone(),
+        &options.favorite_bpm,
+    );
 
     let (tx, rx) = std::sync::mpsc::channel();
     let (mut analyzed, mut failed, mut seen) = (0u64, 0u64, 0u64);
@@ -165,40 +215,7 @@ fn run(
             let now = jiff::Timestamp::now().as_second();
             match result.and_then(|(s, _)| s.into_iter().next()) {
                 Some(s) => {
-                    if let Value::Number(n) = s.value {
-                        let alternatives = serde_json::to_string(
-                            &s.alternatives
-                                .iter()
-                                .filter_map(|(v, c)| match v {
-                                    Value::Number(n) => Some((*n, *c)),
-                                    Value::Text(_) => None,
-                                })
-                                .collect::<Vec<_>>(),
-                        )
-                        .ok();
-                        suggestions::save(
-                            &conn,
-                            id,
-                            &NewSuggestion {
-                                module: ID,
-                                version: BPM_VERSION,
-                                field: Field::Bpm,
-                                value_json: n.to_string(),
-                                confidence: s.confidence,
-                                alternatives_json: alternatives,
-                            },
-                            now,
-                        )?;
-                        if let Some(d) = &s.details {
-                            suggestions::save_artifact(
-                                &conn,
-                                id,
-                                ID,
-                                BPM_VERSION,
-                                "beatgrid",
-                                d.as_bytes(),
-                            )?;
-                        }
+                    if save_suggestion(&conn, id, &s, now)? {
                         analyzed += 1;
                     }
                 }
