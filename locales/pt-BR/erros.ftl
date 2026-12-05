@@ -22,3 +22,5 @@ erro-restore-failed = Não foi possível restaurar os arquivos da lixeira. Resta
 erro-invalid-file = O arquivo não é um rekordbox.xml válido.
 erro-image = Esta imagem não pôde ser lida. Use JPEG, PNG ou WebP.
 erro-artwork-missing = A imagem da capa sumiu do cache. Escolha a capa de novo.
+erro-update-failed = Não foi possível procurar ou instalar a atualização.
+erro-update-manual = Esta instalação não se atualiza sozinha. Baixe a versão nova na página das versões.

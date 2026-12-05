@@ -1,5 +1,10 @@
 <script lang="ts">
   import Toasts from './lib/components/Toasts.svelte';
+  import Tour from './lib/components/Tour.svelte';
+  import UpdateBanner from './lib/components/UpdateBanner.svelte';
+  import { onMount } from 'svelte';
+  import { loadTelemetry } from './lib/stores/telemetry.svelte';
+  import { startAutoUpdateCheck } from './lib/stores/update.svelte';
   import Home from './lib/screens/Home.svelte';
   import Settings from './lib/screens/Settings.svelte';
   import Garimpo from './lib/screens/Garimpo.svelte';
@@ -17,6 +22,11 @@
   import WizardScan from './lib/screens/WizardScan.svelte';
   import { router } from './lib/stores/router.svelte';
   import { workspace } from './lib/stores/workspace.svelte';
+
+  onMount(() => {
+    void loadTelemetry();
+    startAutoUpdateCheck();
+  });
 
   /**
    * Desliga o preenchimento automático do navegador nos campos de texto. No WebView2 ele abre uma
@@ -65,4 +75,6 @@
   <Home />
 {/if}
 
+<UpdateBanner />
 <Toasts />
+<Tour />

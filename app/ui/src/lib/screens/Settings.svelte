@@ -10,6 +10,11 @@
   import { ipc, type BpmCount } from '../ipc';
   import { BPM_BATCH_CONFIDENCE, bpmPref, setBpmConfidence, toggleFavoriteBpm } from '../stores/library.svelte';
   import { toast } from '../stores/toast.svelte';
+  import { telemetry, loadTelemetry, setTelemetry } from '../stores/telemetry.svelte';
+  import { checkForUpdates, installUpdate, openReleases, restartApp, upd } from '../stores/update.svelte';
+  import { startTour } from '../stores/tour.svelte';
+  import { go } from '../stores/router.svelte';
+  import { workspace } from '../stores/workspace.svelte';
   import {
     TOKENS,
     activeTheme,
@@ -28,7 +33,10 @@
   // BPMs favoritos: lista própria + sugestões tiradas das faixas que já têm BPM.
   let favText = $state('');
   let common = $state<BpmCount[]>([]);
+  let version = $state('');
   onMount(() => {
+    void loadTelemetry();
+    void ipc.appInfo().then((i) => (version = i.version)).catch(() => {});
     void ipc.bpmCommon(8).then((c) => (common = c)).catch(() => {});
   });
 
@@ -78,6 +86,54 @@
 <AppShell active="settings">
   <div class="page">
     <h1>{t('nav-settings')}</h1>
+
+    <h2>{t('settings-about-title')}</h2>
+    <div class="pref">
+      <span class="plabel">{t('settings-version', { version: version || '…' })}</span>
+      <div class="conf-row">
+        {#if upd.status === 'available' && upd.info}
+          <span>{t('settings-update-available', { version: upd.info.version })}</span>
+          {#if upd.info.can_install}
+            <Button kind="primary" onclick={installUpdate}>{t('update-install')}</Button>
+          {:else}
+            <Button kind="primary" onclick={openReleases}>{t('update-open-page')}</Button>
+          {/if}
+        {:else if upd.status === 'downloading'}
+          <span>{t('update-downloading')} {upd.progress === null ? '' : `${upd.progress}%`}</span>
+        {:else if upd.status === 'ready'}
+          <span>{t('update-ready')}</span>
+          <Button kind="primary" onclick={restartApp}>{t('update-restart')}</Button>
+        {:else}
+          <Button kind="outline" disabled={upd.status === 'checking'} onclick={() => checkForUpdates(true)}>
+            {upd.status === 'checking' ? t('settings-update-checking') : t('settings-update-check')}
+          </Button>
+        {/if}
+      </div>
+      <p class="muted">{t('settings-update-hint')}</p>
+    </div>
+    {#if telemetry.available}
+      <div class="pref">
+        <label class="check">
+          <input type="checkbox" checked={telemetry.consent === 'on'} onchange={(e) => setTelemetry(e.currentTarget.checked)} />
+          <span class="plabel">{t('tour-reports')}</span>
+        </label>
+        <p class="muted">{t('settings-reports-hint')}</p>
+      </div>
+    {/if}
+    <div class="pref">
+      <span class="plabel">{t('settings-tour-title')}</span>
+      <p class="muted">{t('settings-tour-hint')}</p>
+      <Button
+        kind="outline"
+        disabled={!workspace.current}
+        onclick={() => {
+          go('library');
+          void startTour();
+        }}
+      >
+        {t('settings-tour-open')}
+      </Button>
+    </div>
 
     <h2>{t('settings-bpm-title')}</h2>
     <div class="pref">
@@ -397,6 +453,15 @@
   }
   .conf-row input {
     flex: 1;
+    accent-color: var(--accent);
+  }
+  .pref label.check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+  .pref label.check input {
     accent-color: var(--accent);
   }
   .plabel {

@@ -31,6 +31,8 @@ mod signature;
 mod similar;
 mod state;
 mod tags;
+mod telemetry;
+mod updater;
 mod waveform;
 
 use tauri::Manager;
@@ -38,18 +40,34 @@ use tauri::Manager;
 // A lista de comandos registrados cresce com cada recurso; separar não ajuda a ler.
 #[allow(clippy::too_many_lines)]
 pub fn run() {
+    use tracing_subscriber::prelude::*;
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,lofty=error"));
-    tracing_subscriber::fmt().with_env_filter(filter).init();
+    // A camada do Sentry só envia `ERROR`/`WARN`, e só depois que o DJ consentiu (telemetry.rs).
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer())
+        .with(telemetry::layer())
+        .init();
 
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             app.manage(state::AppState::default());
+            app.manage(updater::PendingUpdate::default());
+            telemetry::init(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            updater::update_check,
+            updater::update_install,
+            updater::update_restart,
+            updater::update_open_releases,
+            telemetry::telemetry_state,
+            telemetry::telemetry_set,
+            telemetry::telemetry_report_frontend,
             commands::workspace_create,
             commands::workspace_open,
             commands::workspace_current,

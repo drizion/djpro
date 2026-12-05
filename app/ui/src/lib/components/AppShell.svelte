@@ -33,6 +33,7 @@
       {#each tabs as tab (tab.id)}
         <button
           class:on={tab.id === active}
+          data-tour="nav-{tab.id}"
           disabled={!tab.ready}
           title={tab.ready ? t(tab.key) : t('soon')}
           aria-label={t(tab.key)}

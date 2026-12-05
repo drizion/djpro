@@ -1,0 +1,100 @@
+# Como publicar uma versão do DJPro
+
+Este roteiro cobre a primeira release e as seguintes. O que o app faz sozinho depois da
+instalação (avisar de versão nova, baixar e instalar) depende dos passos de **preparação**.
+
+## 1. Preparação (uma vez só)
+
+### 1.1 Chave que assina as atualizações
+
+O app só instala uma atualização cuja assinatura bate com a **chave pública** guardada em
+`app/src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). A **chave privada** assina cada release no
+GitHub Actions. Quem tiver a privada consegue publicar atualizações para todos os usuários, então ela
+nunca entra no repositório.
+
+A chave atual foi gerada em `C:\Users\dri\.djpro-signing\updater.key` (privada, sem senha) e
+`updater.key.pub` (pública, a que está no `tauri.conf.json`). Para criar outra:
+
+```powershell
+pnpm --dir app/ui tauri signer generate -w $HOME\.djpro-signing\updater.key
+```
+
+Depois cole o conteúdo de `updater.key.pub` em `plugins.updater.pubkey`.
+
+> **Se a privada for perdida**, nenhum app já instalado aceita atualizações novas: seria preciso
+> publicar um instalador completo com uma chave nova e pedir que todos o reinstalem. Guarde uma cópia
+> num gerenciador de senhas. Trocar a chave tem o mesmo efeito.
+
+### 1.2 Segredos no GitHub
+
+*Settings → Secrets and variables → Actions → New repository secret*:
+
+| Segredo | Valor | Obrigatório |
+|---|---|---|
+| `TAURI_SIGNING_PRIVATE_KEY` | conteúdo inteiro de `updater.key` | sim (a release falha sem ele) |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | senha da chave, se houver (a atual não tem) | só com senha |
+| `DJPRO_SENTRY_DSN` | DSN do projeto no Sentry (item 1.3) | não: sem ele o app sai sem relatórios de erro |
+
+Pela linha de comando, sem expor o valor no terminal:
+
+```powershell
+gh secret set TAURI_SIGNING_PRIVATE_KEY < $HOME\.djpro-signing\updater.key
+```
+
+### 1.3 Relatórios de erro (Sentry, plano gratuito)
+
+1. Crie uma conta em sentry.io (plano **Developer**, gratuito) e um projeto da plataforma **Rust**.
+2. Copie o **DSN** (*Settings → Client Keys*) para o segredo `DJPRO_SENTRY_DSN`.
+3. Em *Alerts*, crie um alerta de e-mail para "novo problema" se quiser ser avisado.
+
+Cada relatório traz a versão do app (`release`), o sistema operacional e a versão, a arquitetura e a
+versão do WebView (tags `os`, `arch`, `webview`, `app_version`), o que permite filtrar por plataforma.
+O plano gratuito aceita cerca de 5 mil eventos por mês; o app limita 40 eventos por execução e não
+repete a mesma mensagem. Detalhes de privacidade em `docs/ARQUITETURA.md` (Telemetria).
+
+## 2. Publicar uma versão
+
+1. Suba a versão em `Cargo.toml` (`workspace.package.version`) e em `app/src-tauri/tauri.conf.json`
+   (`version`); rode `cargo check` para atualizar o `Cargo.lock`.
+2. Commit em `main`, depois:
+
+   ```powershell
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+3. O workflow **Release** (`.github/workflows/release.yml`) compila cada plataforma, assina os
+   arquivos de atualização, anexa tudo a um rascunho e só publica se todas as plataformas passarem.
+   Ao final ele atualiza o `latest.json` da release fixa `atualizador`.
+4. Refazer uma release com a mesma tag: *Actions → Release → Run workflow*, informando a tag.
+
+## 3. Como o app se atualiza
+
+- Ao abrir (e a cada 6 horas) o app lê
+  `https://github.com/drizion/djpro/releases/download/atualizador/latest.json`. Esse arquivo vem da
+  release fixa `atualizador` (e não de `releases/latest`, que o GitHub não mostra para
+  pré-lançamentos, como são as versões `0.x`). Versões com sufixo (`-beta.1`) não atualizam ninguém.
+- O `latest.json` lista, por sistema e arquitetura, o arquivo certo e a assinatura dele:
+
+  | Sistema (chave do Tauri) | Arquivo baixado |
+  |---|---|
+  | `windows-x86_64` | `DJPro_X.Y.Z_x64-setup.exe` |
+  | `windows-aarch64` | `DJPro_X.Y.Z_arm64-setup.exe` |
+  | `darwin-aarch64`, `darwin-x86_64` | `DJPro_X.Y.Z_universal.app.tar.gz` |
+  | `linux-x86_64` | `DJPro_X.Y.Z_amd64.AppImage` |
+
+- O app escolhe a entrada do sistema em que roda, baixa, **confere a assinatura** e instala: o
+  instalador NSIS no Windows (modo passivo, por usuário), a troca do `.app` no macOS e a troca do
+  AppImage no Linux. Depois pede o reinício.
+- Instalações por `.deb` ou `.rpm` não se atualizam sozinhas (quem gerencia o pacote é o sistema):
+  o aviso oferece abrir a página da versão.
+- Testar sem publicar: `pnpm --dir app/ui dev` e abra `/?mock&update` (aviso simulado) ou
+  `/?mock&update=manual` (instalação por pacote).
+
+## 4. Limitações conhecidas
+
+- Os instaladores não têm assinatura de código do Windows nem da Apple; o SmartScreen e o Gatekeeper
+  continuam avisando na **primeira** instalação (as atualizações pelo app não passam por isso, pois
+  são baixadas pelo próprio DJPro).
+- A atualização não é testada ponta a ponta no CI: confira com duas versões reais (instale a
+  `0.1.x` mais recente e publique a seguinte) antes de anunciar.

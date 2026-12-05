@@ -9,8 +9,10 @@ import './lib/styles/global.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { initTheme } from './lib/stores/theme.svelte';
+import { installErrorHooks } from './lib/stores/telemetry.svelte';
 
 initTheme();
+installErrorHooks();
 
 // `?mock` em desenvolvimento: backend simulado para trabalhar na UI pelo navegador.
 // `?demo` faz o mesmo com uma biblioteca real exportada para `public/demo/` (só local, fora do git).

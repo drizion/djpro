@@ -214,9 +214,9 @@
   {/each}
 
   {#if lib.genres.length}
-    <h3 class="with-action">
+    <h3 class="with-action" data-tour="genres-header">
       {t('lib-section-genres')}
-      <button class="manage" aria-label={t('genres-manage')} title={t('genres-manage')} onclick={onmanage}>
+      <button class="manage" data-tour="genres-manage" aria-label={t('genres-manage')} title={t('genres-manage')} onclick={onmanage}>
         <Icon name="settings" size={13} />
       </button>
     </h3>
@@ -224,7 +224,7 @@
       {@const on = lib.query.genre === r.g.id && lib.query.folder === null && lib.activeSmart === null}
       {#if r.family || r.child}
         <!-- Família (com a seta) ou estilo dela: o clique na família lista as faixas dela e dos estilos. -->
-        <div class="row" class:on style:padding-left="{r.child ? 22 : 8}px">
+        <div class="row" class:on style:padding-left="{r.child ? 22 : 8}px" data-tour={r.family ? 'family-row' : undefined}>
           {#if r.family}
             <button
               class="twisty"

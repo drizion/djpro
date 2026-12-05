@@ -31,6 +31,8 @@ const stats: LibraryStats = {
 if (globalThis.__DJPRO_DEMO__) Object.assign(stats, mockLibrary.demoStats());
 
 let ws: WorkspaceDto | null = null;
+let telemetry: 'unset' | 'on' | 'off' = 'unset';
+const params = new URLSearchParams(location.search);
 
 function workspace(name: string, file: string): WorkspaceDto {
   return {
@@ -191,7 +193,7 @@ const mockSources = [
 export function installMockBackend(): void {
   mockWindows('main');
   mockIPC(
-    (cmd, args) => {
+    async (cmd, args) => {
       const a = (args ?? {}) as Record<string, unknown>;
       switch (cmd) {
         case 'plugin:dialog|save':
@@ -245,6 +247,33 @@ export function installMockBackend(): void {
           return { ...stats, genre_unconfirmed: mockLibrary.genreUnconfirmedCount() };
         case 'app_info':
           return { version: 'dev', locale: 'pt-BR' };
+        case 'update_check':
+          // `?mock&update` simula uma versão nova; `&update=manual` simula instalação por pacote.
+          if (!params.has('update')) return null;
+          return {
+            version: '0.2.0',
+            current: 'dev',
+            notes: null,
+            can_install: params.get('update') !== 'manual',
+          };
+        case 'update_install':
+          void (async () => {
+            for (let done = 0; done <= 100; done += 10) {
+              await emit('update://progress', { downloaded: done * 1_000_000, total: 100_000_000 });
+              await new Promise((r) => setTimeout(r, 150));
+            }
+          })();
+          await new Promise((r) => setTimeout(r, 1700));
+          return null;
+        case 'update_restart':
+        case 'update_open_releases':
+        case 'telemetry_report_frontend':
+          return null;
+        case 'telemetry_state':
+          return { available: true, consent: telemetry };
+        case 'telemetry_set':
+          telemetry = a.enabled ? 'on' : 'off';
+          return null;
         case 'library_query':
           return mockLibrary.query(a.query as TrackQuery);
         case 'bpm_common':

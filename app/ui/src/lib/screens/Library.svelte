@@ -1,6 +1,7 @@
 <!-- Biblioteca (spec §10, protótipo 04). o painel de waveform fica sob a tabela. -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { maybeStartTour } from '../stores/tour.svelte';
   import AppShell from '../components/AppShell.svelte';
   import FilenameDialog from '../components/library/FilenameDialog.svelte';
   import GenresDialog from '../components/library/GenresDialog.svelte';
@@ -81,6 +82,7 @@
 
   onMount(() => {
     void initLibrary();
+    maybeStartTour();
     void ipc
       .relocateSources()
       .then((s) => (sources = s))
@@ -182,7 +184,7 @@
             oninput={(e) => setSearch(e.currentTarget.value)}
           />
         </label>
-        <div class="bpm">
+        <div class="bpm" data-tour="bpm">
           {#if lib.bpmJob}
             <span class="muted num">{t('bpm-running', lib.bpmJob)}</span>
             <Button kind="ghost" onclick={() => ipc.bpmCancel()}>{t('dup-sig-cancel')}</Button>

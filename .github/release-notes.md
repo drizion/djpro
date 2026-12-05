@@ -16,3 +16,5 @@ Os instaladores ainda **não são assinados**:
 - **Linux (AppImage)**: dê permissão de execução (`chmod +x DJPro_*.AppImage`) e abra.
 
 Os arquivos de áudio nunca são alterados sem registro no histórico; "excluir" manda para a lixeira do sistema.
+
+O DJPro procura versões novas sozinho e avisa; você atualiza por dentro do app. Instalações `.deb`/`.rpm` do Linux se atualizam baixando o pacote novo.

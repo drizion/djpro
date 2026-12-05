@@ -132,7 +132,7 @@ Roadmap completo na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
 
 **Fase 3 — Expansão**: Garimpo no celular, Serato, VirtualDJ, Engine DJ e Traktor, módulos de terceiros, novos idiomas.
 
-Instaladores para Windows, macOS e Linux gerados automaticamente a cada versão (tag `vX.Y.Z`), ainda sem assinatura digital.
+Instaladores para Windows, macOS e Linux gerados automaticamente a cada versão (tag `vX.Y.Z`), ainda sem assinatura de código. O app avisa de versões novas e se atualiza sozinho pelas Releases do GitHub (veja [docs/RELEASE.md](docs/RELEASE.md)).
 
 ## Rodar pelo código
 

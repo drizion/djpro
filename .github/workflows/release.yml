@@ -4,7 +4,13 @@
 # Fluxo:
 #   1. `preparar`  confere se a tag bate com a versão do projeto e cria a Release como rascunho.
 #   2. `build`     compila e empacota em cada plataforma e anexa os arquivos ao rascunho.
-#   3. `publicar`  só tira do rascunho se todas as plataformas deram certo.
+#   3. `publicar`  só tira do rascunho se todas as plataformas deram certo e atualiza o
+#                  `latest.json` que o próprio app lê para avisar de versão nova.
+#
+# Atualização automática (docs/RELEASE.md): o app instalado consulta
+# `releases/download/atualizador/latest.json`. Cada instalador sai com uma assinatura (`.sig`),
+# gerada com o segredo `TAURI_SIGNING_PRIVATE_KEY`; o app só instala o que bate com a chave
+# pública do `tauri.conf.json`. Sem o segredo o build falha de propósito.
 #
 # Se algo falhar, o rascunho fica no GitHub com o que já foi anexado; apague-o, corrija,
 # apague a tag (`git push --delete origin vX.Y.Z`) e envie a tag de novo.
@@ -47,12 +53,18 @@ jobs:
 
       - name: Conferir versão da tag
         id: versao
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           tag_version="${TAG#v}"
           cargo_version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p}' Cargo.toml)
           tauri_version=$(jq -r .version app/src-tauri/tauri.conf.json)
           echo "tag=$tag_version Cargo.toml=$cargo_version tauri.conf.json=$tauri_version"
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::error::Falta o segredo TAURI_SIGNING_PRIVATE_KEY (chave que assina as atualizações). Veja docs/RELEASE.md."
+            exit 1
+          fi
           if [ "$tag_version" != "$cargo_version" ] || [ "$tag_version" != "$tauri_version" ]; then
             echo "::error::A tag $TAG não bate com a versão do projeto (Cargo.toml: $cargo_version, tauri.conf.json: $tauri_version). Atualize as duas antes de criar a tag."
             exit 1
@@ -99,7 +111,7 @@ jobs:
             os: macos-latest
             target: universal-apple-darwin
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
-            bundles: dmg
+            bundles: app,dmg
           # 22.04 para o AppImage/.deb rodarem em distribuições com glibc mais antiga.
           - nome: Linux x64
             os: ubuntu-22.04
@@ -141,6 +153,11 @@ jobs:
         env:
           # Sem certificado da Apple: assinatura ad hoc, para o macOS não acusar o app de "danificado".
           APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
+          # Assina os arquivos de atualização (`.sig`) que o app confere antes de instalar.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Destino dos relatórios de erro (opcional: vazio = build sem telemetria).
+          DJPRO_SENTRY_DSN: ${{ secrets.DJPRO_SENTRY_DSN }}
         run: pnpm --dir app/ui tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --ci
 
       - name: Anexar à release
@@ -151,7 +168,18 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           dir="target/${{ matrix.target }}/release/bundle"
-          arquivos=("$dir"/nsis/*-setup.exe "$dir"/dmg/*.dmg "$dir"/appimage/*.AppImage "$dir"/deb/*.deb "$dir"/rpm/*.rpm)
+          # O `.app.tar.gz` do macOS tem sempre o mesmo nome; ganha versão e arquitetura.
+          for tgz in "$dir"/macos/*.app.tar.gz; do
+            novo="$dir/macos/DJPro_${{ needs.preparar.outputs.version }}_universal.app.tar.gz"
+            mv "$tgz" "$novo"
+            mv "$tgz.sig" "$novo.sig"
+          done
+          arquivos=(
+            "$dir"/nsis/*-setup.exe "$dir"/nsis/*-setup.exe.sig
+            "$dir"/macos/*.app.tar.gz "$dir"/macos/*.app.tar.gz.sig "$dir"/dmg/*.dmg
+            "$dir"/appimage/*.AppImage "$dir"/appimage/*.AppImage.sig
+            "$dir"/deb/*.deb "$dir"/rpm/*.rpm
+          )
           if [ ${#arquivos[@]} -eq 0 ]; then
             echo "::error::Nenhum instalador encontrado em $dir"
             find "$dir" -maxdepth 2 || true
@@ -176,3 +204,46 @@ jobs:
           if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); else flags+=(--latest); fi
           gh release edit "$TAG" "${flags[@]}"
           gh release view "$TAG" --json url -q .url
+
+      # O app lê este arquivo para saber se há versão nova e de onde baixar, por sistema e
+      # arquitetura. Fica numa release fixa (`atualizador`) porque `releases/latest` ignora
+      # pré-lançamentos, e as versões 0.x saem assim. Versões com sufixo (`-beta.1`) não entram.
+      - name: Atualizar o latest.json do app
+        if: ${{ !contains(needs.preparar.outputs.version, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.preparar.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir sigs && cd sigs
+          gh release download "$TAG" --pattern '*.sig'
+          base="https://github.com/$GH_REPO/releases/download/$TAG"
+          # chave do sistema no formato do Tauri -> arquivo de atualização (e a assinatura dele)
+          mapa=(
+            "windows-x86_64:DJPro_${VERSION}_x64-setup.exe"
+            "windows-aarch64:DJPro_${VERSION}_arm64-setup.exe"
+            "darwin-aarch64:DJPro_${VERSION}_universal.app.tar.gz"
+            "darwin-x86_64:DJPro_${VERSION}_universal.app.tar.gz"
+            "linux-x86_64:DJPro_${VERSION}_amd64.AppImage"
+          )
+          plataformas='{}'
+          for item in "${mapa[@]}"; do
+            chave="${item%%:*}"; arquivo="${item#*:}"
+            if [ ! -f "$arquivo.sig" ]; then
+              echo "::error::Sem assinatura para $arquivo; o app dessa plataforma não conseguiria atualizar."
+              exit 1
+            fi
+            plataformas=$(jq -c --arg k "$chave" --arg url "$base/$arquivo" --rawfile sig "$arquivo.sig" \
+              '. + {($k): {signature: ($sig | rtrimstr("\n")), url: $url}}' <<<"$plataformas")
+          done
+          jq -n --arg v "$VERSION" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$plataformas" \
+            '{version: $v, notes: "", pub_date: $d, platforms: $p}' > ../latest.json
+          cd ..
+          cat latest.json
+          if ! gh release view atualizador >/dev/null 2>&1; then
+            gh release create atualizador --prerelease --target "$GITHUB_SHA" \
+              --title "Canal de atualização (não baixe daqui)" \
+              --notes "Arquivo lido pelo próprio DJPro para avisar de versões novas. Baixe o instalador na release da versão."
+          fi
+          gh release upload atualizador latest.json --clobber

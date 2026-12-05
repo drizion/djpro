@@ -36,6 +36,11 @@ export type WorkspaceConfig = {
 
 export type WorkspaceDto = { file: string; config: WorkspaceConfig };
 export type AppInfo = { version: string; locale: string };
+/** Versão nova achada nas Releases do GitHub (`src-tauri/src/updater.rs`). */
+export type UpdateInfo = { version: string; current: string; notes: string | null; can_install: boolean };
+export type UpdateProgress = { downloaded: number; total: number | null };
+/** Relatórios de erro: `available` = o build tem destino; `consent` = escolha do DJ. */
+export type TelemetryState = { available: boolean; consent: 'unset' | 'on' | 'off' };
 export type IntegrationDto = { id: string; name: string; available: boolean };
 export type FolderPreview = { audio_files: number; bytes: number };
 
@@ -621,6 +626,14 @@ export function isIpcError(e: unknown): e is IpcError {
 
 export const ipc = {
   appInfo: () => invoke<AppInfo>('app_info'),
+  updateCheck: () => invoke<UpdateInfo | null>('update_check'),
+  updateInstall: () => invoke<void>('update_install'),
+  updateRestart: () => invoke<void>('update_restart'),
+  updateOpenReleases: () => invoke<void>('update_open_releases'),
+  telemetryState: () => invoke<TelemetryState>('telemetry_state'),
+  telemetrySet: (enabled: boolean) => invoke<void>('telemetry_set', { enabled }),
+  telemetryReportFrontend: (kind: string, message: string, stack: string | null) =>
+    invoke<void>('telemetry_report_frontend', { kind, message, stack }),
   workspaceCreate: (file: string, name: string) =>
     invoke<WorkspaceDto>('workspace_create', { file, name }),
   workspaceOpen: (file: string) => invoke<WorkspaceDto>('workspace_open', { file }),
@@ -911,4 +924,9 @@ export async function onScanEvents(handlers: {
     listen<IpcError>('scan://failed', (e) => handlers.failed(e.payload)),
   ]);
   return () => offs.forEach((off) => off());
+}
+
+/** Progresso do download da atualização. */
+export function onUpdateProgress(handler: (p: UpdateProgress) => void): Promise<UnlistenFn> {
+  return listen<UpdateProgress>('update://progress', (e) => handler(e.payload));
 }

@@ -100,7 +100,19 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 - Texto fixo das notas em `.github/release-notes.md` (`{{VERSION}}` é substituído); a lista de mudanças é gerada pelo GitHub a partir dos commits/PRs desde a tag anterior.
 - `0.x` e tags com sufixo (`-beta.1`) saem como pré-lançamento.
 - Passo a passo: subir a versão nos dois arquivos (e no `Cargo.lock`, via `cargo check`), fazer commit em `main`, `git tag vX.Y.Z && git push origin vX.Y.Z`. Para refazer uma release com a mesma tag: *Actions → Release → Run workflow* informando a tag.
-- Ainda sem assinatura de código (Windows/Apple) nem Tauri updater; o macOS recebe assinatura ad hoc. Flatpak fica para depois (spec §18 "Distribuição").
+- Cada instalador sai com uma assinatura do Tauri updater (`.sig`, segredo `TAURI_SIGNING_PRIVATE_KEY`); ao publicar, o workflow gera o `latest.json` e o envia à release fixa `atualizador`. Passo a passo, segredos e chaves: `docs/RELEASE.md`.
+- Ainda sem assinatura de código (Windows/Apple); o macOS recebe assinatura ad hoc. Flatpak fica para depois (spec §18 "Distribuição").
+
+### Atualização do app
+- `app/src-tauri/src/updater.rs` (plugin `tauri-plugin-updater`): comandos `update_check`, `update_install` (evento `update://progress`), `update_restart` e `update_open_releases`. O download e a conferência da assinatura acontecem no Rust; a UI só mostra o aviso (`UpdateBanner`, `stores/update.svelte.ts`) e o estado em Ajustes.
+- O sistema e a arquitetura são escolhidos pelo plugin a partir das chaves do `latest.json` (`windows-x86_64`, `darwin-aarch64`…). Fora de AppImage no Linux o app não se atualiza (`can_install = false`) e oferece a página da versão.
+- O endpoint fica em `plugins.updater.endpoints` (`tauri.conf.json`); a CSP não precisa mudar, pois a rede é usada só pelo Rust.
+
+### Telemetria
+- `app/src-tauri/src/telemetry.rs` (Sentry, plano gratuito): só `ERROR`/`WARN` do `tracing` e pânicos, só com consentimento (pergunta no passeio inicial, ajustável em Ajustes; escolha em `telemetria.json` na pasta de configuração do app) e só em builds com `DJPRO_SENTRY_DSN`.
+- Nada de uso, telas ou conteúdo da biblioteca. `scrub` troca caminhos de arquivo por `<caminho>`; usuário, nome da máquina, caminhos de compilação e contexto de código são removidos em `before_send`. Limite de 40 eventos por execução, sem repetir a mensagem.
+- Ao registrar `warn!`/`error!`, não inclua título, artista ou caminho de faixa na mensagem: o filtro é uma segunda barreira, não a primeira.
+- Erros da interface (`window.onerror`, promessas rejeitadas) vão por `telemetry_report_frontend` para o mesmo canal.
 
 ## Decisões
 
