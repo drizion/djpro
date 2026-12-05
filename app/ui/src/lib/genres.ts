@@ -108,3 +108,22 @@ export function tagText(mode: GenreTagMode, genre: string, family: string | unde
   if (!family || mode === 'style') return genre;
   return mode === 'family' ? family : `${family}; ${shortStyleName(genre, family)}`;
 }
+
+/**
+ * Os gêneros mais prováveis de uma sugestão, do mais para o menos provável: o palpite (sempre
+ * primeiro) e as alternativas (`[[nome, confiança], …]` em JSON) com confiança de pelo menos `min`.
+ */
+export function genreChoices(guess: string, confidence: number, alternativesJson: string | null, max = 3, min = 0.05): { name: string; confidence: number }[] {
+  let alts: [string, number][] = [];
+  try {
+    alts = alternativesJson ? (JSON.parse(alternativesJson) as [string, number][]) : [];
+  } catch {
+    alts = [];
+  }
+  const rest = alts
+    .filter(([name, c]) => c >= min && name.toLowerCase() !== guess.toLowerCase())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, max - 1)
+    .map(([name, c]) => ({ name, confidence: c }));
+  return [{ name: guess, confidence }, ...rest];
+}

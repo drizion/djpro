@@ -235,22 +235,22 @@ fn visible(
     families.sort_by(|a, b| b.1.total_cmp(&a.1));
     let allowed = |gi: usize| !rejected.contains(&(track, t.names[gi].to_lowercase()));
     for (key, family_confidence) in families {
-        let mut leaves = g
+        let Some((best, confidence)) = g
             .ranked
             .iter()
             .copied()
-            .filter(|&(gi, _)| t.family_of[gi].to_lowercase() == key && allowed(gi));
-        let Some((best, confidence)) = leaves.next() else {
+            .find(|&(gi, _)| t.family_of[gi].to_lowercase() == key && allowed(gi))
+        else {
             continue;
         };
         let family = t.family_of[best].clone();
-        let alternatives = leaves
-            .chain(
-                g.ranked
-                    .iter()
-                    .copied()
-                    .filter(|&(gi, _)| t.family_of[gi].to_lowercase() != key && allowed(gi)),
-            )
+        // As alternativas são os próximos mais votados, de qualquer família: o DJ vê o que mais
+        // perto ficou, mesmo que seja de outra família.
+        let alternatives = g
+            .ranked
+            .iter()
+            .copied()
+            .filter(|&(gi, _)| gi != best && allowed(gi))
             .take(3)
             .map(|(gi, c)| (t.names[gi].clone(), c))
             .collect();
@@ -1130,6 +1130,8 @@ mod tests {
             g.alternatives.iter().any(|a| a.0.starts_with("Funk ")),
             "{g:?}"
         );
+        // As alternativas vêm dos mais para os menos votados, de qualquer família.
+        assert!(g.alternatives.windows(2).all(|w| w[0].1 >= w[1].1), "{g:?}");
         // Acerta a família sempre, mas o estilo só às vezes.
         assert!(t.family_accuracy > 0.95, "{}", t.family_accuracy);
         assert!(t.accuracy < t.family_accuracy);

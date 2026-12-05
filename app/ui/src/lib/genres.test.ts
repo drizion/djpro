@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GenreCount } from './ipc';
-import { displayName, familyOf, genreLabel, shortStyleName, stylesOf, suggestFamilies, tagText, treeTracks } from './genres';
+import { displayName, genreChoices, familyOf, genreLabel, shortStyleName, stylesOf, suggestFamilies, tagText, treeTracks } from './genres';
 
 let next = 1;
 const g = (name: string, tracks = 0, extra: Partial<GenreCount> = {}): GenreCount => ({
@@ -82,5 +82,17 @@ describe('tagText', () => {
     expect(tagText('family-style', 'Funk Bruxaria', 'Funk')).toBe('Funk; Bruxaria');
     expect(tagText('family', 'Funk Bruxaria', 'Funk')).toBe('Funk');
     expect(tagText('family', 'House', undefined)).toBe('House');
+  });
+});
+
+describe('genreChoices', () => {
+  it('mostra o palpite e os 2 mais prováveis em seguida, do maior para o menor', () => {
+    const c = genreChoices('Funk Berimbau', 0.64, JSON.stringify([['Funk Techno', 0.06], ['Funk Rítmado', 0.22], ['House', 0.09]]));
+    expect(c.map((x) => x.name)).toEqual(['Funk Berimbau', 'Funk Rítmado', 'House']);
+  });
+
+  it('ignora o que quase não tem chance e repetições do palpite', () => {
+    const c = genreChoices('House', 0.8, JSON.stringify([['house', 0.5], ['Techno', 0.02]]));
+    expect(c.map((x) => x.name)).toEqual(['House']);
   });
 });

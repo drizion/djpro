@@ -35,8 +35,8 @@ const PREVIEW_START = 0.3;
 const PREFETCH = 3;
 /** Quantas faixas à frente já ganham sugestão de gênero e de BPM. */
 const AHEAD = 3;
-/** A cada tantas decisões de gênero o modelo é refeito, para as próximas sugestões já o refletirem. */
-const REFIT_EVERY = 10;
+/** Depois da última escolha de gênero, espera isto antes de refazer o modelo (agrupa escolhas seguidas). */
+const REFIT_DELAY_MS = 2500;
 
 export type Decision = { id: number; kind: 'genre' | 'rating' | 'remove' | 'bpm'; value: string | null };
 
@@ -52,6 +52,8 @@ export const gar = $state({
   shuffle: localStorage.getItem('djpro.garimpo.shuffle') === '1',
   /** Sugere gênero e BPM sozinho, da faixa atual e das próximas (spec §12). */
   autoSuggest: localStorage.getItem('djpro.garimpo.autoSuggest') !== '0',
+  /** Refaz o treino do modelo depois de cada gênero escolhido (as próximas sugestões aprendem). */
+  learn: localStorage.getItem('djpro.garimpo.learn') !== '0',
   /** Faixas cujas sugestões estão sendo preparadas agora (a tela mostra "analisando"). */
   preparing: [] as number[],
   decisions: [] as Decision[],
@@ -235,16 +237,28 @@ export function setShowMarked(on: boolean): void {
   void start();
 }
 
-let genreDecisions = 0;
+let refitTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Liga/desliga o treino do modelo com as escolhas de gênero feitas aqui. */
+export function setLearn(on: boolean): void {
+  gar.learn = on;
+  localStorage.setItem('djpro.garimpo.learn', on ? '1' : '0');
+  if (!on) clearTimeout(refitTimer);
+}
 
 function record(d: Decision): void {
   gar.decisions.push(d);
-  // O DJ acabou de ensinar o módulo: de tempos em tempos o modelo é refeito em segundo plano.
-  if (d.kind === 'genre' && ++genreDecisions % REFIT_EVERY === 0) {
-    void ipc
-      .genreModelRefresh()
-      .then(() => schedulePrep())
-      .catch((e: unknown) => console.error(e));
+  // O gênero escolhido já vale como confirmado. Com "treinar" ligado, o modelo é refeito em
+  // segundo plano logo depois (várias escolhas seguidas viram um treino só), e as próximas
+  // sugestões já refletem o que o DJ acabou de ensinar.
+  if (d.kind === 'genre' && gar.learn) {
+    clearTimeout(refitTimer);
+    refitTimer = setTimeout(() => {
+      void ipc
+        .genreModelRefresh()
+        .then(() => schedulePrep())
+        .catch((e: unknown) => console.error(e));
+    }, REFIT_DELAY_MS);
   }
 }
 

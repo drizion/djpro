@@ -17,6 +17,7 @@
   import {
     bpmPref,
     bpmRanges,
+    genreChoices,
     genreSuggestionFor,
     lib,
     onBpmDone,
@@ -49,6 +50,7 @@
     nextRow,
     prev,
     setAutoSuggest,
+    setLearn,
     setAutoplay,
     setPrepRange,
     setShowMarked,
@@ -388,6 +390,10 @@
                 <span><b>{t('gar-auto-suggest')}</b><small>{t('gar-auto-suggest-hint')}</small></span>
               </label>
               <label class="opt">
+                <input type="checkbox" checked={gar.learn} onchange={(e) => setLearn(e.currentTarget.checked)} />
+                <span><b>{t('gar-learn')}</b><small>{t('gar-learn-hint')}</small></span>
+              </label>
+              <label class="opt">
                 <input type="checkbox" checked={gar.shuffle} onchange={(e) => setShuffle(e.currentTarget.checked)} />
                 <span><b>{t('gar-shuffle')}</b><small>{t('gar-shuffle-hint')}</small></span>
               </label>
@@ -605,9 +611,16 @@
                         ? t('genre-sug-swap-hint', { current: row.genre, percent: Math.round(gsug.confidence * 100) })
                         : t('genre-sug-hint', { percent: Math.round(gsug.confidence * 100) })}
                     >
-                      <Icon name="sparkle" size={12} />{suggestionText(gsug)}
+                      <Icon name="sparkle" size={12} />{labelOf(suggestionText(gsug))}
                       <span class="num conf">{Math.round(gsug.confidence * 100)}%</span>
                     </span>
+                    <!-- Os outros mais prováveis: um toque escolhe o gênero (e já vale como confirmado). -->
+                    {#each genreChoices(gsug).slice(1) as alt (alt.name)}
+                      <button class="chip small altchip" title={t('gar-genre-alt-hint', { name: alt.name, percent: Math.round(alt.confidence * 100) })} onclick={() => setGenre(alt.name)}>
+                        {labelOf(alt.name)}
+                        <span class="num conf">{Math.round(alt.confidence * 100)}%</span>
+                      </button>
+                    {/each}
                     <button class="chip small okchip" title="{t('bpm-accept')} (S)" onclick={acceptGenreSuggestion}>
                       <Icon name="check" size={12} stroke={2.5} />{row.genre ? t('genre-sug-swap') : t('bpm-accept')}<kbd>S</kbd>
                     </button>
@@ -1042,6 +1055,13 @@
   }
   .chip.okchip {
     color: var(--accent);
+  }
+  .chip.altchip {
+    color: var(--text-muted);
+    border-style: dashed;
+  }
+  .chip.altchip:hover {
+    color: var(--text);
   }
   .chip.sugchip {
     color: var(--accent);

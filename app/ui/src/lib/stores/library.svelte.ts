@@ -2,6 +2,7 @@
  * Estado da Biblioteca (spec §10): consulta, páginas carregadas para a tabela virtualizada,
  * seleção, gêneros, edição e desfazer/refazer (spec §4.4).
  */
+import { genreChoices as pureChoices } from '../genres';
 import {
   artworkThumbUrl,
   ipc,
@@ -778,6 +779,10 @@ export const highConfidenceGenres = (): PendingSuggestion[] =>
 
 /** Valor de texto de uma sugestão (`"House"` em JSON → `House`). */
 export const suggestionText = keyValue;
+
+/** Os gêneros mais prováveis de uma sugestão de gênero (palpite e alternativas), do maior para o menor. */
+export const genreChoices = (s: PendingSuggestion, max = 3): { name: string; confidence: number }[] =>
+  pureChoices(suggestionText(s), s.confidence, s.alternatives_json, max);
 
 /** Alternativas de uma sugestão de texto (tom, gênero), do JSON `[[valor, confiança], …]`. */
 export function textAlternatives(s: PendingSuggestion, min = 0.15): string[] {

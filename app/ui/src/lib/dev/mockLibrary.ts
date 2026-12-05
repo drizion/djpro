@@ -277,13 +277,18 @@ function guessFor(t: TrackRow): GenreGuess | null {
     genre = t.genre && names.some((n) => lower(n) === lower(t.genre)) ? t.genre : names[t.id % names.length]!;
     confidence = 0.55 + (t.id % 5) * 0.08;
   }
-  const alt = others(genre)[t.id % Math.max(1, others(genre).length)];
+  // Os próximos mais votados, do mais perto para o mais longe (como o app de verdade).
+  const rest = others(genre);
+  const alternatives = [0.25, 0.14, 0.07].flatMap((c, n): [string, number][] => {
+    const name = rest[(t.id + n) % Math.max(1, rest.length)];
+    return name && !(n > 0 && rest.length <= n) ? [[name, c]] : [];
+  });
   const family = familyName(genre);
   const has_styles = styled(family);
   return {
     genre,
     confidence,
-    alternatives: alt ? [[alt, 0.25]] : [],
+    alternatives,
     family,
     // Com estilos, a família é quase certa mesmo quando o estilo está dividido.
     family_confidence: has_styles ? Math.min(0.98, 0.88 + (t.id % 10) * 0.01) : confidence,
