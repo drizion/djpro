@@ -158,6 +158,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           # Destino dos relatórios de erro (opcional: vazio = build sem telemetria).
           DJPRO_SENTRY_DSN: ${{ secrets.DJPRO_SENTRY_DSN }}
+          # Destino da contagem anônima de uso (opcional: vazio = build sem a opção).
+          DJPRO_STATS_URL: ${{ secrets.DJPRO_STATS_URL }}
         run: pnpm --dir app/ui tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --ci
 
       - name: Anexar à release

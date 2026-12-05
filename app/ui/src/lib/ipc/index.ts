@@ -41,6 +41,8 @@ export type UpdateInfo = { version: string; current: string; notes: string | nul
 export type UpdateProgress = { downloaded: number; total: number | null };
 /** Relatórios de erro: `available` = o build tem destino; `consent` = escolha do DJ. */
 export type TelemetryState = { available: boolean; consent: 'unset' | 'on' | 'off' };
+/** Contagem anônima de uso (`src-tauri/src/usage.rs`): mesma forma da telemetria. */
+export type UsageState = TelemetryState;
 export type IntegrationDto = { id: string; name: string; available: boolean };
 export type FolderPreview = { audio_files: number; bytes: number };
 
@@ -634,6 +636,8 @@ export const ipc = {
   updateOpenReleases: () => invoke<void>('update_open_releases'),
   telemetryState: () => invoke<TelemetryState>('telemetry_state'),
   telemetrySet: (enabled: boolean) => invoke<void>('telemetry_set', { enabled }),
+  usageState: () => invoke<UsageState>('usage_state'),
+  usageSet: (enabled: boolean) => invoke<void>('usage_set', { enabled }),
   telemetryReportFrontend: (kind: string, message: string, stack: string | null) =>
     invoke<void>('telemetry_report_frontend', { kind, message, stack }),
   workspaceCreate: (file: string, name: string) =>

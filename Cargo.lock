@@ -953,6 +953,7 @@ dependencies = [
  "jiff 1.0.3",
  "open",
  "rayon",
+ "reqwest",
  "rusqlite",
  "sentry",
  "serde",
@@ -966,6 +967,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "trash",
+ "uuid",
  "walkdir",
 ]
 

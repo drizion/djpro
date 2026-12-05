@@ -34,6 +34,7 @@ mod state;
 mod tags;
 mod telemetry;
 mod updater;
+mod usage;
 mod waveform;
 
 use tauri::Manager;
@@ -58,6 +59,7 @@ pub fn run() {
             app.manage(state::AppState::default());
             app.manage(updater::PendingUpdate::default());
             telemetry::init(app.handle());
+            usage::init(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -71,6 +73,8 @@ pub fn run() {
             telemetry::telemetry_state,
             telemetry::telemetry_set,
             telemetry::telemetry_report_frontend,
+            usage::usage_state,
+            usage::usage_set,
             commands::workspace_create,
             commands::workspace_open,
             commands::workspace_current,
