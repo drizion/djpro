@@ -174,4 +174,13 @@ docs/          especificação e arquitetura
 
 ## Licença
 
-Ainda não definida: o código é de uso privado do autor por enquanto. O codificador de MP3 (LAME) é LGPL-3.0, usado como biblioteca; veja a nota na especificação (§18).
+O DJPro é software livre, sob a **[GNU GPL v3 ou posterior](LICENSE)**. Você pode usar, estudar, modificar e distribuir, desde que qualquer versão distribuída continue sob a mesma licença e com o código-fonte aberto.
+
+O autor mantém todos os direitos sobre o código original e pode oferecer versões com outros termos (por exemplo, uma edição paga). Por isso, quem contribui com código concorda com o [CLA](CLA.md); veja [CONTRIBUTING.md](CONTRIBUTING.md). O codificador de MP3 (LAME) é LGPL-3.0, usado como biblioteca (spec §18).
+
+- [Privacidade](docs/PRIVACIDADE.md): o que o app envia e o que nunca envia.
+- [Assinatura de código](docs/ASSINATURA.md): quem assina e aprova os instaladores.
+
+<!-- Depois que o SignPath Foundation aprovar o pedido (docs/ASSINATURA.md), publique esta linha:
+Assinatura de código gratuita fornecida pela [SignPath.io](https://signpath.io), certificado da [SignPath Foundation](https://signpath.org).
+-->

@@ -1449,6 +1449,6 @@ Mobile (Android/iOS) focado no Garimpo; integrações Serato, VirtualDJ, Engine 
 | 4 | WAV também é suportado por XDJs mais novos — manter conversão como padrão? | Sim, mas o resultado do scan mostra o equipamento alvo e permite desligar |
 | 5 | Modelo de gênero: treinar próprio ou usar modelo pré-treinado? | Começar com embeddings pré-treinados de licença permissiva + kNN sobre as classificações do usuário; avaliar licenças antes |
 | 6 | Escrever direto no banco do Rekordbox 6/7 | Descartado: o DJPro nunca escreve em arquivos do Rekordbox (§14.2.1); XML é o caminho suportado pelo próprio Rekordbox |
-| 7 | Modelo de negócio (gratuito, pago, freemium) | Definir antes da Fase 2; impacta licenças (LAME/LGPL, modelos ML) |
+| 7 | Modelo de negócio (gratuito, pago, freemium) | Decidido em 2026-12: o código é GPL-3.0-or-later e o autor, único detentor dos direitos (contribuições entram sob o CLA), pode lançar uma edição paga à parte. Dependências copyleft (LAME/LGPL) e modelos de ML precisam ser reavaliados antes de qualquer edição fechada |
 | 8 | O que o Rekordbox faz ao reimportar a mesma pasta `DJPro` no XML (duplica, atualiza ou ignora)? | Testar nas versões 6 e 7 antes de liberar (§14.2.6) |
 | 9 | O DJPro deve oferecer cópia somente-leitura da pasta de dados do Rekordbox como backup extra? | Não no início: o backup oficial do Rekordbox é obrigatório no checklist; reavaliar depois |

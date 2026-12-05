@@ -45,7 +45,9 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY < $HOME\.djpro-signing\updater.key
 
 1. Crie uma conta em sentry.io (plano **Developer**, gratuito) e um projeto da plataforma **Rust**.
 2. Copie o **DSN** (*Settings → Client Keys*) para o segredo `DJPRO_SENTRY_DSN`.
-3. Em *Alerts*, crie um alerta de e-mail para "novo problema" se quiser ser avisado.
+3. Em *Settings → Security & Privacy* do projeto, ligue **Prevent Storing of IP Addresses**: a
+   política de privacidade (`docs/PRIVACIDADE.md`) afirma que o IP não é guardado.
+4. Em *Alerts*, crie um alerta de e-mail para "novo problema" se quiser ser avisado.
 
 Cada relatório traz a versão do app (`release`), o sistema operacional e a versão, a arquitetura e a
 versão do WebView (tags `os`, `arch`, `webview`, `app_version`), o que permite filtrar por plataforma.
