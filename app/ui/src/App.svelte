@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ContextMenu from './lib/components/ContextMenu.svelte';
   import Toasts from './lib/components/Toasts.svelte';
   import Tour from './lib/components/Tour.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
@@ -78,3 +79,4 @@
 <UpdateBanner />
 <Toasts />
 <Tour />
+<ContextMenu />

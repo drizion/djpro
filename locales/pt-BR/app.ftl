@@ -83,3 +83,35 @@ tour-train-title = O DJPro aprende com você
 tour-train-text = Cada gênero que você confirma ensina o modelo, e quanto mais você confirma, mais ele acerta. Dentro do Garimpo, a aba Treinar confirma faixas em lote e a aba Revisar mostra o que ele sugeriu.
 tour-done-title = Tudo pronto
 tour-done-text = Para rever este passeio, abra Ajustes e escolha Ver o passeio. Boas garimpadas!
+
+## Menus de contexto (clique direito)
+menu-cut = Recortar
+menu-copy = Copiar
+menu-paste = Colar
+menu-select-all = Selecionar tudo
+menu-tracks = { $count } faixas selecionadas
+menu-play = Tocar
+menu-similar = Encontrar parecidas
+menu-history = Histórico do arquivo
+menu-reveal = Mostrar na pasta
+menu-confirm-genre = Confirmar o gênero
+menu-mark-review = Marcar para remover
+menu-unmark-review = Tirar de Para revisar
+menu-marked-review = { $count ->
+    [one] 1 faixa foi para a lista Para revisar. Nada foi apagado.
+   *[other] { $count } faixas foram para a lista Para revisar. Nada foi apagado.
+  }
+menu-unmarked-review = { $count ->
+    [one] 1 faixa saiu da lista Para revisar.
+   *[other] { $count } faixas saíram da lista Para revisar.
+  }
+menu-genre-favorite = Favoritar gênero
+menu-genre-unfavorite = Tirar dos favoritos
+menu-genre-show = Mostrar as faixas
+menu-genre-manage = Gerenciar gêneros…
+menu-smart-open = Abrir lista
+menu-smart-rename = Renomear
+menu-smart-delete = Excluir lista
+menu-folder-show = Mostrar as faixas da pasta
+menu-folder-reveal = Abrir no gerenciador de arquivos
+menu-folder-remove = Remover da biblioteca…

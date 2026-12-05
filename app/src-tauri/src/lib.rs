@@ -26,6 +26,7 @@ mod manifest;
 mod playlists;
 mod rekordbox;
 mod relocate;
+mod reveal;
 mod scan;
 mod signature;
 mod similar;
@@ -61,6 +62,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            reveal::track_reveal,
+            reveal::folder_reveal,
             updater::update_check,
             updater::update_install,
             updater::update_restart,
