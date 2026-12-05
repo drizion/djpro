@@ -6,10 +6,13 @@
   import { TOUR_STEPS, cardPosition, type Rect } from '../tour';
   import { finishTour, nextStep, prevStep, tour } from '../stores/tour.svelte';
   import { telemetry } from '../stores/telemetry.svelte';
+  import { usage } from '../stores/usage.svelte';
 
   const step = $derived(TOUR_STEPS[tour.index] ?? TOUR_STEPS[0]!);
   const last = $derived(tour.index === TOUR_STEPS.length - 1);
   const askReports = $derived(!!step.telemetry && telemetry.available && telemetry.consent === 'unset');
+
+  const askUsage = $derived(!!step.telemetry && usage.available && usage.consent === 'unset');
 
   let rect = $state<Rect | null>(null);
   let view = $state({ width: window.innerWidth, height: window.innerHeight });
@@ -84,6 +87,12 @@
           <label class="reports">
             <input type="checkbox" bind:checked={tour.sendReports} />
             <span><b>{t('tour-reports')}</b><small>{t('tour-reports-hint')}</small></span>
+          </label>
+        {/if}
+        {#if askUsage}
+          <label class="reports">
+            <input type="checkbox" bind:checked={tour.sendUsage} />
+            <span><b>{t('tour-usage')}</b><small>{t('tour-usage-hint')}</small></span>
           </label>
         {/if}
         <div class="row">

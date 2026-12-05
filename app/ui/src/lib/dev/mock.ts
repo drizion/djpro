@@ -32,6 +32,7 @@ if (globalThis.__DJPRO_DEMO__) Object.assign(stats, mockLibrary.demoStats());
 
 let ws: WorkspaceDto | null = null;
 let telemetry: 'unset' | 'on' | 'off' = 'unset';
+let usage: 'unset' | 'on' | 'off' = 'unset';
 const params = new URLSearchParams(location.search);
 
 function workspace(name: string, file: string): WorkspaceDto {
@@ -275,6 +276,11 @@ export function installMockBackend(): void {
           return { available: true, consent: telemetry };
         case 'telemetry_set':
           telemetry = a.enabled ? 'on' : 'off';
+          return null;
+        case 'usage_state':
+          return { available: true, consent: usage };
+        case 'usage_set':
+          usage = a.enabled ? 'on' : 'off';
           return null;
         case 'library_query':
           return mockLibrary.query(a.query as TrackQuery);

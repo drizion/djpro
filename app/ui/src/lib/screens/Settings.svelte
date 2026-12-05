@@ -11,6 +11,7 @@
   import { BPM_BATCH_CONFIDENCE, bpmPref, setBpmConfidence, toggleFavoriteBpm } from '../stores/library.svelte';
   import { toast } from '../stores/toast.svelte';
   import { telemetry, loadTelemetry, setTelemetry } from '../stores/telemetry.svelte';
+  import { usage, loadUsage, setUsage } from '../stores/usage.svelte';
   import { checkForUpdates, installUpdate, openReleases, restartApp, upd } from '../stores/update.svelte';
   import { startTour } from '../stores/tour.svelte';
   import { go } from '../stores/router.svelte';
@@ -36,6 +37,7 @@
   let version = $state('');
   onMount(() => {
     void loadTelemetry();
+    void loadUsage();
     void ipc.appInfo().then((i) => (version = i.version)).catch(() => {});
     void ipc.bpmCommon(8).then((c) => (common = c)).catch(() => {});
   });
@@ -118,6 +120,15 @@
           <span class="plabel">{t('tour-reports')}</span>
         </label>
         <p class="muted">{t('settings-reports-hint')}</p>
+      </div>
+    {/if}
+    {#if usage.available}
+      <div class="pref">
+        <label class="check">
+          <input type="checkbox" checked={usage.consent === 'on'} onchange={(e) => setUsage(e.currentTarget.checked)} />
+          <span class="plabel">{t('tour-usage')}</span>
+        </label>
+        <p class="muted">{t('settings-usage-hint')}</p>
       </div>
     {/if}
     <div class="pref">

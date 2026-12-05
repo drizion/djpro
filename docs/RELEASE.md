@@ -34,6 +34,7 @@ Depois cole o conteúdo de `updater.key.pub` em `plugins.updater.pubkey`.
 | `TAURI_SIGNING_PRIVATE_KEY` | conteúdo inteiro de `updater.key` | sim (a release falha sem ele) |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | senha da chave, se houver (a atual não tem) | só com senha |
 | `DJPRO_SENTRY_DSN` | DSN do projeto no Sentry (item 1.3) | não: sem ele o app sai sem relatórios de erro |
+| `DJPRO_STATS_URL` | URL que recebe a contagem anônima de uso (item 1.4) | não: sem ele o app sai sem a opção de contagem |
 
 Pela linha de comando, sem expor o valor no terminal:
 
@@ -53,6 +54,18 @@ Cada relatório traz a versão do app (`release`), o sistema operacional e a ver
 versão do WebView (tags `os`, `arch`, `webview`, `app_version`), o que permite filtrar por plataforma.
 O plano gratuito aceita cerca de 5 mil eventos por mês; o app limita 40 eventos por execução e não
 repete a mesma mensagem. Detalhes de privacidade em `docs/ARQUITETURA.md` (Telemetria).
+
+### 1.4 Contagem anônima de uso (opcional)
+
+Sem este passo o app não pergunta nem envia nada sobre uso. Para ligar:
+
+1. Monte um servidor que receba um `POST` JSON `{id, version, os, arch}` e guarde uma linha por
+   instalação por dia **sem registrar o IP**. `docs/exemplos/contador-worker.js` traz um exemplo
+   para Cloudflare Workers + D1 (plano gratuito), com as consultas SQL de pessoas ativas.
+2. Coloque a URL do servidor no segredo `DJPRO_STATS_URL`.
+3. Builds de desenvolvimento (`tauri dev`) nunca enviam, mesmo com a opção ligada.
+
+O que o app envia e como o DJ liga ou desliga está em `docs/PRIVACIDADE.md` (seção 3).
 
 ## 2. Publicar uma versão
 

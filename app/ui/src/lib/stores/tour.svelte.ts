@@ -1,20 +1,24 @@
 /** Estado do passeio de boas-vindas (passos em `tour.ts`, tela em `components/Tour.svelte`). */
 import { TOUR_STEPS, TOUR_VERSION, isSeen } from '../tour';
 import { loadTelemetry, setTelemetry, telemetry } from './telemetry.svelte';
+import { loadUsage, setUsage, usage } from './usage.svelte';
 
 const KEY = 'djpro.tour.seen';
 
-export const tour = $state<{ active: boolean; index: number; sendReports: boolean }>({
+export const tour = $state<{ active: boolean; index: number; sendReports: boolean; sendUsage: boolean }>({
   active: false,
   index: 0,
   sendReports: true,
+  // A contagem de uso começa desmarcada: só conta quem escolhe de propósito.
+  sendUsage: false,
 });
 
 /** Abre o passeio. Chamado na primeira vez que a biblioteca aparece e por Ajustes. */
 export async function startTour(): Promise<void> {
-  await loadTelemetry();
+  await Promise.all([loadTelemetry(), loadUsage()]);
   tour.index = 0;
   tour.sendReports = telemetry.consent !== 'off';
+  tour.sendUsage = usage.consent === 'on';
   tour.active = true;
 }
 
@@ -24,10 +28,11 @@ export function maybeStartTour(): void {
   setTimeout(() => void startTour(), 900);
 }
 
-/** Grava a escolha dos relatórios, se ainda não havia uma, e marca o passeio como visto. */
+/** Grava as escolhas de relatórios e de contagem, se ainda não havia, e marca o passeio como visto. */
 export function finishTour(): void {
   localStorage.setItem(KEY, TOUR_VERSION);
   if (telemetry.available && telemetry.consent === 'unset') void setTelemetry(tour.sendReports);
+  if (usage.available && usage.consent === 'unset') void setUsage(tour.sendUsage);
   tour.active = false;
 }
 
