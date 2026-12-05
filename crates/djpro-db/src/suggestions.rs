@@ -13,6 +13,7 @@ use serde::Serialize;
 use crate::{
     Result,
     edit::{self, ActionSummary, Edit, Field},
+    genre_state::GenreState,
 };
 
 /// Faixas que o módulo ainda não analisou nesta versão (`skip_done`) ou todas as pedidas. Com `only_empty`, só as que não têm
@@ -242,6 +243,19 @@ pub fn accept(
     value_override: Option<&str>,
     now: i64,
 ) -> Result<Option<ActionSummary>> {
+    accept_with(conn, suggestion_ids, value_override, false, now)
+}
+
+/// Como [`accept`]. `confirm` diz que o DJ olhou a faixa ao aceitar (ex.: no painel da faixa):
+/// um gênero sugerido nasce **confirmado** e passa a treinar o módulo. Em lote (`false`), fica
+/// "sem revisão" até ele confirmar (spec §11.2.2).
+pub fn accept_with(
+    conn: &mut Connection,
+    suggestion_ids: &[i64],
+    value_override: Option<&str>,
+    confirm: bool,
+    now: i64,
+) -> Result<Option<ActionSummary>> {
     let mut items: Vec<(TrackId, Vec<Edit>)> = Vec::new();
     let mut used = Vec::new();
     let mut module = String::new();
@@ -270,13 +284,14 @@ pub fn accept(
     if items.is_empty() {
         return Ok(None);
     }
-    let action = edit::apply_each(
+    let action = edit::apply_each_with_state(
         conn,
         &items,
         "history-suggestion",
         &Origin::Module(module),
         Some("library"),
         now,
+        confirm.then_some(GenreState::Confirmed),
     )?;
     // Sugestão aceita é marcada mesmo se o valor já era o da faixa (nada a registrar).
     for sid in used {

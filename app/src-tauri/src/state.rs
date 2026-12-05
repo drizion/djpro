@@ -34,6 +34,9 @@ pub(crate) struct AppState {
     pub artwork: Mutex<Option<CancelToken>>,
     /// Busca de faixas ausentes em andamento, se houver.
     pub relocate: Mutex<Option<CancelToken>>,
+    /// Modelo de gênero do último treino (spec §11.2.3): só muda quando o DJ pede ou ao começar
+    /// um lote de treino.
+    pub genre_model: Mutex<Option<std::sync::Arc<crate::genre_train::Trained>>>,
 }
 
 /// Mutex envenenado não deve derrubar o app: recupera o valor interno.

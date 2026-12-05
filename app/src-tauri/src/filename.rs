@@ -180,6 +180,7 @@ mod tests {
             genre_id: None,
             genre: None,
             genre_color: None,
+            genre_state: djpro_db::genre_state::GenreState::File,
             rating: 0,
             bpm: None,
             key: None,

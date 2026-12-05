@@ -59,6 +59,8 @@ export type LibraryStats = {
   missing_artist: number;
   missing_title: number;
   missing_genre: number;
+  /** Com gênero que o DJ ainda não confirmou (não ensina o módulo de gênero). */
+  genre_unconfirmed: number;
   missing_bpm: number;
   low_bitrate: number;
   corrupt: number;
@@ -70,7 +72,18 @@ export type ScanDone = { report: ScanReport; stats: LibraryStats };
 
 // ---- Biblioteca (spec §10) ----
 
-export type View = 'all' | 'no-genre' | 'no-bpm' | 'unreadable' | 'missing' | 'dirty' | 'review';
+export type View =
+  | 'all'
+  | 'no-genre'
+  | 'no-bpm'
+  | 'unreadable'
+  | 'missing'
+  | 'dirty'
+  | 'review'
+  | 'genre-unconfirmed';
+
+/** Quem sustenta o gênero da faixa (spec §11.2.2): só `confirmed` ensina o módulo de gênero. */
+export type GenreState = 'confirmed' | 'file' | 'unreviewed' | 'doubtful';
 export type SortColumn =
   | 'artist'
   | 'title'
@@ -124,6 +137,7 @@ export type TrackRow = {
   genre_id: number | null;
   genre: string | null;
   genre_color: string | null;
+  genre_state: GenreState;
   rating: number;
   bpm: number | null;
   key: string | null;
@@ -244,6 +258,91 @@ export type EnergyOptions = KeyOptions;
 /** Lista inteligente: filtro salvo (JSON da consulta) e quantas faixas tem agora. */
 export type SmartList = { id: number; name: string; query: string; count: number };
 
+/** Palpite do modelo de gênero para uma faixa, já sem os gêneros que o DJ recusou para ela. */
+export type GenreGuess = {
+  genre: string;
+  /** 0 a 1. */
+  confidence: number;
+  alternatives: [string, number][];
+};
+
+/** Um gênero no painel do modelo (spec §11.2.3). */
+export type ModelGenre = {
+  id: number;
+  name: string;
+  color: string;
+  confirmed: number;
+  doubtful: number;
+  /** Já tem confirmadas o bastante para ser sugerido. */
+  suggestable: boolean;
+};
+
+export type ModelStatus = {
+  /** Há modelo treinado para palpitar. */
+  ready: boolean;
+  /** Acerto estimado só sobre as confirmadas (0 a 1); muda a cada treino do modelo. */
+  accuracy: number;
+  learned: number;
+  min_per_genre: number;
+  genres: ModelGenre[];
+  /** Pares de gêneros que o modelo troca entre si. */
+  confusions: { a: string; b: string; tracks: number }[];
+  confirmed: number;
+  unconfirmed: number;
+};
+
+/** Por que o app escolheu a faixa: faltam exemplos do gênero, o arquivo discorda ou o modelo está em dúvida. */
+export type TrainWhy = 'seed' | 'disagree' | 'uncertain';
+export type TrainItem = { row: TrackRow; why: TrainWhy; guess: GenreGuess | null };
+
+export type TrainNeighbor = {
+  id: number;
+  title: string | null;
+  artist: string | null;
+  genre: string | null;
+  genre_color: string | null;
+  /** 0 a 1. */
+  similarity: number;
+};
+export type TrainCard = { guess: GenreGuess | null; neighbors: TrainNeighbor[] };
+
+export type ReviewGroup = {
+  id: number;
+  name: string;
+  color: string;
+  total: number;
+  confirmed: number;
+  doubtful: number;
+  unconfirmed: number;
+  /** Das por confirmar, quantas o modelo acha que são de outro gênero. */
+  divergent: number;
+};
+export type ReviewOverview = {
+  model_ready: boolean;
+  confirmed: number;
+  unconfirmed: number;
+  divergent: number;
+  groups: ReviewGroup[];
+};
+export type ReviewMember = { id: number; title: string | null; artist: string | null; bpm: number | null; confidence: number };
+/** "Parecem Funk": as faixas do grupo que o modelo acha de outro gênero. */
+export type ReviewCluster = {
+  genre: string;
+  color: string | null;
+  count: number;
+  avg_confidence: number;
+  members: ReviewMember[];
+};
+export type ReviewDetail = {
+  model_ready: boolean;
+  clusters: ReviewCluster[];
+  /** Sem divergência forte e com o áudio analisado. */
+  agree: number[];
+  /** Sem o áudio analisado: o app não opina. */
+  unanalyzed: number;
+  all: number[];
+};
+
 /** Resultado de "Sugerir gênero" (kNN sobre as faixas já classificadas). */
 export type GenreReport = {
   suggested: number;
@@ -251,6 +350,8 @@ export type GenreReport = {
   genres: number;
   /** Acerto estimado nas faixas já classificadas, 0 a 1. */
   accuracy: number;
+  /** Das sugestões, quantas trocam um gênero ainda não confirmado por outro. */
+  swaps: number;
   not_analyzed: number;
   not_enough: boolean;
 };
@@ -548,6 +649,27 @@ export const ipc = {
   energyStart: (options: EnergyOptions) => invoke<void>('energy_start', { options }),
   energyCancel: () => invoke<void>('energy_cancel'),
   genreSuggest: () => invoke<GenreReport>('genre_suggest'),
+  /** "Está certo": o gênero atual das faixas passa a ser confirmado (ensina o módulo). */
+  genreConfirm: (ids: number[], origin?: 'garimpo', screen?: string) =>
+    invoke<ChangeResult>('genre_confirm', { ids, origin: origin ?? null, screen: screen ?? null }),
+  /** "Errado / amplo demais": o gênero fica duvidoso e deixa de ensinar o módulo. */
+  genreDoubt: (ids: number[], origin?: 'garimpo', screen?: string) =>
+    invoke<ChangeResult>('genre_doubt', { ids, origin: origin ?? null, screen: screen ?? null }),
+  /** Painel do modelo: contagens de agora e o acerto do último treino. */
+  genreModelStatus: () => invoke<ModelStatus>('genre_model_status'),
+  /** Treina o modelo de novo com o que o DJ já confirmou. */
+  genreModelRefresh: () => invoke<ModelStatus>('genre_model_refresh'),
+  /** Próximo lote para ensinar (treina o modelo antes); `focus` = par de gêneros confundidos. */
+  genreTrainQueue: (exclude: number[], focus?: [string, string] | null) =>
+    invoke<TrainItem[]>('genre_train_queue', { exclude, focus: focus ?? null }),
+  /** Palpite e as 3 confirmadas mais parecidas ("por quê"). */
+  genreTrainCard: (id: number) => invoke<TrainCard>('genre_train_card', { id }),
+  /** "Tirar esta faixa do treino": o gênero deixa de ser confirmado, sem trocar. */
+  genreUntrain: (ids: number[]) => invoke<ChangeResult>('genre_untrain', { ids }),
+  /** "Esquecer o treino deste gênero". */
+  genreForget: (genre: number) => invoke<ChangeResult>('genre_forget', { genre }),
+  genreReview: () => invoke<ReviewOverview>('genre_review'),
+  genreReviewGroup: (genre: number) => invoke<ReviewDetail>('genre_review_group', { genre }),
   smartLists: () => invoke<SmartList[]>('smart_lists'),
   smartCreate: (name: string, query: string) => invoke<ChangeResult & { id: number }>('smart_create', { name, query }),
   smartUpdate: (id: number, name: string | null, query: string | null) =>
@@ -557,8 +679,9 @@ export const ipc = {
   trackDrop: (id: number) => invoke<number | null>('track_drop', { id }),
   suggestionsList: (field: Field, minConfidence: number, ids?: number[]) =>
     invoke<PendingSuggestion[]>('suggestions_list', { field, minConfidence, ids: ids ?? null }),
-  suggestionsAccept: (ids: number[], value?: string) =>
-    invoke<ChangeResult>('suggestions_accept', { ids, value: value ?? null }),
+  /** `confirm`: o DJ olhou a faixa ao aceitar, então um gênero sugerido já nasce confirmado. */
+  suggestionsAccept: (ids: number[], value?: string, confirm?: boolean) =>
+    invoke<ChangeResult>('suggestions_accept', { ids, value: value ?? null, confirm: confirm ?? false }),
   suggestionsReject: (ids: number[]) => invoke<void>('suggestions_reject', { ids }),
   exportPreview: (config: ExportConfig, rootName: string, destination?: string, ids?: number[]) =>
     invoke<ExportPreview>('export_preview', { config, rootName, ids: ids ?? null, destination: destination || null }),

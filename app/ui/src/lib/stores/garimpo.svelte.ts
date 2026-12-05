@@ -10,6 +10,8 @@ import {
   reanalyzeBpm,
   refusedBpm,
   applyEdits,
+  confirmGenres,
+  doubtGenres,
   onRowsChanged,
   suggestionFor,
   undo,
@@ -17,8 +19,8 @@ import {
 } from './library.svelte';
 import { loadWaveform, pause, seek, togglePlay, wave } from './waveform.svelte';
 
-export type Filter = 'no-genre' | 'no-rating' | 'no-bpm' | 'all';
-export const FILTERS: Filter[] = ['no-genre', 'no-rating', 'no-bpm', 'all'];
+export type Filter = 'no-genre' | 'genre-unconfirmed' | 'no-rating' | 'no-bpm' | 'all';
+export const FILTERS: Filter[] = ['no-genre', 'genre-unconfirmed', 'no-rating', 'no-bpm', 'all'];
 
 /** Quantas faixas entram na fila de uma sessão (o resto vem numa sessão seguinte). */
 const QUEUE_LIMIT = 2000;
@@ -121,6 +123,8 @@ function queryFor(filter: Filter, offset: number): TrackQuery {
   switch (filter) {
     case 'no-genre':
       return { ...base, view: 'no-genre', search: '' };
+    case 'genre-unconfirmed':
+      return { ...base, view: 'genre-unconfirmed', search: '' };
     case 'no-bpm':
       return { ...base, view: 'no-bpm', search: '' };
     case 'no-rating':
@@ -223,9 +227,30 @@ function record(d: Decision): void {
 
 export async function setGenre(name: string): Promise<void> {
   const row = current();
-  if (!row || !name.trim()) return;
-  await applyEdits([{ field: 'genre', value: name.trim() }], [row.id], 'garimpo');
-  record({ id: row.id, kind: 'genre', value: name.trim() });
+  const value = name.trim();
+  if (!row || !value) return;
+  // Escolher o gênero que a faixa já tem, mas ainda não confirmado, é dizer "está certo".
+  if (row.genre?.toLowerCase() === value.toLowerCase() && row.genre_state !== 'confirmed') {
+    await confirmGenres([row.id], 'garimpo');
+  } else {
+    await applyEdits([{ field: 'genre', value }], [row.id], 'garimpo');
+  }
+  record({ id: row.id, kind: 'genre', value });
+}
+
+/** "Está certo" para o gênero da faixa atual: passa a ensinar o módulo. */
+export async function confirmGenre(): Promise<void> {
+  const row = current();
+  if (!row?.genre || row.genre_state === 'confirmed') return;
+  await confirmGenres([row.id], 'garimpo');
+  record({ id: row.id, kind: 'genre', value: row.genre });
+}
+
+/** "Errado / amplo demais": o gênero fica duvidoso, sem ensinar o módulo, até ser corrigido. */
+export async function doubtGenre(): Promise<void> {
+  const row = current();
+  if (!row?.genre || row.genre_state === 'doubtful') return;
+  await doubtGenres([row.id], 'garimpo');
 }
 
 export async function setRating(n: number): Promise<void> {

@@ -29,6 +29,8 @@ pub struct Labeled {
     pub bpm: Option<f64>,
     /// Índice do gênero (o chamador guarda os nomes).
     pub genre: usize,
+    /// Referência do chamador a esta faixa (ex.: o id), devolvida em [`Model::neighbors`].
+    pub tag: i64,
 }
 
 /// Sugestão para uma faixa.
@@ -48,6 +50,7 @@ pub struct Model {
     mean: Vec<f32>,
     std: Vec<f32>,
     rows: Vec<(Vec<f32>, Option<f64>, usize)>,
+    tags: Vec<i64>,
     genres: usize,
 }
 
@@ -96,13 +99,18 @@ impl Model {
             mean,
             std,
             rows: Vec::new(),
+            tags: Vec::new(),
             genres,
         };
-        model.rows = labeled
+        let kept: Vec<&Labeled> = labeled
             .iter()
             .filter(|l| l.vector.len() == dims && count[l.genre] >= MIN_PER_GENRE)
+            .collect();
+        model.rows = kept
+            .iter()
             .map(|l| (model.unit(&l.vector), l.bpm, l.genre))
             .collect();
+        model.tags = kept.iter().map(|l| l.tag).collect();
         Some(model)
     }
 
@@ -198,6 +206,53 @@ impl Model {
         self.vote(&self.unit(vector), bpm, None)
     }
 
+    /// As `n` faixas classificadas mais parecidas com a faixa: (`tag`, gênero, semelhança 0–1).
+    /// É o "por quê" do palpite: o DJ pode ouvir cada uma.
+    #[must_use]
+    pub fn neighbors(&self, vector: &[f32], bpm: Option<f64>, n: usize) -> Vec<(i64, usize, f32)> {
+        if vector.len() != self.dims {
+            return Vec::new();
+        }
+        let u = self.unit(vector);
+        let mut near: Vec<(f32, usize)> = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (Self::similarity(&u, bpm, r), i))
+            .collect();
+        near.sort_by(|a, b| b.0.total_cmp(&a.0));
+        near.into_iter()
+            .take(n)
+            .map(|(s, i)| (self.tags[i], self.rows[i].2, s.clamp(0.0, 1.0)))
+            .collect()
+    }
+
+    /// Pares de gêneros que o modelo troca entre si nas faixas já classificadas (autoavaliação
+    /// como em [`Model::self_check`]): (gênero real, gênero votado, quantas), os mais comuns primeiro.
+    #[must_use]
+    pub fn confusions(&self, sample: usize) -> Vec<(usize, usize, u32)> {
+        let step = (self.rows.len() / sample.max(1)).max(1);
+        let mut pairs: std::collections::HashMap<(usize, usize), u32> =
+            std::collections::HashMap::new();
+        for (i, (u, bpm, g)) in self.rows.iter().enumerate().step_by(step) {
+            if let Some(guess) = self.vote(u, *bpm, Some(i))
+                && guess.genre != *g
+            {
+                *pairs.entry((*g, guess.genre)).or_default() += 1;
+            }
+        }
+        // (a, b) e (b, a) são o mesmo par para o DJ.
+        let mut merged: std::collections::HashMap<(usize, usize), u32> =
+            std::collections::HashMap::new();
+        for ((a, b), n) in pairs {
+            *merged.entry((a.min(b), a.max(b))).or_default() += n;
+        }
+        let mut out: Vec<(usize, usize, u32)> =
+            merged.into_iter().map(|((a, b), n)| (a, b, n)).collect();
+        out.sort_by(|x, y| y.2.cmp(&x.2).then(x.0.cmp(&y.0)).then(x.1.cmp(&y.1)));
+        out
+    }
+
     /// Quanto o modelo acerta nas faixas que o DJ já classificou, deixando cada uma de fora
     /// do próprio voto (até `sample` faixas, espalhadas pela biblioteca). 0 a 1.
     #[must_use]
@@ -244,11 +299,13 @@ mod tests {
                         vector: around(&HOUSE, i),
                         bpm: Some(124.0),
                         genre: 0,
+                        tag: i64::try_from(i).unwrap() * 2,
                     },
                     Labeled {
                         vector: around(&TECHNO, i),
                         bpm: Some(132.0),
                         genre: 1,
+                        tag: i64::try_from(i).unwrap() * 2 + 1,
                     },
                 ]
             })
@@ -283,6 +340,29 @@ mod tests {
         let g = m.guess(&mid, Some(128.0)).unwrap();
         assert!(g.confidence < 0.7, "{g:?}");
         assert_eq!(g.alternatives.len(), 1);
+    }
+
+    #[test]
+    fn neighbors_explain_the_guess_and_confusions_pair_genres() {
+        let m = fit(&labeled()).unwrap();
+        let n = m.neighbors(&around(&TECHNO, 40), Some(131.0), 3);
+        assert_eq!(n.len(), 3);
+        assert!(
+            n.iter().all(|(tag, genre, _)| *genre == 1 && tag % 2 == 1),
+            "{n:?}"
+        );
+        assert!(n[0].2 >= n[2].2);
+        assert_eq!(m.neighbors(&[1.0], None, 3).len(), 0);
+        // Separados, os gêneros não se confundem; misturando o gênero de algumas faixas, sim.
+        assert_eq!(m.confusions(100).len(), 0);
+        let mut mixed = labeled();
+        for l in mixed.iter_mut().filter(|l| l.genre == 1).take(6) {
+            l.genre = 0;
+        }
+        mixed.extend(labeled().into_iter().filter(|l| l.genre == 1).take(4));
+        let m = fit(&mixed).unwrap();
+        let pairs = m.confusions(100);
+        assert_eq!(pairs.first().map(|p| (p.0, p.1)), Some((0, 1)), "{pairs:?}");
     }
 
     #[test]

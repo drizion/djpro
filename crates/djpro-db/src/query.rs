@@ -12,7 +12,7 @@
 use djpro_core::ids::{GenreId, TrackId};
 use rusqlite::{Connection, ToSql, params};
 
-use crate::Result;
+use crate::{Result, genre_state::GenreState};
 
 /// Visões fixas da navegação lateral.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
@@ -28,6 +28,8 @@ pub enum View {
     Dirty,
     /// Marcadas no Garimpo para revisar/remover.
     Review,
+    /// Com gênero que o DJ ainda não confirmou (do arquivo, sem revisão ou duvidoso).
+    GenreUnconfirmed,
 }
 
 /// Colunas ordenáveis. Lista fechada: nunca interpolar nome de coluna vindo da UI.
@@ -105,6 +107,8 @@ pub struct TrackRow {
     pub genre_id: Option<GenreId>,
     pub genre: Option<String>,
     pub genre_color: Option<String>,
+    /// Quem sustenta o gênero: confirmado pelo DJ, do arquivo, sem revisão ou duvidoso (§11.2).
+    pub genre_state: GenreState,
     pub rating: u8,
     pub bpm: Option<f64>,
     pub key: Option<String>,
@@ -134,7 +138,7 @@ pub struct TrackPage {
 
 const SELECT: &str = "SELECT t.id, t.rel_path, t.title, t.artist, t.album, t.version, t.genre_id,
         g.name, g.color, t.rating, t.bpm, t.musical_key, t.year, t.comment, t.duration_ms,
-        t.format, t.bitrate, t.status, t.dirty, t.review, a.hash, t.energy, t.lufs
+        t.format, t.bitrate, t.status, t.dirty, t.review, a.hash, t.energy, t.lufs, t.genre_state
      FROM track t LEFT JOIN genre g ON g.id = t.genre_id
      LEFT JOIN artwork a ON a.id = t.artwork_id";
 
@@ -149,6 +153,11 @@ fn map_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TrackRow> {
         genre_id: r.get::<_, Option<i64>>(6)?.map(GenreId),
         genre: r.get(7)?,
         genre_color: r.get(8)?,
+        genre_state: r
+            .get::<_, String>(23)
+            .ok()
+            .and_then(|s| GenreState::parse(&s))
+            .unwrap_or(GenreState::File),
         rating: r.get(9)?,
         bpm: r.get(10)?,
         key: r.get(11)?,
@@ -251,6 +260,9 @@ fn where_clause(q: &TrackQuery) -> (String, Vec<Box<dyn ToSql>>) {
         View::NoBpm => conds.push("t.bpm IS NULL".into()),
         View::Dirty => conds.push("t.dirty = 1".into()),
         View::Review => conds.push("t.review = 1".into()),
+        View::GenreUnconfirmed => {
+            conds.push("t.genre_id IS NOT NULL AND t.genre_state != 'confirmed'".into());
+        }
         _ => {}
     }
     if let Some(g) = q.genre {
@@ -924,6 +936,7 @@ mod ipc_contract {
             genre_id: Some(GenreId(2)),
             genre: Some("House".into()),
             genre_color: None,
+            genre_state: GenreState::Confirmed,
             rating: 3,
             bpm: Some(125.0),
             key: None,
@@ -945,6 +958,7 @@ mod ipc_contract {
         assert_eq!(v["lufs"], -8.5);
         assert_eq!(v["id"], 1);
         assert_eq!(v["genre_id"], 2);
+        assert_eq!(v["genre_state"], "confirmed");
         assert_eq!(v["dirty"], true);
         assert_eq!(v["key"], serde_json::Value::Null);
     }

@@ -243,10 +243,11 @@ pub(crate) fn suggestions_accept(
     state: State<'_, AppState>,
     ids: Vec<i64>,
     value: Option<String>,
+    confirm: Option<bool>,
 ) -> IpcResult<ChangeResult> {
     let now = jiff::Timestamp::now().as_second();
     state.with_db(|c| {
-        let a = suggestions::accept(c, &ids, value.as_deref(), now)?;
+        let a = suggestions::accept_with(c, &ids, value.as_deref(), confirm.unwrap_or(false), now)?;
         change_result(c, a)
     })
 }

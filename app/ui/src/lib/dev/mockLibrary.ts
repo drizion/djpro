@@ -7,6 +7,7 @@ import type {
   ChangeResult,
   Edit,
   GenreCount,
+  GenreState,
   Cue,
   CueResult,
   DupGroup,
@@ -17,8 +18,14 @@ import type {
   ExportProfilePatch,
   DupMember,
   Duplicates,
+  GenreGuess,
   GenreResult,
+  ModelStatus,
   PendingSuggestion,
+  ReviewDetail,
+  ReviewOverview,
+  TrainCard,
+  TrainItem,
   ResolveReport,
   HistoryEntry,
   PreviewRow,
@@ -84,7 +91,7 @@ function rand(seed: number): () => number {
 }
 
 const rnd = rand(42);
-const tracks: TrackRow[] = demo ? demo.data.tracks.map((t) => ({ ...t, energy: t.energy ?? null, lufs: t.lufs ?? null })) : Array.from({ length: 2847 }, (_, i) => {
+const tracks: TrackRow[] = demo ? demo.data.tracks.map((t) => ({ ...t, genre_state: t.genre_state ?? 'confirmed', energy: t.energy ?? null, lufs: t.lufs ?? null })) : Array.from({ length: 2847 }, (_, i) => {
   const [title, artist] = SONGS[i % SONGS.length] as [string, string];
   const g = rnd() < 0.32 ? null : (GENRES[Math.floor(rnd() * GENRES.length)] as [string, string]);
   const format = FORMATS[Math.floor(rnd() * FORMATS.length)] as string;
@@ -98,6 +105,8 @@ const tracks: TrackRow[] = demo ? demo.data.tracks.map((t) => ({ ...t, energy: t
     genre_id: g ? GENRES.indexOf(g) + 1 : null,
     genre: g?.[0] ?? null,
     genre_color: g?.[1] ?? null,
+    // Parte já confirmada pelo DJ; o resto veio das tags (hollow na tabela, não treina o detector).
+    genre_state: i % 3 === 0 ? 'confirmed' : 'file',
     rating: rnd() < 0.4 ? 0 : Math.ceil(rnd() * 5),
     bpm: rnd() < 0.7 ? null : 118 + Math.round(rnd() * 12),
     key: KEYS[Math.floor(rnd() * KEYS.length)] ?? null,
@@ -126,7 +135,7 @@ function artworkDto(id: number): Artwork {
   return { id, hash, mime: normalized ? 'image/jpeg' : 'image/png', width: normalized ? 800 : 1400, height: normalized ? 800 : 1400 };
 }
 
-type Change = { id: number; field: Edit['field'] | 'smart' | 'profile'; old: string | null; neu: string | null };
+type Change = { id: number; field: Edit['field'] | 'smart' | 'profile' | 'genre_state'; old: string | null; neu: string | null };
 
 /** Perfis de exportação simulados: id → perfil. */
 const profiles = new Map<number, ExportProfile>();
@@ -159,13 +168,17 @@ function applyChange(c: Change, v: string | null): void {
 type Action = ActionSummary & { changes: Change[]; undone: boolean; at: number };
 const actions: Action[] = [];
 
-function get(t: TrackRow, f: Edit['field']): string | null {
+function get(t: TrackRow, f: Edit['field'] | 'genre_state'): string | null {
   if (f === 'artwork') return t.artwork ? String(artworkId(t.artwork)) : null;
   const v = { genre: t.genre, key: t.key }[f as 'genre' | 'key'] ?? (t as Record<string, unknown>)[f];
   return v == null ? (f === 'rating' ? '0' : null) : String(v);
 }
 
-function set(t: TrackRow, f: Edit['field'], v: string | null): void {
+function set(t: TrackRow, f: Edit['field'] | 'genre_state', v: string | null): void {
+  if (f === 'genre_state') {
+    t.genre_state = (v ?? 'file') as GenreState;
+    return;
+  }
   if (f === 'review') {
     t.review = v === '1';
     return;
@@ -205,6 +218,72 @@ function state(action: ActionSummary | null, ids: number[]): ChangeResult {
 
 let excluded = false;
 
+// ---- Modelo de gênero simulado (Treinar e Revisar) ----
+const MIN_PER_GENRE = 3;
+/** Último treino: confirmadas que entraram, acerto estimado e gêneros que já podem ser palpitados. */
+let model: { confirmed: number; accuracy: number; genres: string[] } | null = null;
+
+const lower = (s: string | null | undefined): string => (s ?? '').toLowerCase();
+
+function confirmedPer(): Map<string, number> {
+  const per = new Map<string, number>();
+  for (const t of tracks) if (t.genre && t.genre_state === 'confirmed') per.set(lower(t.genre), (per.get(lower(t.genre)) ?? 0) + 1);
+  return per;
+}
+
+/** Gêneros que já têm confirmadas o bastante, na hora de treinar. */
+function suggestable(): string[] {
+  const per = confirmedPer();
+  return GENRES.map(([n]) => n).filter((n) => (per.get(lower(n)) ?? 0) >= MIN_PER_GENRE);
+}
+
+function genreTally(): { id: number; name: string; color: string; confirmed: number; doubtful: number }[] {
+  return GENRES.map(([name, color], i) => {
+    const own = tracks.filter((t) => t.status !== 'missing' && lower(t.genre) === lower(name));
+    return {
+      id: i + 1,
+      name,
+      color,
+      total: own.length,
+      confirmed: own.filter((t) => t.genre_state === 'confirmed').length,
+      doubtful: own.filter((t) => t.genre_state === 'doubtful').length,
+    };
+  })
+    .filter((g) => !removedGenres.has(g.id) && g.total > 0)
+    .map(({ total: _total, ...g }) => g);
+}
+
+/** Palpite do último treino para a faixa (determinístico, só para a interface ter o que mostrar). */
+function guessFor(t: TrackRow): GenreGuess | null {
+  const names = model?.genres ?? [];
+  if (names.length < 2) return null;
+  const others = (n: string | null): string[] => names.filter((x) => lower(x) !== lower(n));
+  let genre: string;
+  let confidence: number;
+  if (t.genre && t.id % 4 === 0) {
+    const pool = others(t.genre);
+    genre = pool[t.id % pool.length] ?? names[0]!;
+    confidence = 0.82 + (t.id % 3) * 0.04;
+  } else {
+    genre = t.genre && names.some((n) => lower(n) === lower(t.genre)) ? t.genre : names[t.id % names.length]!;
+    confidence = 0.55 + (t.id % 5) * 0.08;
+  }
+  const alt = others(genre)[t.id % Math.max(1, others(genre).length)];
+  return { genre, confidence, alternatives: alt ? [[alt, 0.25]] : [] };
+}
+
+/** O palpite discorda do gênero atual com folga (a troca só é oferecida acima de 75%). */
+const diverges = (t: TrackRow, g: GenreGuess): boolean => !!t.genre && lower(t.genre) !== lower(g.genre) && g.confidence >= 0.75;
+/** Algumas faixas simuladas ficam sem o áudio analisado: o app não opina sobre elas. */
+const analyzed = (t: TrackRow): boolean => t.id % 17 !== 0;
+const diverging = (t: TrackRow): boolean => {
+  const g = analyzed(t) ? guessFor(t) : null;
+  return !!g && diverges(t, g);
+};
+/** Faixas do gênero ainda por confirmar. */
+const pending = (name: string): TrackRow[] =>
+  tracks.filter((t) => t.status !== 'missing' && lower(t.genre) === lower(name) && t.genre_state !== 'confirmed');
+
 export const mockLibrary = {
   /** Simula a pasta tirada do fluxo: some das telas, mas os dados continuam guardados. */
   setExcluded(on: boolean): void {
@@ -218,6 +297,7 @@ export const mockLibrary = {
     if (q.view === 'no-bpm') list = list.filter((t) => t.bpm == null);
     if (q.view === 'dirty') list = list.filter((t) => t.dirty);
     if (q.view === 'review') list = list.filter((t) => t.review);
+    if (q.view === 'genre-unconfirmed') list = list.filter((t) => t.genre && t.genre_state !== 'confirmed');
     if (q.folder) {
       const prefix = q.folder.path ? `${q.folder.path}/` : '';
       list = list.filter((t) => t.rel_path.startsWith(prefix));
@@ -407,8 +487,37 @@ export const mockLibrary = {
     return mockLibrary.applyEach(ids.map((id) => [id, edits] as [number, Edit[]]), 'history-edit');
   },
 
+  /** Faixas com gênero que o DJ ainda não confirmou (contagem da lateral). */
+  genreUnconfirmedCount(): number {
+    return tracks.filter((t) => t.status !== 'missing' && t.genre && t.genre_state !== 'confirmed').length;
+  },
+
+  /** "Está certo" / "Errado": muda o estado do gênero das faixas, numa ação desfazível. */
+  setGenreState(ids: number[], target: GenreState, key?: string): ChangeResult {
+    const changes: Change[] = [];
+    for (const t of tracks.filter((x) => ids.includes(x.id))) {
+      if (!t.genre || t.genre_state === target) continue;
+      changes.push({ id: t.id, field: 'genre_state', old: t.genre_state, neu: target });
+      t.genre_state = target;
+    }
+    if (!changes.length) return state(null, []);
+    for (let i = actions.length - 1; i >= 0; i--) if (actions[i]?.undone) actions.splice(i, 1);
+    const touched = [...new Set(changes.map((c) => c.id))];
+    const a: Action = {
+      id: (actions.at(-1)?.id ?? 0) + 1,
+      description_key: key ?? (target === 'confirmed' ? 'history-genre-confirm' : 'history-genre-doubt'),
+      args_json: JSON.stringify({ count: touched.length }),
+      tracks: touched,
+      changes,
+      undone: false,
+      at: Math.floor(Date.now() / 1000),
+    };
+    actions.push(a);
+    return state(a, touched);
+  },
+
   /** Edições próprias para cada faixa, numa única ação (extrair do nome do arquivo). */
-  applyEach(items: [number, Edit[]][], key: string): ChangeResult {
+  applyEach(items: [number, Edit[]][], key: string, genreState: GenreState | null = null): ChangeResult {
     const changes: Change[] = [];
     const fields: string[] = [];
     for (const [id, edits] of items) {
@@ -421,6 +530,14 @@ export const mockLibrary = {
         if (old === neu) continue;
         set(t, e.field, neu);
         changes.push({ id: t.id, field: e.field, old, neu });
+        if (e.field === 'genre' && neu) {
+          // Quem escolheu o gênero: o DJ confirma; sugestão em lote fica sem revisão (spec §11.2.2).
+          const target = genreState ?? (key === 'history-suggestion' ? 'unreviewed' : 'confirmed');
+          if (t.genre_state !== target) {
+            changes.push({ id: t.id, field: 'genre_state', old: t.genre_state, neu: target });
+            t.genre_state = target;
+          }
+        }
       }
     }
     if (!changes.length) return state(null, []);
@@ -630,19 +747,22 @@ export const mockLibrary = {
     return res.action?.id ?? null;
   },
   /** Gênero simulado: sugere para as faixas sem gênero, com o gênero "vizinho" de alternativa. */
-  suggestGenres(): { suggested: number; learned: number; genres: number; accuracy: number; not_analyzed: number; not_enough: boolean } {
+  suggestGenres(): { suggested: number; learned: number; genres: number; accuracy: number; swaps: number; not_analyzed: number; not_enough: boolean } {
     genreSuggestions.length = 0;
     const known = GENRES.map(([n]) => n);
     const todo = tracks.filter((t) => !t.genre && t.status !== 'missing');
-    for (const t of todo.slice(0, 600)) {
-      const g = t.id % known.length;
+    // Gêneros ainda não confirmados que o detector discorda com folga: sugestão de troca.
+    const swaps = tracks.filter((t) => t.genre && t.genre_state !== 'confirmed' && t.status !== 'missing' && t.id % 6 === 0).slice(0, 40);
+    for (const t of [...todo.slice(0, 600), ...swaps]) {
+      let g = t.id % known.length;
+      if (known[g] === t.genre) g = (g + 1) % known.length;
       genreSuggestions.push({
         id: nextSuggestion++,
         track_id: t.id,
         module: 'genre',
         field: 'genre',
         value_json: JSON.stringify(known[g]),
-        confidence: Math.min(0.95, 0.4 + (t.id % 7) * 0.09),
+        confidence: t.genre ? 0.8 + (t.id % 3) * 0.05 : Math.min(0.95, 0.4 + (t.id % 7) * 0.09),
         alternatives_json: JSON.stringify([
           [known[(g + 1) % known.length], 0.3],
           [known[(g + 2) % known.length], 0.1],
@@ -651,13 +771,153 @@ export const mockLibrary = {
     }
     return {
       suggested: Math.min(600, todo.length),
-      learned: tracks.length - todo.length,
+      learned: tracks.filter((t) => t.genre && t.genre_state === 'confirmed').length,
+      swaps: swaps.length,
       genres: known.length,
       accuracy: 0.78,
       not_analyzed: Math.max(0, todo.length - 600),
       not_enough: false,
     };
   },
+  // ---- Treinar e Revisar gêneros (spec §11.2.3 e §11.2.4): modelo simulado ----
+
+  /** Refaz o "modelo": guarda quantas confirmadas havia e o acerto estimado a partir disso. */
+  modelRefresh(): ModelStatus {
+    const confirmed = tracks.filter((t) => t.genre && t.genre_state === 'confirmed').length;
+    model = { confirmed, accuracy: Math.min(0.95, 0.45 + confirmed * 0.0006), genres: suggestable() };
+    return mockLibrary.modelStatus();
+  },
+
+  /** Contagens de agora (ao vivo); acerto e palpites só mudam no último treino. */
+  modelStatus(): ModelStatus {
+    const tally = genreTally();
+    const genres = tally.map((g) => ({ ...g, suggestable: g.confirmed >= MIN_PER_GENRE }));
+    const names = model?.genres ?? [];
+    const ready = names.length >= 2;
+    return {
+      ready,
+      accuracy: ready ? (model?.accuracy ?? 0) : 0,
+      learned: model?.confirmed ?? 0,
+      min_per_genre: MIN_PER_GENRE,
+      genres,
+      confusions: ready
+        ? names.slice(0, 3).flatMap((a, i) => {
+            const b = names[i + 1];
+            return b ? [{ a, b, tracks: 9 - i * 3 }] : [];
+          })
+        : [],
+      confirmed: tracks.filter((t) => t.genre && t.genre_state === 'confirmed').length,
+      unconfirmed: tracks.filter((t) => t.genre && t.genre_state !== 'confirmed' && t.status !== 'missing').length,
+    };
+  },
+
+  /** Próximo lote: sementes enquanto faltam exemplos; depois divergências e dúvidas. */
+  trainQueue(exclude: number[], focus: [string, string] | null): TrainItem[] {
+    mockLibrary.modelRefresh();
+    const skip = new Set(exclude);
+    const per = confirmedPer();
+    const lacks = (g: string | null): boolean => !!g && (per.get(g.toLowerCase()) ?? 0) < MIN_PER_GENRE;
+    const inFocus = (g: string | null): boolean => !focus || (!!g && focus.some((f) => f.toLowerCase() === g.toLowerCase()));
+    const scored = tracks
+      .filter((t) => t.status !== 'missing' && t.genre_state !== 'confirmed' && !skip.has(t.id))
+      .map((t) => {
+        const guess = guessFor(t);
+        if (!inFocus(t.genre) && !inFocus(guess?.genre ?? null)) return null;
+        if (guess && diverges(t, guess)) return { t, guess, why: 'disagree' as const, score: 2 + guess.confidence };
+        if (lacks(t.genre)) return { t, guess, why: 'seed' as const, score: 1.5 - (t.id % 50) * 0.001 };
+        const second = guess?.alternatives[0]?.[1] ?? 0;
+        if (guess && second > 0) return { t, guess, why: 'uncertain' as const, score: 1 - (guess.confidence - second) };
+        return null;
+      })
+      .filter((x) => x !== null)
+      .sort((a, b) => b.score - a.score || a.t.id - b.t.id);
+    const perGenre = new Map<string, number>();
+    const out: TrainItem[] = [];
+    for (const s of scored) {
+      const key = (s.t.genre ?? '').toLowerCase();
+      const n = perGenre.get(key) ?? 0;
+      if (n >= 10) continue;
+      perGenre.set(key, n + 1);
+      out.push({ row: { ...s.t }, why: s.why, guess: s.guess });
+      if (out.length >= 20) break;
+    }
+    return out;
+  },
+
+  /** Palpite e as 3 confirmadas mais parecidas (aqui: do mesmo gênero palpitado, por proximidade de id). */
+  trainCard(id: number): TrainCard {
+    const t = tracks.find((x) => x.id === id);
+    const guess = t ? guessFor(t) : null;
+    if (!t || !guess) return { guess: null, neighbors: [] };
+    const neighbors = tracks
+      .filter((x) => x.id !== id && x.genre_state === 'confirmed' && x.genre?.toLowerCase() === guess.genre.toLowerCase())
+      .sort((a, b) => Math.abs(a.id - id) - Math.abs(b.id - id))
+      .slice(0, 3)
+      .map((x, i) => ({ id: x.id, title: x.title, artist: x.artist, genre: x.genre, genre_color: x.genre_color, similarity: 0.93 - i * 0.04 }));
+    return { guess, neighbors };
+  },
+
+  /** "Tirar esta faixa do treino": o gênero continua, mas deixa de ser confirmado. */
+  untrain(ids: number[]): ChangeResult {
+    return mockLibrary.setGenreState(ids, 'file', 'history-genre-untrain');
+  },
+
+  /** "Esquecer o treino deste gênero": as confirmadas nele voltam a "do arquivo". */
+  forget(genreId: number): ChangeResult {
+    const name = GENRES[genreId - 1]?.[0].toLowerCase();
+    const ids = tracks.filter((t) => t.genre_state === 'confirmed' && t.genre?.toLowerCase() === name).map((t) => t.id);
+    return mockLibrary.setGenreState(ids, 'file', 'history-genre-forget');
+  },
+
+  review(): ReviewOverview {
+    if (!model) mockLibrary.modelRefresh();
+    const ready = mockLibrary.modelStatus().ready;
+    const groups = genreTally()
+      .map((g) => {
+        const open = pending(g.name);
+        return { ...g, total: open.length + g.confirmed, unconfirmed: open.length, divergent: ready ? open.filter((t) => diverging(t)).length : 0 };
+      })
+      .filter((g) => g.unconfirmed > 0)
+      .sort((a, b) => b.divergent - a.divergent || b.unconfirmed - a.unconfirmed || a.name.localeCompare(b.name));
+    return {
+      model_ready: ready,
+      confirmed: tracks.filter((t) => t.genre && t.genre_state === 'confirmed').length,
+      unconfirmed: groups.reduce((n, g) => n + g.unconfirmed, 0),
+      divergent: groups.reduce((n, g) => n + g.divergent, 0),
+      groups,
+    };
+  },
+
+  reviewGroup(genreId: number): ReviewDetail {
+    if (!model) mockLibrary.modelRefresh();
+    const ready = mockLibrary.modelStatus().ready;
+    const name = GENRES[genreId - 1]?.[0] ?? '';
+    const open = pending(name);
+    const byTarget = new Map<string, { t: TrackRow; confidence: number }[]>();
+    const agree: number[] = [];
+    let unanalyzed = 0;
+    for (const t of open) {
+      if (!analyzed(t)) unanalyzed++;
+      else if (ready && diverging(t)) {
+        const g = guessFor(t) as GenreGuess;
+        byTarget.set(g.genre, [...(byTarget.get(g.genre) ?? []), { t, confidence: g.confidence }]);
+      } else agree.push(t.id);
+    }
+    const clusters = [...byTarget.entries()]
+      .map(([genre, list]) => ({
+        genre,
+        color: GENRES.find(([n]) => n === genre)?.[1] ?? null,
+        count: list.length,
+        avg_confidence: list.reduce((n, m) => n + m.confidence, 0) / list.length,
+        members: list
+          .sort((a, b) => b.confidence - a.confidence || a.t.id - b.t.id)
+          .slice(0, 300)
+          .map(({ t, confidence }) => ({ id: t.id, title: t.title, artist: t.artist, bpm: t.bpm, confidence })),
+      }))
+      .sort((a, b) => b.count - a.count || a.genre.localeCompare(b.genre));
+    return { model_ready: ready, clusters, agree, unanalyzed, all: open.map((t) => t.id) };
+  },
+
   smartLists(): { id: number; name: string; query: string; count: number }[] {
     return [...smart]
       .map(([id, l]) => {
@@ -764,7 +1024,7 @@ export const mockLibrary = {
       field === 'key' ? keySuggestions : field === 'energy' ? energySuggestions : field === 'genre' ? genreSuggestions : bpmSuggestions;
     return list.map((s) => ({ ...s }));
   },
-  acceptSuggestions(ids: number[], value: string | null): ChangeResult {
+  acceptSuggestions(ids: number[], value: string | null, confirm = false): ChangeResult {
     const picked = [...bpmSuggestions, ...keySuggestions, ...energySuggestions, ...genreSuggestions].filter((s) =>
       ids.includes(s.id),
     );
@@ -774,6 +1034,7 @@ export const mockLibrary = {
         [{ field: s.field as Edit['field'], value: value ?? String(JSON.parse(s.value_json)) }],
       ]),
       'history-suggestion',
+      confirm ? 'confirmed' : null,
     );
     for (const s of picked) {
       const list =

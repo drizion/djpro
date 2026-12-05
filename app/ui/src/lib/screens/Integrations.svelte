@@ -1,5 +1,5 @@
-<!-- Integrações (spec §14): Rekordbox via rekordbox.xml; os demais softwares aparecem como
-     "Em breve". O assistente mostra onde clicar no Rekordbox para importar o XML. -->
+<!-- Integrações (spec §14): todos os softwares aparecem como "Em breve". O Rekordbox (XML) está
+     implementado, mas recolhido até o fluxo seguro da spec §14.2. -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { open, save } from '@tauri-apps/plugin-dialog';
@@ -21,6 +21,7 @@
   import { toast } from '../stores/toast.svelte';
 
   let list = $state<IntegrationDto[]>([]);
+  const rekordboxAvailable = $derived(list.some((i) => i.id === 'rekordbox' && i.available));
   let pointTo = $state<'library' | 'copies'>('library');
   let busy = $state(false);
   let report = $state<RekordboxReport | null>(null);
@@ -150,6 +151,9 @@
   <div class="page">
     <h1>{t('nav-integrations')}</h1>
 
+    <!-- Rekordbox recolhido ("Em breve") até o novo fluxo seguro (spec §14.2). O código abaixo
+         continua pronto: volta a aparecer quando o backend marcar a integração como disponível. -->
+    {#if rekordboxAvailable}
     <section class="card main">
       <header>
         <Icon name="plug" size={20} />
@@ -227,6 +231,7 @@
         {/if}
       {/if}
     </section>
+    {/if}
 
     <section class="card main import">
       <header>
@@ -297,7 +302,7 @@
     </section>
 
     <div class="soon">
-      {#each list.filter((i) => i.id !== 'rekordbox') as i (i.id)}
+      {#each list.filter((i) => !i.available) as i (i.id)}
         <section class="card dim">
           <header><Icon name="plug" size={16} /><h2>{i.name}</h2></header>
           <span class="muted">{t('soon')}</span>

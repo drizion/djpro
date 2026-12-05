@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { mockLibrary } from './mockLibrary';
+import type { TrackQuery } from '../ipc';
+
+const query = (view: TrackQuery['view']): TrackQuery => ({
+  view,
+  genre: null,
+  folder: null,
+  search: '',
+  sort: 'artist',
+  descending: false,
+  offset: 0,
+  limit: 50,
+});
+
+/** Primeira faixa com gênero que ainda não foi confirmado pelo DJ. */
+const unconfirmed = () => {
+  const page = mockLibrary.query(query('genre-unconfirmed'));
+  expect(page.rows.length).toBeGreaterThan(0);
+  return page.rows[0]!;
+};
+
+describe('estado do gênero (spec §11.2)', () => {
+  it('"Está certo" confirma o gênero e o desfazer volta ao estado anterior', () => {
+    const row = unconfirmed();
+    const before = mockLibrary.genreUnconfirmedCount();
+    const res = mockLibrary.setGenreState([row.id], 'confirmed');
+    expect(res.action?.description_key).toBe('history-genre-confirm');
+    expect(res.rows[0]?.genre_state).toBe('confirmed');
+    expect(mockLibrary.genreUnconfirmedCount()).toBe(before - 1);
+
+    const undone = mockLibrary.undo();
+    expect(undone.rows[0]?.genre_state).toBe(row.genre_state);
+    expect(mockLibrary.genreUnconfirmedCount()).toBe(before);
+  });
+
+  it('marcar como errado deixa o gênero duvidoso, ainda fora do treino', () => {
+    const row = unconfirmed();
+    const res = mockLibrary.setGenreState([row.id], 'doubtful');
+    expect(res.rows[0]?.genre_state).toBe('doubtful');
+    expect(res.rows[0]?.genre).toBe(row.genre);
+    mockLibrary.undo();
+  });
+
+  it('o DJ que escolhe o gênero confirma; a sugestão aceita em lote fica sem revisão', () => {
+    const [a, b] = mockLibrary.query(query('no-genre')).rows;
+    const picked = mockLibrary.update([a!.id], [{ field: 'genre', value: 'Funk' }]);
+    expect(picked.rows[0]?.genre_state).toBe('confirmed');
+
+    mockLibrary.suggestGenres();
+    const [sug] = mockLibrary.suggestions('genre').filter((s) => s.track_id === b!.id);
+    const batch = mockLibrary.acceptSuggestions([sug!.id], null, false);
+    expect(batch.rows[0]?.genre_state).toBe('unreviewed');
+  });
+
+  it('a sugestão aceita olhando a faixa já nasce confirmada', () => {
+    mockLibrary.suggestGenres();
+    const sug = mockLibrary.suggestions('genre')[0]!;
+    const res = mockLibrary.acceptSuggestions([sug.id], null, true);
+    expect(res.rows[0]?.genre_state).toBe('confirmed');
+  });
+});
+
+describe('treino e revisão do gênero (spec §11.2.3 e §11.2.4)', () => {
+  it('sem treino não há palpite; depois de treinar, a revisão aponta divergências', () => {
+    mockLibrary.modelRefresh();
+    const status = mockLibrary.modelStatus();
+    expect(status.ready).toBe(true);
+    const review = mockLibrary.review();
+    expect(review.model_ready).toBe(true);
+    expect(review.groups.length).toBeGreaterThan(0);
+    expect(review.divergent).toBeGreaterThan(0);
+  });
+
+  it('"Confirmar estas" nunca inclui as divergentes e "Está tudo certo" inclui todas', () => {
+    const group = mockLibrary.review().groups.find((g) => g.divergent > 0)!;
+    const detail = mockLibrary.reviewGroup(group.id);
+    const divergent = new Set(detail.clusters.flatMap((c) => c.members.map((m) => m.id)));
+    expect(detail.agree.some((id) => divergent.has(id))).toBe(false);
+    expect(detail.clusters.reduce((n, c) => n + c.count, 0)).toBe(group.divergent);
+    for (const id of divergent) expect(detail.all).toContain(id);
+  });
+
+  it('tirar do treino e esquecer o gênero voltam a "do arquivo" e são desfazíveis', () => {
+    const row = mockLibrary.query(query('genre-unconfirmed')).rows[0]!;
+    mockLibrary.setGenreState([row.id], 'confirmed');
+    const res = mockLibrary.untrain([row.id]);
+    expect(res.action?.description_key).toBe('history-genre-untrain');
+    expect(res.rows[0]?.genre_state).toBe('file');
+    expect(res.rows[0]?.genre).toBe(row.genre);
+    mockLibrary.undo();
+    expect(mockLibrary.query(query('genre-unconfirmed')).rows.some((r) => r.id === row.id)).toBe(false);
+
+    const gid = mockLibrary.modelStatus().genres.find((g) => g.confirmed > 0)!.id;
+    const forgot = mockLibrary.forget(gid);
+    expect(forgot.action?.description_key).toBe('history-genre-forget');
+    expect(forgot.rows.every((r) => r.genre_state === 'file')).toBe(true);
+    mockLibrary.undo();
+    mockLibrary.undo();
+  });
+});

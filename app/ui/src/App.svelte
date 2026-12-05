@@ -3,6 +3,8 @@
   import Home from './lib/screens/Home.svelte';
   import Settings from './lib/screens/Settings.svelte';
   import Garimpo from './lib/screens/Garimpo.svelte';
+  import GenreReview from './lib/screens/GenreReview.svelte';
+  import GenreTrain from './lib/screens/GenreTrain.svelte';
   import Integrations from './lib/screens/Integrations.svelte';
   import Export from './lib/screens/Export.svelte';
   import Conversion from './lib/screens/Conversion.svelte';
@@ -40,6 +42,10 @@
   <Settings />
 {:else if router.screen === 'garimpo' && workspace.current}
   <Garimpo />
+{:else if router.screen === 'train' && workspace.current}
+  <GenreTrain />
+{:else if router.screen === 'review' && workspace.current}
+  <GenreReview />
 {:else if router.screen === 'integrations' && workspace.current}
   <Integrations />
 {:else if router.screen === 'export' && workspace.current}

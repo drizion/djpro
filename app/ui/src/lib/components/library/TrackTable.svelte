@@ -11,7 +11,10 @@
     ensureRange,
     isSelected,
     acceptSuggestions,
+    confirmGenres,
     coverUrl,
+    genreConfirmed,
+    genreUnconfirmed,
     lib,
     reanalyzeBpm,
     rowAt,
@@ -125,9 +128,14 @@
             <span class="c-art">{#if cover}<img src={cover} alt="" loading="lazy" draggable="false" />{/if}</span>
             <span class="c-title">{r.title ?? r.rel_path.split('/').pop()}</span>
             <span class="c-artist muted">{r.artist ?? ''}</span>
-            {@const gsug = r.genre ? undefined : genreSuggestionFor(r.id)}
+            {@const gsug = genreConfirmed(r) ? undefined : genreSuggestionFor(r.id)}
             {#if gsug}
-              <span class="c-genre sug" title={t('genre-sug-hint', { percent: Math.round(gsug.confidence * 100) })}>
+              <span
+                class="c-genre sug"
+                title={r.genre
+                  ? t('genre-sug-swap-hint', { current: r.genre, percent: Math.round(gsug.confidence * 100) })
+                  : t('genre-sug-hint', { percent: Math.round(gsug.confidence * 100) })}
+              >
                 <Icon name="sparkle" size={12} />
                 <span class="gname">{suggestionText(gsug)}</span>
                 <button
@@ -135,12 +143,24 @@
                   aria-label={t('bpm-accept')}
                   title={t('bpm-accept')}
                   onmousedown={(e) => e.stopPropagation()}
-                  onclick={() => acceptSuggestions([gsug.id])}
+                  onclick={() => acceptSuggestions([gsug.id], undefined, true)}
                 ><Icon name="check" size={12} stroke={2.5} /></button>
               </span>
             {:else}
-              <span class="c-genre">
-                {#if r.genre}<i class="g" style:background={r.genre_color ?? 'var(--text-dim)'}></i>{r.genre}{/if}
+              <span class="c-genre" class:unconfirmed={genreUnconfirmed(r)} title={r.genre ? t(`genre-state-${r.genre_state}-hint`) : undefined}>
+                {#if r.genre}
+                  <i class="g" class:open={genreUnconfirmed(r)} style:--gc={r.genre_color ?? 'var(--text-dim)'}></i>
+                  <span class="gname">{r.genre}</span>
+                  {#if genreUnconfirmed(r)}
+                    <button
+                      class="mini ok confirm"
+                      aria-label={t('genre-confirm')}
+                      title={t('genre-confirm')}
+                      onmousedown={(e) => e.stopPropagation()}
+                      onclick={() => confirmGenres([r.id])}
+                    ><Icon name="check" size={12} stroke={2.5} /></button>
+                  {/if}
+                {/if}
               </span>
             {/if}
             {@const sug = r.bpm == null ? suggestionFor(r.id) : undefined}
@@ -324,6 +344,32 @@
     height: 7px;
     border-radius: 50%;
     flex: none;
+    box-sizing: border-box;
+    background: var(--gc);
+  }
+  /* Gênero que o DJ ainda não confirmou: bolinha vazada (spec §11.2.2). */
+  .g.open {
+    background: transparent;
+    border: 1.5px solid var(--gc);
+  }
+  .c-genre .gname {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .c-genre.unconfirmed .gname {
+    color: var(--text-muted);
+  }
+  /* "Está certo" só aparece com o mouse na linha, para não poluir a tabela. */
+  .mini.confirm {
+    visibility: hidden;
+    margin-left: auto;
+    flex: none;
+  }
+  .row:hover .mini.confirm,
+  .mini.confirm:focus-visible {
+    visibility: visible;
   }
   .c-dot {
     display: flex;

@@ -1,7 +1,8 @@
 //! Integrações com softwares de DJ (spec §14).
 //!
-//! Cada software implementa [`DjSoftware`]. Inicialmente só o Rekordbox (via XML) está
-//! disponível; os demais aparecem na UI como "Em breve".
+//! Cada software implementa [`DjSoftware`]. O Rekordbox (via XML) está implementado, mas
+//! recolhido atrás de [`REKORDBOX_LIBERADO`] até o novo fluxo (spec §14.2); todos aparecem
+//! na UI como "Em breve".
 
 pub mod rekordbox;
 pub mod rekordbox_import;
@@ -65,6 +66,11 @@ macro_rules! coming_soon {
 }
 
 /// Rekordbox via `rekordbox.xml` (importar e exportar).
+///
+/// A implementação existe, mas a integração está **recolhida** ("Em breve") até o novo fluxo
+/// seguro da spec §14.2 ser construído. Enquanto `false`, a UI não oferece importar nem gerar XML.
+pub const REKORDBOX_LIBERADO: bool = false;
+
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Rekordbox;
 
@@ -73,7 +79,11 @@ impl DjSoftware for Rekordbox {
         Info {
             id: "rekordbox",
             name: "Rekordbox",
-            status: Status::Available,
+            status: if REKORDBOX_LIBERADO {
+                Status::Available
+            } else {
+                Status::ComingSoon
+            },
             capabilities: Capabilities {
                 import: true,
                 export: true,
@@ -105,13 +115,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_rekordbox_is_available() {
+    fn rekordbox_status_follows_the_release_flag() {
         let available: Vec<_> = all()
             .iter()
             .map(|s| s.info())
             .filter(|i| i.status == Status::Available)
             .collect();
-        assert_eq!(available.len(), 1);
-        assert_eq!(available[0].id, "rekordbox");
+        if REKORDBOX_LIBERADO {
+            assert_eq!(available.len(), 1);
+            assert_eq!(available[0].id, "rekordbox");
+        } else {
+            assert!(
+                available.is_empty(),
+                "nenhuma integração fica disponível enquanto o Rekordbox está recolhido"
+            );
+        }
     }
 }

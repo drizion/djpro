@@ -197,6 +197,8 @@ pub struct LibraryStats {
     pub missing_artist: i64,
     pub missing_title: i64,
     pub missing_genre: i64,
+    /// Com gênero que o DJ ainda não confirmou (spec §11.2): não ensina o módulo de gênero.
+    pub genre_unconfirmed: i64,
     pub missing_bpm: i64,
     pub low_bitrate: i64,
     pub corrupt: i64,
@@ -209,7 +211,8 @@ pub fn stats(conn: &Connection) -> Result<LibraryStats> {
     let mut s = conn.query_row(
         "SELECT count(*), coalesce(sum(file_size), 0),
             sum(artist IS NULL), sum(title IS NULL), sum(genre_id IS NULL), sum(bpm IS NULL),
-            sum(format = 'mp3' AND bitrate < 256), sum(status = 'corrupt')
+            sum(format = 'mp3' AND bitrate < 256), sum(status = 'corrupt'),
+            sum(genre_id IS NOT NULL AND genre_state != 'confirmed')
          FROM track WHERE status != 'missing' AND source_id NOT IN (SELECT id FROM source WHERE excluded = 1)",
         [],
         |r| {
@@ -222,6 +225,7 @@ pub fn stats(conn: &Connection) -> Result<LibraryStats> {
                 missing_bpm: r.get::<_, Option<i64>>(5)?.unwrap_or(0),
                 low_bitrate: r.get::<_, Option<i64>>(6)?.unwrap_or(0),
                 corrupt: r.get::<_, Option<i64>>(7)?.unwrap_or(0),
+                genre_unconfirmed: r.get::<_, Option<i64>>(8)?.unwrap_or(0),
                 ..Default::default()
             })
         },

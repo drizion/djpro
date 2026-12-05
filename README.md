@@ -30,11 +30,11 @@ Você baixa músicas de todo lugar, com nomes bagunçados, sem BPM, sem gênero,
 
 - 🎧 **Garimpo**: ouça uma faixa por vez, dê nota e gênero com teclas de atalho e passe para a próxima. Rápido como folhear um disco.
 - 🥁 **BPM e tom automáticos**: BPM com tempo 1 e início de frase, tom em Camelot (`8A`) com alternativas de um clique, energia de 1 a 10 e ponto do drop.
-- 🎚️ **Waveform, cues e loops**: hot cues, cues de memória e loops gravados junto da faixa e levados ao Rekordbox.
+- 🎚️ **Waveform, cues e loops**: hot cues, cues de memória e loops gravados junto da faixa (e, em breve, levados ao Rekordbox).
 - 🔎 **Busca de DJ**: `bpm:124-128 genero:house nota>=3` e achou. Listas inteligentes que se atualizam sozinhas.
 - 🔁 **Duplicatas e "Parecidas"**: encontra a mesma música mesmo com outro nome e sugere faixas que combinam em timbre, BPM e tom.
 - 💾 **Pendrive pronto**: converte para MP3 320 compatível com XDJ e exporta nas pastas e nomes que você desenhar (`130 - Artista - Título.mp3`), só copiando o que mudou.
-- 🔄 **Rekordbox**: gera `rekordbox.xml` e importa a coleção de volta.
+- 🔄 **Rekordbox** *(em breve)*: sincronização guiada e segura, sem mexer no banco do Rekordbox.
 
 > 🛡️ **Nada é apagado dos seus arquivos.** Toda alteração fica no histórico e pode ser desfeita; "excluir" manda para a lixeira do sistema.
 
@@ -84,7 +84,7 @@ O DJPro está em desenvolvimento ativo: **testou e algo atrapalhou o seu fluxo? 
 - **Duplicatas**: idênticas, mesmo áudio, mesma música e "versão?", por assinatura do áudio; resolver manda as cópias para a lixeira; comparar A/B toca as versões alinhadas para ouvir a diferença de qualidade.
 - **Parecidas**: no inspetor, as 10 faixas que mais soam como as selecionadas (timbre, BPM e tom compatível na roda Camelot), com o porquê e pesos ajustáveis.
 - **Conversão** (preset Compatível XDJ) e **exportação** com construtor visual de pastas e nomes, com prévia ao vivo.
-- **Rekordbox**: gerar `rekordbox.xml` e importar a coleção de volta (campos vazios e cues).
+- **Rekordbox** *(em breve)*: sincronização guiada em passos, com verificação antes de gerar o `rekordbox.xml` e conferência depois. O DJPro nunca escreve nos arquivos do Rekordbox.
 - **Levar análises para outra biblioteca** (ex.: do pendrive principal para o de backup): as faixas são reconhecidas pela assinatura do áudio, mesmo com outro nome ou em outra pasta.
 - Temas, idioma português (pt-BR) e linha de comando (`djpro`).
 
@@ -107,7 +107,7 @@ Roadmap completo na [especificação](docs/ESPECIFICACAO.md#20-roadmap).
 - [x] Cue points ligados à gravação, com exportação para o Rekordbox
 - [x] Central de duplicatas e "Verificar pasta antes de importar"
 - [x] Modo Garimpo (desktop)
-- [x] Rekordbox via XML (importar e exportar)
+- [ ] Rekordbox via XML: implementado, recolhido como "Em breve" até o fluxo seguro ficar pronto (spec §14.2)
 - [x] Relocalização de arquivos (núcleo e linha de comando `relink`/`remap-source`)
 - [x] Capa dos álbuns (ver, trocar, aplicar em lote)
 - [x] Loops na waveform

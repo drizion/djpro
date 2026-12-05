@@ -723,6 +723,45 @@ export async function deleteSmart(id: number): Promise<void> {
 export const genreSuggestionFor = (trackId: number): PendingSuggestion | undefined =>
   lib.genreSuggestions.find((s) => s.track_id === trackId);
 
+/** O gênero da faixa ensina o módulo? Só o que o DJ confirmou (spec §11.2.2). */
+export const genreConfirmed = (r: Pick<TrackRow, 'genre' | 'genre_state'>): boolean =>
+  !!r.genre && r.genre_state === 'confirmed';
+
+/** Gênero que ainda espera o aval do DJ (do arquivo, aceito em lote ou duvidoso). */
+export const genreUnconfirmed = (r: Pick<TrackRow, 'genre' | 'genre_state'>): boolean =>
+  !!r.genre && r.genre_state !== 'confirmed';
+
+/** Aplica a mudança de estado; no Garimpo (`quiet`) não avisa, como as outras decisões de lá. */
+async function genreStateChange(run: () => Promise<ChangeResult>, quiet: boolean): Promise<void> {
+  try {
+    const res = await run();
+    if (!res.action) return;
+    afterChange(res);
+    if (!quiet) toast(describe(res), 'info', { label: t('action-undo'), run: undo });
+  } catch (e) {
+    fail(e);
+  }
+}
+
+/** "Está certo": confirma o gênero atual (passa a ensinar o módulo). Desfazível. */
+export const confirmGenres = (ids: number[], origin?: 'garimpo'): Promise<void> =>
+  ids.length
+    ? genreStateChange(() => ipc.genreConfirm(ids, origin, origin ?? 'biblioteca'), origin === 'garimpo')
+    : Promise.resolve();
+
+/** "Errado / amplo demais": o gênero fica duvidoso e deixa de ensinar o módulo. Desfazível. */
+export const doubtGenres = (ids: number[], origin?: 'garimpo'): Promise<void> =>
+  ids.length
+    ? genreStateChange(() => ipc.genreDoubt(ids, origin, origin ?? 'biblioteca'), origin === 'garimpo')
+    : Promise.resolve();
+
+/** "Tirar do treino": o gênero continua, mas deixa de ser confirmado (spec §11.2.3). Desfazível. */
+export const untrainGenres = (ids: number[]): Promise<void> =>
+  ids.length ? genreStateChange(() => ipc.genreUntrain(ids), false) : Promise.resolve();
+
+/** "Esquecer o treino deste gênero": as confirmadas nele voltam a "do arquivo". Desfazível. */
+export const forgetGenreTraining = (genre: number): Promise<void> => genreStateChange(() => ipc.genreForget(genre), false);
+
 export const highConfidenceGenres = (): PendingSuggestion[] =>
   lib.genreSuggestions.filter((s) => s.confidence >= bpmPref.confidence);
 
@@ -749,6 +788,7 @@ export async function suggestGenres(): Promise<void> {
     else
       toast(
         t('genre-sug-done', { count: r.suggested, learned: r.learned, accuracy: Math.round(r.accuracy * 100) }) +
+          (r.swaps ? ' ' + t('genre-sug-swaps', { count: r.swaps }) : '') +
           (r.not_analyzed ? ' ' + t('genre-sug-not-analyzed', { count: r.not_analyzed }) : ''),
       );
   } catch (e) {
@@ -758,11 +798,13 @@ export async function suggestGenres(): Promise<void> {
   }
 }
 
-/** Aceita sugestões (aplica o valor) numa ação desfazível. `value` troca o valor sugerido. */
-export async function acceptSuggestions(ids: number[], value?: string): Promise<void> {
+/** Aceita sugestões (aplica o valor) numa ação desfazível. `value` troca o valor sugerido.
+ *  `confirm`: o DJ olhou a faixa ao aceitar, então o gênero sugerido já nasce confirmado
+ *  (em lote fica "sem revisão" até ele confirmar). */
+export async function acceptSuggestions(ids: number[], value?: string, confirm = false): Promise<void> {
   if (!ids.length) return;
   try {
-    const res = await ipc.suggestionsAccept(ids, value);
+    const res = await ipc.suggestionsAccept(ids, value, confirm);
     if (res.action) {
       afterChange(res);
       toast(describe(res), 'info', { label: t('action-undo'), run: undo });

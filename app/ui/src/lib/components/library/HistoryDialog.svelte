@@ -24,6 +24,7 @@
     if (v == null || v === '') return '—';
     if (field === 'file-tags') return t('history-written');
     if (field === 'rating') return '★'.repeat(Number(v)) || '—';
+    if (field === 'genre_state') return t(`genre-state-${v}`);
     return v;
   }
 </script>

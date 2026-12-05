@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import AppShell from '../components/AppShell.svelte';
+  import GenreModeSwitch from '../components/GenreModeSwitch.svelte';
   import Stars from '../components/Stars.svelte';
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
@@ -11,19 +12,25 @@
   import { ipc, onBpmEvents, type ArtistCount } from '../ipc';
   import { go } from '../stores/router.svelte';
   import {
+    acceptSuggestions,
     bpmPref,
     bpmRanges,
+    genreSuggestionFor,
     lib,
     onBpmDone,
     onBpmProgress,
     refreshSidebar,
+    rejectSuggestions,
     suggestionFor,
+    suggestionText,
     type BpmRange,
   } from '../stores/library.svelte';
   import {
     FILTERS,
     acceptAlternative,
     clearRefine,
+    confirmGenre,
+    doubtGenre,
     acceptSuggestion,
     current,
     detectBpm,
@@ -301,6 +308,7 @@
     <div class="main">
       <!-- Sessão: filtro, opções e progresso. A configuração fica toda em "Opções". -->
       <header class="bar">
+        <GenreModeSwitch active="garimpo" />
         <label class="filter">
           {t('gar-filter')}
           <select value={gar.filter} onchange={(e) => setFilter(e.currentTarget.value as Filter)}>
@@ -465,6 +473,7 @@
         {:else if !row}
           <p class="msg">{t('gar-empty')}</p>
         {:else}
+          {@const gsug = row.genre && row.genre_state === 'confirmed' ? undefined : genreSuggestionFor(row.id)}
           <div class="col">
             <!-- A faixa: capa pequena e identificação numa linha só -->
             <div class="track">
@@ -503,6 +512,30 @@
                       <kbd>{i + 1}</kbd><i style:background={g.color}></i>{g.name}
                     </button>
                   {/each}
+                  {#if row.genre && row.genre_state !== 'confirmed'}
+                    <!-- Gênero que ninguém confirmou ainda: não ensina o módulo (spec §11.2.2). -->
+                    <span class="gstate" class:dbt={row.genre_state === 'doubtful'} title={t(`genre-state-${row.genre_state}-hint`)}>
+                      {t(`genre-state-${row.genre_state}`)}
+                    </span>
+                    <button class="chip small okchip" title={t('genre-confirm-hint')} onclick={confirmGenre}>
+                      <Icon name="check" size={12} stroke={2.5} />{t('genre-confirm')}
+                    </button>
+                    {#if row.genre_state !== 'doubtful'}
+                      <button class="chip small" title={t('genre-doubt-hint')} onclick={doubtGenre}>{t('genre-doubt')}</button>
+                    {/if}
+                  {/if}
+                  {#if gsug}
+                    <span class="chip small sugchip" title={t('genre-sug-hint', { percent: Math.round(gsug.confidence * 100) })}>
+                      <Icon name="sparkle" size={12} />{suggestionText(gsug)}
+                      <span class="num conf">{Math.round(gsug.confidence * 100)}%</span>
+                    </span>
+                    <button class="chip small okchip" onclick={() => acceptSuggestions([gsug.id], undefined, true)}>
+                      <Icon name="check" size={12} stroke={2.5} />{row.genre ? t('genre-sug-swap') : t('bpm-accept')}
+                    </button>
+                    <button class="chip small" aria-label={t('genre-sug-reject')} title={t('genre-sug-reject')} onclick={() => rejectSuggestions([gsug.id])}>
+                      <Icon name="x" size={11} />
+                    </button>
+                  {/if}
                   {#if newGenre === null}
                     <button class="chip plus" onclick={openNewGenre}>+ {t('gar-new-genre')} <kbd>G</kbd></button>
                   {:else}
@@ -936,6 +969,22 @@
   .chip.small {
     height: 28px;
     gap: 6px;
+  }
+  .chip.okchip {
+    color: var(--accent);
+  }
+  .chip.sugchip {
+    color: var(--accent);
+    border-style: dashed;
+    cursor: default;
+  }
+  .gstate {
+    color: var(--text-dim);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .gstate.dbt {
+    color: var(--warning);
   }
   .newgenre {
     height: 30px;

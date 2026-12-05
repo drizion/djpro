@@ -818,6 +818,170 @@ A waveform é o **elemento de design mais importante** do app. É nela que o DJ 
 - Ordem dos favoritos por arrastar; os 9 primeiros recebem teclas `1`–`9` no Garimpo.
 - Biblioteca inicial sugerida de gêneros (House, Tech House, Deep House, Afro House, Techno, Melodic Techno, Drum & Bass, Funk, Funk Carioca, Pop, Hip Hop, etc.) — o usuário escolhe quais manter na primeira vez.
 
+### 11.2 Treinamento do gênero por confirmação (proposta, a alinhar)
+
+> **Status: proposta com decisões fechadas (§11.2.9).** Ainda não implementado. Telas no canvas do Claude Design (15 a 20); o gênero por trecho ainda precisa de tela (§11.2.10). Substitui o comportamento atual descrito em §7.6 e §13.3, em que o módulo aprende com **qualquer** faixa que tenha gênero.
+
+#### 11.2.1 Problema
+
+O módulo de gênero (`djpro-analysis::genre`, kNN sobre timbre e BPM) treina com todas as faixas que têm gênero, sem saber **quem** disse aquele gênero. Consequências:
+
+1. **Aprende erro.** Gêneros que vieram nas tags do arquivo (baixados, de outras bibliotecas) entram como verdade. Um funk com a tag "Eletrônica" ensina ao modelo que funk é eletrônica.
+2. **Gênero amplo vira buraco negro.** "Eletrônica", "Dance" e "Pop" são tecnicamente corretos, mas não servem ao DJ. Como têm muitas faixas, dominam a votação e engolem os gêneros específicos.
+3. **Só sugere para faixa sem gênero.** Faixa com gênero errado nunca é questionada; o DJ precisa apagar o gênero e cadastrar de novo para o app voltar a opinar.
+4. **Um gênero por faixa.** Faixas que misturam estilos (mais de um drop, virada de estilo no meio) são forçadas a escolher um.
+5. **Aceitar sugestão alimenta o próprio modelo.** Aceitar um lote de palpites sem ouvir transforma palpite em "verdade" e reforça o erro.
+
+#### 11.2.2 Princípio: só ensina o que o DJ confirmou
+
+Cada gênero de cada faixa passa a ter um **estado de confiança** (origem):
+
+| Estado | Como chega aqui | Treina o modelo? | Aparece como |
+|---|---|---|---|
+| **Confirmado** | O DJ escolheu o gênero (inspetor, edição em massa, Garimpo, modo Treinar) ou apertou **"Está certo"** num gênero que já existia | **Sim** | Gênero normal, com ✓ discreto |
+| **Do arquivo** | Veio da tag do arquivo no escaneamento (ou de importação externa) e o DJ ainda não confirmou | **Não** | Gênero com marca "?" e cor mais fraca |
+| **Sugerido** | Palpite do módulo ainda não decidido | **Não** | Chip "✨ sugerido" com confiança |
+| **Aceito sem revisão** | Sugestão aceita em lote | **Não**, até o DJ confirmar | Igual a "Do arquivo" |
+| **Duvidoso** | O DJ marcou "não está certo" ou "é amplo demais" e ainda não corrigiu | **Não** | Marca de alerta e entra na fila de revisão |
+
+Regras:
+
+- **Nada muda sozinho.** O módulo nunca troca nem apaga um gênero existente; só mostra uma **troca sugerida** ("Eletrônica → Funk, 91%") que o DJ aceita ou recusa.
+- **Corrigir é o sinal mais forte.** Quando o DJ troca um gênero que era "do arquivo" ou sugerido, o novo gênero é confirmado **e** o antigo vira evidência negativa para aquela faixa (não é sugerido de novo para ela).
+- Confirmar, corrigir e marcar como duvidoso são ações do histórico (`kind = genre`, origem `usuário`), com desfazer.
+- Os números mostrados ("acerto estimado", "aprendeu com N faixas") consideram **só faixas confirmadas**.
+
+#### 11.2.3 Treinar: o modo de reforço
+
+Uma tela nova, **Treinar gênero**, no mesmo estilo de cartões do Garimpo (§12), em que o DJ ensina o app decidindo faixa a faixa. O app escolhe a próxima faixa para ensinar mais, não aleatoriamente:
+
+- **Começo (faltam exemplos):** prioriza faixas representativas dos gêneros que ainda não têm o mínimo de confirmadas.
+- **Depois:** prioriza as que o modelo tem **mais dúvida** (votos divididos entre dois gêneros) e as em que o gênero do arquivo **discorda** do palpite com alta confiança.
+
+Cada cartão mostra: player e waveform, o gênero atual com seu estado, o palpite com porcentagem e as alternativas, e **por quê** (as 3 faixas confirmadas mais parecidas, que o DJ pode ouvir).
+
+Ações (teclado primeiro):
+
+| Ação | Efeito |
+|---|---|
+| **Confirmar** o gênero atual ou o palpite (`Enter`) | Vira *confirmado* e treina |
+| Escolher outro gênero (favoritos `1`–`9`, `G` para buscar) | Corrige: novo confirmado, antigo vira evidência negativa |
+| **Adicionar segundo gênero** (`Shift` + gênero) | Multigênero, §11.2.5 |
+| **Amplo demais** (`A`) | Marca *duvidoso* e pede para refinar (§11.2.4) |
+| **Não sei / pular** (`S`) | Nada muda; a faixa volta mais tarde |
+
+Painel lateral permanente, para o DJ ver o modelo evoluir (reforço visível):
+
+- por gênero: faixas confirmadas e se já chegou ao mínimo para ser sugerido;
+- acerto estimado (leave-one-out só sobre confirmadas) e sua variação depois de cada lote;
+- pares que o modelo confunde ("Funk ↔ Funk Carioca: 8 faixas"), com atalho para revisar justamente essas;
+- botões **Esquecer treino deste gênero** e **Tirar esta faixa do treino**.
+
+#### 11.2.4 Revisar o que já existe (gêneros do arquivo)
+
+Para a biblioteca grande já cheia de gêneros de origem desconhecida, não dá para fazer faixa a faixa. Tela **Revisar gêneros**, agrupada pelo gênero atual:
+
+```
+Eletrônica   (412 faixas · do arquivo)           [Está tudo certo] [Refinar…]
+  ├─ ✨ 61 parecem Funk          ► [Ouvir amostras] [Trocar todas para Funk]
+  ├─ ✨ 38 parecem Tech House    ► [Ouvir amostras] [Trocar todas para Tech House]
+  └─ 313 sem divergência         ► [Confirmar estas]
+```
+
+- **Confirmar o grupo** só confirma as faixas sem divergência forte; as divergentes ficam para o DJ decidir, com amostras para ouvir antes.
+- **Gênero amplo.** O DJ pode marcar um gênero como **amplo** (Eletrônica, Pop, Dance). Faixas nele ficam em *duvidoso*, nunca treinam e entram na fila **Refinar**, que sugere os gêneros filhos (§11.1, hierarquia) ou qualquer outro gênero conforme a semelhança.
+- **Subgênero.** O modelo treina no nível mais específico confirmado. Uma faixa confirmada só no pai (ex.: *House*) conta para o pai, não para os filhos. Uma faixa confirmada num filho também conta para o pai.
+- Antes de o DJ ter confirmado qualquer coisa, o agrupamento usa o gênero do arquivo **apenas para organizar a fila**, nunca para treinar.
+
+#### 11.2.5 Mais de um gênero por faixa e por trecho
+
+Decisão: o gênero vale **por trecho** desde o início (faixas com mais de um drop e estilos diferentes são o caso de uso central).
+
+- **Trechos.** O app divide a faixa **sozinho** em seções (intro, drops, quebras, outro) por um módulo de **estrutura** (§13.3). As divisões aparecem no waveform e **o DJ pode ajustá-las**: mover um limite, juntar dois trechos, dividir um. Faixa sem seções detectadas (ou que o DJ não quer dividir) é um trecho único: a faixa inteira.
+- **Gênero por trecho.** Cada trecho tem 1 gênero principal e pode ter secundários; cada um com o seu estado (§11.2.2). Os gêneros da faixa são a união dos gêneros dos seus trechos.
+- **Principal da faixa** (usado onde só cabe um valor: tags, pasta de exportação, Rekordbox): o gênero de **maior duração** na faixa. O DJ pode **fixar** outro como principal com um clique e a escolha vale até ele mudar.
+- **Treino por trecho.** O modelo aprende com o timbre **do trecho** confirmado, não da faixa inteira: um drop Funk e um drop Techno da mesma faixa ensinam gêneros diferentes. Trecho principal pesa mais que secundário.
+- **Palpite por trecho.** No modo Treinar, o cartão mostra o waveform dividido, com o palpite de cada trecho ("0:00–1:40 House 82% · 1:40–3:10 Funk 91%"); o DJ confirma ou troca trecho a trecho. Uma faixa só sai da fila quando todos os trechos estão decididos ou o DJ pula.
+- **Onde aparece:** waveform colorido por gênero (inspetor, Garimpo, modo Treinar); coluna da tabela mostra o principal com `+N` ao lado; busca `genero:funk` acha faixa com Funk em **qualquer** trecho, `genero1:funk` só o principal.
+- **Exportação por pasta/nome (§9) e playlists:** usam o principal. Opção, por perfil, de também colocar a faixa na pasta de cada outro gênero (cópia/atalho), desligada por padrão.
+- **Tags no arquivo (decisão):** grava **só o principal**; os demais gêneros e os trechos ficam no DJPro. Opção em Ajustes de gravar todos separados por `;`. Ao escanear, uma tag com vários valores vira vários gêneros (estado *do arquivo*), na faixa inteira.
+- **Rekordbox XML (§14.2):** só o principal.
+- **Trechos sem gênero** (intro, quebra, outro) não treinam o modelo e não entram no cálculo do principal.
+- **Refazer a detecção** só recalcula os trechos automáticos: limites que o DJ moveu e gêneros que ele confirmou são mantidos.
+- **Risco assumido:** a qualidade do gênero por trecho depende da qualidade da detecção de seções, que o app ainda não tem. Por isso o ajuste manual dos limites é parte da funcionalidade, não um extra, e a faixa sempre pode ser um trecho único.
+
+#### 11.2.6 Modelo
+
+- Mantém o **kNN sobre timbre + BPM** (§13.3); muda **o que entra** e **como vota**:
+  - entram só os **trechos** com gênero **confirmado** (a faixa inteira, quando não tem seções), cada um com um peso (principal 1,0; secundário 0,5; correção recente × 1,5);
+  - o mínimo de exemplos por gênero passa a contar confirmadas (hoje `MIN_PER_GENRE = 3`), exposto na tela para o DJ saber por que um gênero ainda não é sugerido;
+  - evidência negativa: o par (faixa, gênero recusado) nunca é sugerido de volta, e o gênero recusado perde peso na votação das vizinhas próximas àquela faixa.
+- **Sugere também para faixas já com gênero** (troca sugerida), apenas quando a divergência é forte (confiança acima de um limiar configurável) e o gênero atual **não** está confirmado. Gênero confirmado nunca recebe troca sugerida.
+- Saída: lista de gêneros com pontuação, não um vencedor único; a UI mostra principal e, se passar do limiar, o secundário.
+- O recálculo continua sob demanda e após cada lote confirmado no modo Treinar (rápido: só as faixas pendentes).
+- O modelo de embeddings (ONNX, §13.3) continua previsto e não muda estas regras, só a medida de semelhança.
+
+#### 11.2.7 Dados (migração nova; as publicadas são imutáveis)
+
+```
+track_section  track_id, idx, start_ms, end_ms, kind (intro|drop|break|outro|other), source (auto|user)
+track_genre    track_id, genre_id, section_idx (NULL = faixa inteira), position (0 = principal do trecho),
+               state (confirmed|file|suggested|unreviewed|doubtful), confirmed_at,
+               source (user|garimpo|train|tag|module:genre)
+track          + main_genre_id, main_genre_pinned (0/1)   -- principal da faixa (maior duração, ou fixado pelo DJ)
+genre          + broad (0/1)                              -- "gênero amplo" (§11.2.4)
+genre_reject   track_id, genre_id, at                     -- evidência negativa
+```
+
+- `track.genre_id` continua existindo como espelho do **principal da faixa** durante a transição, para não quebrar filtros, exportação e Rekordbox; sai quando tudo usar `track_genre`.
+- **Preenchimento da migração (decisão):** o gênero atual de cada faixa vira um gênero da faixa inteira (`section_idx` nulo, `position = 0`); fica *confirmado* se a **última** alteração de gênero dela foi feita pelo DJ (histórico com origem `usuário` ou `garimpo`); *aceito sem revisão* se veio de sugestão do módulo; e *do arquivo* se nunca houve alteração.
+- Mudar limites de trecho e gêneros de trecho registra ação no histórico na mesma transação (`kind = genre`, com desfazer), como o restante.
+- Textos novos só em `locales/*/*.ftl`.
+
+#### 11.2.8 Fases de entrega
+
+| Fase | Entrega | Resolve |
+|---|---|---|
+| **A. Confiança** | Estado por gênero; só confirmado treina; "Está certo" / corrigir na biblioteca e no Garimpo; badges; evidência negativa; troca sugerida para gêneros não confirmados | Problemas 1, 3 e 5 |
+| **B. Treinar e revisar** | Tela **Treinar gênero** (escolha da próxima faixa, painel do modelo) e **Revisar gêneros** (agrupada, amostras, confirmar grupo) | Reforço, 1 e 2 |
+| **C. Amplo e subgênero** | Marca de gênero amplo, fila Refinar, treino hierárquico | Problema 2 |
+| **D. Estrutura da faixa** | Módulo que divide a faixa em seções, com ajuste manual dos limites no waveform; ainda sem gênero por trecho | Base para o multigênero |
+| **E. Gênero por trecho** | `track_genre` por trecho, treino e palpite por trecho, principal por maior duração, chips, busca, exportação e tags | Problema 4 |
+
+**Estado da entrega — fase A implementada.** O estado do gênero fica em `track.genre_state` (migração 008; `track_genre` por trecho só chega na fase E, que o preenche a partir dele). A escolha do DJ confirma; sugestão aceita na faixa aberta confirma, em lote fica *sem revisão*; integrações e tags deixam *do arquivo*. "Está certo" e "Errado" são ações do histórico (`history-genre-confirm`/`-doubt`), na biblioteca (tabela, painel, lateral "Gênero não confirmado") e no Garimpo (filtro próprio; escolher o gênero que a faixa já tem sem confirmação equivale a "Está certo"). Trocar um gênero por outro grava "não é este" em `genre_reject`, ligado à ação (desfazer apaga). O módulo treina só com `confirmed` e passa a sugerir troca para faixas não confirmadas quando discorda com confiança ≥ 75%. Ficam para depois: o manifesto `.djpro` ainda não carrega o estado (importa como *do arquivo*).
+
+**Estado da entrega — fase B implementada.** As duas telas ficam no Garimpo, alternadas por um seletor *Garimpar · Treinar gênero · Revisar gêneros*. **Treinar** (`genre_train_queue`/`genre_train_card`) monta lotes de 20 faixas ainda não confirmadas, no máximo metade de um mesmo gênero: sem modelo, as mais típicas dos gêneros que faltam exemplos (*seed*); com modelo, as em que o arquivo discorda do palpite com confiança ≥ 75% (*disagree*), depois as de votos divididos (*uncertain*). O cartão mostra gênero atual e estado, palpite com porcentagem e alternativas, e as 3 confirmadas mais parecidas (ouvíveis). Atalhos: `Enter` aceita o palpite, `C` mantém o atual, `1`–`9`/`G` escolhem outro gênero (corrige e grava "não é este"), `A` marca amplo demais (duvidoso), `S` pula (a faixa não volta no lote), `Backspace`/`Ctrl+Z` desfazem. O modelo (`AppState.genre_model`) só é refeito ao começar e ao terminar um lote ou em "Atualizar modelo"; o painel lateral mostra contagens ao vivo, acerto do último treino, "+N pts neste lote", pares confundidos (com "Treinar só estes dois"), "Esquecer treino deste gênero" e "Tirar a última faixa do treino" (ações `history-genre-forget`/`-untrain`, desfazíveis). **Revisar** (`genre_review`/`genre_review_group`) agrupa por gênero atual (os com mais divergências primeiro); cada grupo separa as faixas por gênero sugerido (amostras para ouvir, ≥ 80% já marcadas, "Trocar N para X"), as sem divergência ("Confirmar estas") e as sem timbre analisado, que o app não opina; "Está tudo certo" confirma o grupo todo. Ficam para a fase C o gênero **amplo** como marca do gênero, a fila Refinar e o treino hierárquico: por ora "amplo demais" só deixa a faixa *duvidosa*.
+
+A fase D é a de maior incerteza: antes de E, medir a detecção de seções em faixas reais da biblioteca do DJ e só seguir se o ajuste manual ficar curto na maioria das faixas.
+
+Critérios de aceite de cada fase têm teste: o modelo **não** usa faixas *do arquivo*; confirmar muda o resultado das sugestões; corrigir não é desfeito pelo recálculo; desfazer restaura estado e gênero; migração preserva os gêneros atuais; faixa sem seções se comporta como um trecho único.
+
+#### 11.2.9 Decisões (fechadas)
+
+| # | Questão | Decisão |
+|---|---|---|
+| 1 | Migração: o que vale como "confirmado" nas faixas existentes? | Só o que o DJ alterou pelo app (histórico `usuário`/`garimpo`). Aceitações de sugestão e tags do arquivo começam não confirmadas |
+| 2 | Multigênero: por faixa ou por trecho? | **Por trecho desde o início** |
+| 3 | Como surgem os trechos? | **O app divide sozinho**, com ajuste manual dos limites pelo DJ (§11.2.5) |
+| 4 | Qual é o principal da faixa? | O gênero de **maior duração**; o DJ pode fixar outro |
+| 5 | Sugestão aceita em lote treina? | Não, até o DJ confirmar. Aceitar individualmente, com a faixa aberta, conta como confirmação |
+| 6 | Gravar secundários nas tags do arquivo? | Só o principal por padrão; opção de gravar todos |
+| 7 | "Gênero amplo": marcado ou detectado? | Marcado pelo DJ; o app sugere candidatos |
+| 8 | Treinar em segundo plano? | Não. Só ao pedir e ao fim de cada lote no modo Treinar |
+| 9 | Gênero "sempre aprender" sem confirmar? | Não existe: uma regra única, confirmar |
+
+#### 11.2.10 Telas para o Claude Design
+
+A desenhar com o design do app como base (artefato a ser enviado), com estas telas e estados:
+
+1. **Treinar gênero**: cartão com player, gênero atual + estado, palpite e alternativas, "por quê" (3 vizinhas), atalhos, painel do modelo.
+2. **Revisar gêneros**: lista agrupada, divergências com amostras e ações em lote.
+3. **Multigênero**: chips no inspetor, no Garimpo e na tabela, adicionar/reordenar/trocar principal.
+4. **Marcas de estado** (confirmado ✓, do arquivo ?, sugerido ✨, duvidoso ⚠) na tabela, inspetor e Garimpo, nos temas claro e escuro.
+5. **Gerenciador de gêneros**: marca "amplo" e hierarquia.
+6. **Estados vazios e de erro**: sem confirmadas suficientes, modelo ainda sem gêneros, faixa sem análise de timbre.
+7. **Gênero por trecho** *(telas 21 e 22 do canvas)*: waveform dividido e colorido por gênero no modo Treinar e no inspetor; arrastar limites, juntar e dividir trechos; palpite por trecho; fixar o principal da faixa.
+
 ---
 
 ## 12. Modo Garimpo (triagem rápida)
@@ -965,19 +1129,99 @@ pub trait DjSoftware {
 
 Uma `ExternalCollection` é normalizada para o modelo interno (faixas, playlists, cue points, nota, cor, comentários), com mapeamento por caminho e por hash para casar faixas.
 
-### 14.2 Rekordbox (inicial)
+### 14.2 Rekordbox
+
+> **Estado atual: "Em breve".** O gerador e o leitor de `rekordbox.xml` já existem no código (`djpro-integrations`), mas a integração fica recolhida na UI (selo **Em breve**, como as demais) até o fluxo desta seção estar construído e validado. Ver critérios de liberação em §14.2.6.
+
+#### 14.2.1 Princípios (não negociáveis)
+
+1. **O DJPro nunca escreve em nada que pertença ao Rekordbox.** Não abre, copia por cima nem altera `master.db`, `ANLZ`, `share` ou qualquer arquivo da pasta de dados do Rekordbox. O único canal de escrita é um `rekordbox.xml` que o DJPro cria numa pasta **dele**, e quem importa é o próprio Rekordbox, pela função oficial.
+2. **Nada acontece às cegas.** Todo passo que mexe em dados (do DJPro ou, via XML, do Rekordbox) é precedido de uma **prévia** com números e exemplos, e só segue com confirmação explícita.
+3. **Reversível do lado do DJPro** (histórico, §4.4). Do lado do Rekordbox, a reversão é o **backup oficial** do Rekordbox, que o fluxo exige antes de importar.
+4. **Isolado.** Tudo que o DJPro leva para o Rekordbox vive numa única pasta de playlists chamada `DJPro`. Playlists, tags e cues que o DJ já tem no Rekordbox não são tocados.
+5. **Sem surpresa de caminho.** O XML só é gerado depois de validar que cada arquivo existe e tem caminho absoluto estável.
+6. **Uma integração, uma tela.** Um assistente linear (14.2.2), não um conjunto de botões soltos. O DJ sempre sabe em que passo está, o que já foi feito e o que falta.
+
+#### 14.2.2 Fluxo: DJPro → Rekordbox ("Levar para o Rekordbox")
+
+Assistente de 5 passos, com barra de progresso fixa e botão **Voltar** em todos. Sair no meio não deixa nada pela metade: até o passo 4 nada fora da pasta do DJPro foi criado.
+
+| # | Passo | O que o DJPro faz | O que o DJ vê/decide |
+|---|---|---|---|
+| 1 | **O que levar** | Lista as playlists/pastas do DJPro (inclusive as da exportação, §9) e as listas inteligentes | Marca o que quer levar (padrão: playlists da última exportação). Contador ao vivo: "3 playlists, 412 faixas" |
+| 2 | **De onde o Rekordbox lê** | Pergunta a origem dos arquivos: **biblioteca** (onde estão hoje) ou **cópias exportadas** (pendrive/pasta de destino) | Escolha única, com a consequência escrita ao lado ("o Rekordbox vai passar a usar os arquivos desta pasta; se você mover a pasta depois, as faixas ficam sem arquivo") |
+| 3 | **Verificação** | Valida tudo antes de gerar (14.2.4) e mostra o relatório | **Erros** bloqueiam (ex.: arquivo não existe, caminho relativo); **avisos** pedem ciência (ex.: faixa sem BPM). Botão "Ver faixas" abre a lista filtrada na Biblioteca |
+| 4 | **Gerar** | Cria o XML em `<área de trabalho>/rekordbox/AAAA-MM-DD_HHMM/rekordbox.xml` (**nunca sobrescreve** um anterior) e registra a ação no histórico (`integração:rekordbox`, com o caminho gerado) | Resumo final: faixas, playlists, cues, o que ficou de fora e por quê |
+| 5 | **Importar no Rekordbox** | Mostra um passo a passo com imagens e um **checklist** (14.2.3). Depois do checklist, oferece **Conferir** (14.2.5) | Marca cada item do checklist; o botão **Abrir pasta do XML** leva direto ao arquivo |
+
+Regras do fluxo:
+
+- O assistente lembra a última escolha (o que levar, de onde ler) e vem preenchido da segunda vez: o caminho feliz de uma nova sincronização é **abrir → confirmar → gerar → importar**, quatro cliques.
+- Ao gerar de novo, o DJPro compara com o XML anterior e mostra só o que mudou ("+18 faixas, 2 playlists alteradas"), para o DJ saber o que vai reaparecer no Rekordbox.
+- Não existe opção de "atualizar o XML anterior" ou de "mesclar": cada geração é um arquivo novo e completo.
+
+#### 14.2.3 Checklist de segurança antes de importar
+
+Exibido no passo 5, com todos os itens precisando ser marcados para liberar a conferência. Cada item explica o porquê em uma linha:
+
+1. **Rekordbox está aberto, mas sem nenhuma faixa tocando e sem gravação em andamento.** O DJPro detecta se o processo está aberto (somente leitura da lista de processos) e avisa se estiver fechado, pois a importação é feita dentro dele.
+2. **Backup feito.** Passo a passo do backup do próprio Rekordbox (Preferências › Avançado › Banco de dados › Backup) com botão para abrir a pasta onde ele grava. O item só pode ser marcado manualmente: o DJPro **não** copia nem lê o banco do Rekordbox.
+3. **Pendrive/HD de origem conectado**, se a origem escolhida no passo 2 forem as cópias exportadas.
+4. **Pasta `DJPro` antiga removida**, se esta não for a primeira sincronização. O DJPro diz exatamente qual pasta apagar dentro de "rekordbox xml" (apagar ali só remove as playlists, nunca os arquivos).
+5. Importar **somente a pasta `DJPro`** do painel "rekordbox xml" e **arrastar para a coleção**, nunca "Importar tudo".
+
+#### 14.2.4 Verificação antes de gerar
+
+| Verificação | Tipo | Resultado |
+|---|---|---|
+| Arquivo da faixa existe e é legível | Erro | A faixa fica de fora até corrigir (atalho para o assistente de reconexão, §5.3) |
+| Caminho absoluto e estável (sem pasta temporária, sem unidade removível que não seja a de destino escolhido) | Erro | Idem |
+| Dois caminhos diferentes para o mesmo arquivo (maiúsculas, `/` e `\`, links) | Erro | O DJPro normaliza e mostra o caminho final |
+| Nome do caminho com caracteres que o XML ou o Rekordbox não aceitam | Erro | Mostra o trecho problemático |
+| Faixa duplicada dentro do XML | Erro | Mantém uma só, explica qual |
+| Faixas já presentes como duplicatas (§7) entre as selecionadas | Aviso | Link para a central de duplicatas |
+| Faixa sem BPM, sem tom ou sem beatgrid | Aviso | A faixa vai sem esses dados; não inventa valores |
+| Cues cujo deslocamento depende de arquivo convertido (§10.7.3) | Aviso | Mostra o deslocamento aplicado |
+| Arquivo maior que o suportado pelo equipamento-alvo | Aviso | Segue o perfil da exportação |
+
+Regra de ouro: **na dúvida, a faixa fica de fora e aparece no relatório**, nunca entra com dado incerto.
+
+#### 14.2.5 Fluxo: Rekordbox → DJPro ("Trazer do Rekordbox") e conferência
+
+Também em assistente, separado do anterior, e **sempre em modo prévia primeiro**:
+
+1. **Escolher o XML** (o DJ exporta no Rekordbox por *Arquivo › Exportar coleção em formato xml*; o passo mostra onde clicar).
+2. **Mapear caminhos.** Se os caminhos do XML apontam para outro computador/unidade, o DJPro propõe a troca de prefixo (ex.: `D:\Musicas` → `E:\Musicas`) e mostra quantas faixas passam a casar. Casamento: caminho, depois assinatura do áudio (§7.8).
+3. **Prévia por tipo de dado**, cada um com chave própria, tudo desligado por padrão menos o seguro:
+   - Campos vazios (liga por padrão); **Sobrescrever campos já preenchidos** (desligado, e quando ligado mostra a lista campo a campo);
+   - Hot cues, cues de memória e loops (liga por padrão; **cues que o DJ já marcou no DJPro nunca são trocados**, só adicionados);
+   - Nota e cor.
+4. **Aplicar** como **uma ação** no histórico (desfazer com Ctrl+Z, em qualquer momento). Faixas fora das pastas da área de trabalho são ignoradas e listadas com o motivo.
+
+**Conferência (opcional, recomendada)**: depois de importar no Rekordbox, o DJ exporta de novo a coleção e o DJPro lê esse XML **só para comparar**, sem alterar nada: confere se todas as faixas e playlists que ele gerou chegaram, e aponta o que faltou. Resultado em linguagem simples ("412 de 412 faixas e 3 de 3 playlists chegaram" ou "6 faixas não chegaram: ver lista").
+
+#### 14.2.6 Critérios para liberar a integração (sair de "Em breve")
+
+Só trocar o selo para **Disponível** quando **todos** forem verdadeiros:
+
+- O fluxo 14.2.2 a 14.2.5 estiver implementado e coberto por testes (verificações, geração sem sobrescrever, prévia/aplicar/desfazer da importação).
+- Houver **teste manual em hardware** documentado: XML importado numa coleção real com backup, playlists e cues conferidos no Rekordbox e num CDJ/XDJ.
+- Estiver validado, em cada versão do Rekordbox suportada (6 e 7), **o que o Rekordbox faz ao reimportar** a mesma pasta `DJPro` (duplica, atualiza ou ignora), porque o fluxo e o item 4 do checklist dependem disso. Até lá, o comportamento é tratado como desconhecido.
+- O texto da tela e as capturas do passo a passo forem revistos contra a versão atual do Rekordbox.
+
+#### 14.2.7 Recursos
 
 | Recurso | Fase | Como |
 |---|---|---|
-| Importar coleção (metadados, playlists, cues, nota, cor) | MVP | `rekordbox.xml` (Arquivo › Exportar coleção em formato xml) |
-| Exportar para o Rekordbox (faixas, metadados, playlists por gênero/BPM) | MVP | Gerar `rekordbox.xml` para importação via "Biblioteca rekordbox xml" |
-| Cue points / hot cues / loops / beatgrid | MVP | Importados para a gravação (linha do tempo canônica) e exportados com o deslocamento de cada arquivo (§10.7.3) |
+| Levar para o Rekordbox (faixas, metadados, playlists, cues, loops) | MVP (recolhido, aguarda 14.2.6) | `rekordbox.xml` pelo fluxo 14.2.2 |
+| Trazer do Rekordbox (metadados, playlists, cues, nota, cor) | MVP (recolhido, aguarda 14.2.6) | `rekordbox.xml` pelo fluxo 14.2.5 |
+| Conferência após importar | MVP (recolhido) | Leitura do XML exportado de novo, sem alterar nada |
 | Corrigir caminhos quebrados da coleção | v2 | Relocalização pela assinatura (§7.8) e geração de um XML corrigido |
 | Ler pendrive exportado (Device Library) | v2 | Leitura de `export.pdb` (somente leitura) |
-| Integração direta com o banco do Rekordbox 6/7 | Pesquisa | Banco criptografado e formato não documentado; avaliar riscos e só com backup automático |
+| Integração direta com o banco do Rekordbox 6/7 | Fora do escopo | Banco criptografado e formato não documentado. Contraria o princípio 1 |
 
-- Tela de integração com assistente ilustrado mostrando onde clicar no Rekordbox para importar o XML.
 - Na exportação, opção de gerar playlists automáticas espelhando a estrutura de pastas (ex.: `DJPro/House/120-129`).
+- A tela de Integrações mostra o Rekordbox como cartão **Em breve** enquanto 14.2.6 não for atendido.
 
 ### 14.3 Demais softwares
 
@@ -1182,7 +1426,7 @@ Workspace Rust, app Tauri, sistema de temas, i18n pt-BR, banco + migrações, fi
 - Núcleo de relocalização (API + CLI `relink`/`remap-source`), sem assistente visual
 - Central de duplicatas (todos os níveis), "Verificar pasta antes de importar" e similaridade básica (características musicais + MFCC)
 - Modo Garimpo (desktop)
-- Rekordbox via XML (importar/exportar); demais softwares como "Em breve"
+- Rekordbox via XML (importar/exportar): implementado, mas **recolhido como "Em breve"** até o fluxo seguro de §14.2 ser validado; demais softwares também como "Em breve"
 
 ### Fase 2 — v1.0
 Módulos de tom, energia/drop, loudness, gênero (ONNX + aprendizado local) e similaridade por embedding (painel "Parecidas", "Próxima faixa"); listas inteligentes; perfis de exportação; editor de paleta completo; exportação incremental.
@@ -1201,5 +1445,7 @@ Mobile (Android/iOS) focado no Garimpo; integrações Serato, VirtualDJ, Engine 
 | 3 | Gravação de tags: automática ou manual por padrão? | Manual no MVP (mais seguro), automática como opção |
 | 4 | WAV também é suportado por XDJs mais novos — manter conversão como padrão? | Sim, mas o resultado do scan mostra o equipamento alvo e permite desligar |
 | 5 | Modelo de gênero: treinar próprio ou usar modelo pré-treinado? | Começar com embeddings pré-treinados de licença permissiva + kNN sobre as classificações do usuário; avaliar licenças antes |
-| 6 | Escrever direto no banco do Rekordbox 6/7 | Fora do MVP; XML é o caminho suportado oficialmente pelo próprio Rekordbox |
+| 6 | Escrever direto no banco do Rekordbox 6/7 | Descartado: o DJPro nunca escreve em arquivos do Rekordbox (§14.2.1); XML é o caminho suportado pelo próprio Rekordbox |
 | 7 | Modelo de negócio (gratuito, pago, freemium) | Definir antes da Fase 2; impacta licenças (LAME/LGPL, modelos ML) |
+| 8 | O que o Rekordbox faz ao reimportar a mesma pasta `DJPro` no XML (duplica, atualiza ou ignora)? | Testar nas versões 6 e 7 antes de liberar (§14.2.6) |
+| 9 | O DJPro deve oferecer cópia somente-leitura da pasta de dados do Rekordbox como backup extra? | Não no início: o backup oficial do Rekordbox é obrigatório no checklist; reavaliar depois |

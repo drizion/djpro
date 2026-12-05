@@ -12,7 +12,11 @@ use djpro_core::{
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-use crate::{Error, Result, library::genre_get_or_create};
+use crate::{
+    Error, Result,
+    genre_state::{self, GenreState},
+    library::genre_get_or_create,
+};
 
 /// Campos editáveis de uma faixa.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -289,6 +293,25 @@ pub fn apply_each(
     screen: Option<&str>,
     now: i64,
 ) -> Result<Option<ActionSummary>> {
+    apply_each_with_state(conn, items, description_key, origin, screen, now, None)
+}
+
+/// Como [`apply_each`], mas dizendo em que estado fica o gênero escolhido (spec §11.2.2). Sem
+/// `genre_state`, vale o da origem ([`GenreState::for_origin`]): o DJ confirma ao escolher; uma
+/// sugestão aceita em lote fica "sem revisão"; integrações deixam como "do arquivo".
+///
+/// Trocar um gênero por outro **confirmado** também guarda o antigo como "não é este"
+/// (evidência negativa), para o módulo não voltar a sugeri-lo para a mesma faixa.
+pub fn apply_each_with_state(
+    conn: &mut Connection,
+    items: &[(TrackId, Vec<Edit>)],
+    description_key: &str,
+    origin: &Origin,
+    screen: Option<&str>,
+    now: i64,
+    genre_state: Option<GenreState>,
+) -> Result<Option<ActionSummary>> {
+    let target_state = genre_state.unwrap_or_else(|| GenreState::for_origin(origin));
     let mut normalized_items = Vec::with_capacity(items.len());
     let mut fields: Vec<Field> = Vec::new();
     for (id, edits) in items {
@@ -304,6 +327,8 @@ pub fn apply_each(
 
     let tx = conn.transaction()?;
     let mut changes = Vec::new();
+    // Gêneros trocados pelo DJ: viram evidência negativa depois que a ação ganha um id.
+    let mut rejects: Vec<(TrackId, String)> = Vec::new();
     for (id, normalized) in &normalized_items {
         for (field, new) in normalized {
             let old = read_field(&tx, *id, *field)?;
@@ -321,9 +346,21 @@ pub fn apply_each(
                 entity: Entity::Track,
                 entity_id: id.0,
                 field: field.key().to_owned(),
-                old_value: old,
+                old_value: old.clone(),
                 new_value: new.clone(),
             });
+            if *field == Field::Genre {
+                if new.is_some() {
+                    let before = genre_state::read(&tx, *id)?;
+                    if before != target_state {
+                        genre_state::write(&tx, *id, target_state)?;
+                        changes.push(genre_state::change(*id, before, target_state));
+                    }
+                }
+                if let (Some(previous), true) = (old, target_state == GenreState::Confirmed) {
+                    rejects.push((*id, previous));
+                }
+            }
         }
     }
     if changes.is_empty() {
@@ -352,6 +389,9 @@ pub fn apply_each(
         },
         &changes,
     )?;
+    for (track, name) in &rejects {
+        genre_state::add_reject(&tx, *track, name, id)?;
+    }
     tx.commit()?;
     Ok(Some(ActionSummary {
         id,
@@ -481,6 +521,11 @@ fn replay(tx: &Transaction<'_>, action: i64, back: bool, now: i64) -> Result<Vec
             if entity == "track" {
                 tracks.push(TrackId(id));
             }
+            continue;
+        }
+        if entity == "track" && field == genre_state::FIELD {
+            genre_state::replay_change(tx, id, old.as_deref(), new.as_deref(), back)?;
+            tracks.push(TrackId(id));
             continue;
         }
         if entity == "config" && field == crate::export_profiles::FIELD {

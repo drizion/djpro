@@ -11,8 +11,12 @@
     acceptSuggestions,
     analyzeEnergy,
     analyzeKey,
+    confirmGenres,
+    doubtGenres,
     energySuggestionFor,
+    genreConfirmed,
     genreSuggestionFor,
+    genreUnconfirmed,
     suggestionText,
     textAlternatives,
     applyEdits,
@@ -89,7 +93,11 @@
       : [],
   );
   const energySug = $derived(single ? energySuggestionFor(single.id) : undefined);
-  const genreSug = $derived(single && !single.genre ? genreSuggestionFor(single.id) : undefined);
+  /** Sugestão de gênero: para faixa sem gênero ou com gênero que o DJ ainda não confirmou (troca). */
+  const genreSug = $derived(single && !genreConfirmed(single) ? genreSuggestionFor(single.id) : undefined);
+  /** Selecionadas com gênero que ainda espera o aval do DJ (spec §11.2.2). */
+  const unconfirmed = $derived(rows.filter(genreUnconfirmed));
+  const notDoubtful = $derived(unconfirmed.filter((r) => r.genre_state !== 'doubtful'));
   const ratingCommon = $derived(rows.length ? common('rating') : undefined);
 </script>
 
@@ -135,6 +143,22 @@
         </datalist>
       </label>
 
+      {#if unconfirmed.length}
+        <div class="gstate" class:dbt={single?.genre_state === 'doubtful'}>
+          <span class="gtext" title={single ? t(`genre-state-${single.genre_state}-hint`) : undefined}>
+            {single ? t(`genre-state-${single.genre_state}`) : t('genre-state-batch', { count: unconfirmed.length })}
+          </span>
+          <button class="ok" title={t('genre-confirm-hint')} onclick={() => confirmGenres(unconfirmed.map((r) => r.id))}>
+            {single ? t('genre-confirm') : t('genre-confirm-all')}
+          </button>
+          {#if notDoubtful.length}
+            <button title={t('genre-doubt-hint')} onclick={() => doubtGenres(notDoubtful.map((r) => r.id))}>
+              {t('genre-doubt')}
+            </button>
+          {/if}
+        </div>
+      {/if}
+
       <div class="pair">
         {#each ['bpm', 'key', 'year'] as const as f (f)}
           {@const v = common(f)}
@@ -175,9 +199,11 @@
           <span class="spark"><Icon name="sparkle" size={14} /></span>
           <span class="val">{suggestionText(genreSug)}</span>
           <span class="conf num">{Math.round(genreSug.confidence * 100)}%</span>
-          <button class="ok" onclick={() => acceptSuggestions([genreSug.id])}>{t('bpm-accept')}</button>
+          <button class="ok" onclick={() => acceptSuggestions([genreSug.id], undefined, true)}>
+            {single?.genre ? t('genre-sug-swap') : t('bpm-accept')}
+          </button>
           {#each textAlternatives(genreSug) as alt (alt)}
-            <button title={t('genre-sug-use')} onclick={() => acceptSuggestions([genreSug.id], alt)}>{alt}</button>
+            <button title={t('genre-sug-use')} onclick={() => acceptSuggestions([genreSug.id], alt, true)}>{alt}</button>
           {/each}
           <button class="x" aria-label={t('genre-sug-reject')} title={t('genre-sug-reject')} onclick={() => rejectSuggestions([genreSug.id])}>
             <Icon name="x" size={12} />
@@ -359,6 +385,36 @@
     border: 1px dashed color-mix(in srgb, var(--accent) 50%, transparent);
     border-radius: var(--radius-md);
     font-size: 12px;
+  }
+  /* Estado do gênero: ainda não confirmado pelo DJ (não ensina o módulo). */
+  .gstate {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: -4px 0 12px;
+    font-size: 11.5px;
+    color: var(--text-dim);
+  }
+  .gstate.dbt .gtext {
+    color: var(--warning);
+  }
+  .gstate .gtext {
+    margin-right: auto;
+  }
+  .gstate button {
+    padding: 1px 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .gstate button:hover,
+  .gstate .ok {
+    color: var(--accent);
+    border-color: var(--accent);
   }
   .sug .spark {
     display: flex;

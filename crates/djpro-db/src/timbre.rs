@@ -8,7 +8,7 @@
 use djpro_core::ids::TrackId;
 use rusqlite::{Connection, params};
 
-use crate::Result;
+use crate::{Result, genre_state::GenreState};
 
 /// Identificador do "modelo" de timbre na tabela de embeddings.
 pub const MODEL: &str = "timbre";
@@ -35,13 +35,15 @@ pub struct Candidate {
     pub key: Option<String>,
     /// Gênero atual (nome), para a sugestão de gênero aprender com as já classificadas.
     pub genre: Option<String>,
+    /// Quem sustenta o gênero: só o confirmado pelo DJ ensina o módulo (spec §11.2).
+    pub genre_state: GenreState,
 }
 
 /// Todas as faixas disponíveis com o vetor de timbre da versão atual (as sem vetor vêm vazias,
 /// para a referência poder ser qualquer faixa).
 pub fn candidates(conn: &Connection, version: &str) -> Result<Vec<Candidate>> {
     let mut stmt = conn.prepare(
-        "SELECT t.id, e.vector, t.bpm, t.musical_key, g.name
+        "SELECT t.id, e.vector, t.bpm, t.musical_key, g.name, t.genre_state
          FROM track t
          LEFT JOIN genre g ON g.id = t.genre_id
          LEFT JOIN track_embedding e
@@ -56,9 +58,25 @@ pub fn candidates(conn: &Connection, version: &str) -> Result<Vec<Candidate>> {
             bpm: r.get(2)?,
             key: r.get(3)?,
             genre: r.get(4)?,
+            genre_state: GenreState::parse(&r.get::<_, String>(5)?).unwrap_or(GenreState::File),
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Bytes do vetor de timbre da faixa na versão atual (`None` se ainda não calculado ou se não
+/// deu para calcular).
+pub fn vector_of(conn: &Connection, id: TrackId, version: &str) -> Result<Option<Vec<u8>>> {
+    use rusqlite::OptionalExtension;
+    let v: Option<Vec<u8>> = conn
+        .query_row(
+            "SELECT vector FROM track_embedding
+             WHERE track_id = ?1 AND model_id = ?2 AND model_version = ?3",
+            params![id.0, MODEL, version],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(v.filter(|v| !v.is_empty()))
 }
 
 /// Quantas faixas têm vetor de timbre / quantas existem.

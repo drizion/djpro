@@ -5,6 +5,7 @@ lib-section-genres = Gêneros
 lib-section-folders = Pastas
 lib-view-all = Todas
 lib-view-no-genre = Sem gênero
+lib-view-genre-unconfirmed = Gênero não confirmado
 lib-view-no-bpm = Sem BPM
 lib-view-unreadable = Ilegíveis
 lib-view-missing = Ausentes
@@ -457,6 +458,7 @@ field-review = Para revisar/remover
 gar-title = Garimpo
 gar-filter = Filtro:
 gar-filter-no-genre = Sem gênero
+gar-filter-genre-unconfirmed = Gênero não confirmado
 gar-filter-no-rating = Sem nota
 gar-filter-no-bpm = Sem BPM
 gar-filter-all = Todas
@@ -809,18 +811,160 @@ history-loudness = Loudness medido em { $count ->
    *[other] { $count } faixas
 }
 
+## Confirmação do gênero (spec §11.2): só o gênero confirmado ensina o módulo de gênero
+field-genre_state = Confirmação do gênero
+genre-state-confirmed = Confirmado
+genre-state-file = Do arquivo
+genre-state-unreviewed = Aceito sem revisão
+genre-state-doubtful = Duvidoso
+genre-state-confirmed-hint = Você confirmou este gênero: ele ensina o detector.
+genre-state-file-hint = Veio das tags do arquivo e você ainda não confirmou: não ensina o detector.
+genre-state-unreviewed-hint = Aceito em lote, sem você olhar a faixa: não ensina o detector até você confirmar.
+genre-state-doubtful-hint = Você marcou como errado ou amplo demais: não ensina o detector até você corrigir ou confirmar.
+genre-state-batch = { $count } com gênero ainda não confirmado
+genre-confirm = Está certo
+genre-confirm-all = Confirmar gêneros
+genre-confirm-hint = Confirmar este gênero: a faixa passa a ensinar o detector
+genre-doubt = Errado
+genre-doubt-hint = Marcar como errado ou amplo demais: a faixa deixa de ensinar o detector até você corrigir
+history-genre-confirm = Gênero confirmado em { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+history-genre-doubt = Gênero marcado como duvidoso em { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+
+history-genre-untrain = Faixa tirada do treino em { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+history-genre-forget = Treino do gênero esquecido em { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+
+## Treinar e revisar gêneros (spec §11.2.3 e §11.2.4)
+mode-garimpar = Garimpar
+mode-treinar = Treinar gênero
+mode-revisar = Revisar gêneros
+mode-switch = Modo do garimpo
+train-title = Treinar gênero
+train-progress = { $done } de { $total } neste lote
+train-loading = Escolhendo as faixas que mais ensinam…
+train-why-seed = Faltam exemplos deste gênero
+train-why-disagree = O arquivo e o app discordam
+train-why-uncertain = O app está em dúvida
+train-current = Gênero atual
+train-guess = Palpite do app
+train-guess-none = Ainda sem palpite: confirme faixas de ao menos 2 gêneros para o app aprender.
+train-alternatives = Outras opções
+train-neighbors = Por quê
+train-neighbors-hint = As faixas que você confirmou e que mais se parecem com esta
+train-neighbors-none = Sem faixas parecidas ainda.
+train-similar = { $percent }% parecida
+train-accept = Aceitar palpite
+train-keep = Gênero atual está certo
+train-broad = Amplo demais
+train-broad-hint = Marca como duvidoso, sem ensinar o app, para refinar depois
+train-skip = Não sei
+train-skip-hint = Nada muda; a faixa não volta neste lote
+train-undo = Desfazer
+train-pick = Outro gênero
+train-keys = Enter aceitar palpite · C manter o atual · 1–9 gênero · G buscar · A amplo demais · S pular · Espaço tocar · Backspace desfazer
+train-autoplay = Tocar ao chegar na faixa
+train-model = Modelo
+train-accuracy = Acerto estimado
+train-accuracy-hint = Calculado só com as faixas que você confirmou. Só muda quando o app treina de novo: ao começar e ao terminar cada lote.
+train-accuracy-none = Ainda sem modelo
+train-gain-zero = Sem mudança no acerto neste lote
+train-gain-up = +{ $points } pts de acerto neste lote
+train-gain-down = −{ $points } pts de acerto neste lote
+train-learned = Aprendeu com { $count ->
+    [one] 1 faixa confirmada
+   *[other] { $count } faixas confirmadas
+}
+train-genres = Gêneros
+train-genre-ready = pode sugerir
+train-genre-needs = faltam { $count }
+train-genre-count = { $count } confirmadas
+train-confusions = O app confunde
+train-confusion-row = { $a } ↔ { $b }
+train-confusion-tracks = { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+train-focus = Treinar só estes dois
+train-focus-on = Lote focado em { $a } e { $b }
+train-focus-clear = Voltar ao lote geral
+train-forget = Esquecer treino deste gênero
+train-forget-hint = As faixas confirmadas nele voltam a "do arquivo" (desfazível)
+train-untrain = Tirar a última faixa do treino
+train-untrain-hint = O gênero dela continua, mas ela deixa de ensinar o app
+train-refresh = Atualizar modelo
+train-refreshing = Treinando…
+train-batch-done = Lote concluído
+train-batch-taught = { $count ->
+    [0] Nenhuma faixa ensinada neste lote.
+    [one] 1 faixa ensinada neste lote.
+   *[other] { $count } faixas ensinadas neste lote.
+}
+train-next-batch = Próximo lote
+train-empty-title = Nada para ensinar agora
+train-empty-no-model = O app ainda não tem exemplos para escolher o que perguntar. Confirme o gênero de ao menos 3 faixas em 2 gêneros (botão "Está certo") e analise o áudio delas (Duplicatas → Analisar áudio).
+train-empty-done = Você passou por tudo que o app tinha para perguntar. Volte depois de adicionar músicas ou analisar mais áudio.
+train-empty-skipped = Só restam as faixas que você pulou neste lote.
+train-empty-retry = Oferecer as puladas de novo
+review-title = Revisar gêneros
+review-intro = As faixas agrupadas pelo gênero que têm hoje. O app só aponta divergências com o que aprendeu das faixas que você confirmou.
+review-summary = { $unconfirmed } por confirmar · { $divergent } parecem de outro gênero
+review-group-meta = { $total } faixas · { $unconfirmed } por confirmar
+review-group-diverge = { $count } parecem de outro gênero
+review-loading = Lendo os grupos…
+review-seem = { $count } parecem { $genre }
+review-avg = confiança média { $percent }%
+review-listen = Ouvir amostras
+review-listen-close = Fechar amostras
+review-play = Tocar amostra
+review-pause = Pausar amostra
+review-swap = Trocar { $count } para { $genre }
+review-pick-all = Marcar todas
+review-pick-none = Desmarcar todas
+review-pick-hint = Já marcadas as com { $percent }% ou mais de confiança.
+review-agree = { $count } sem divergência
+review-agree-hint = O app não achou razão para trocar. Confirmar só estas deixa as divergentes para você decidir.
+review-confirm-agree = Confirmar estas
+review-all-ok = Está tudo certo
+review-all-ok-hint = Confirma todas as faixas do gênero, as divergentes inclusive
+review-unanalyzed = { $count ->
+    [one] 1 faixa sem áudio analisado: o app não opina.
+   *[other] { $count } faixas sem áudio analisado: o app não opina.
+}
+review-no-model = O app ainda não aprendeu o bastante para apontar divergências. Treine com algumas faixas primeiro.
+review-empty = Todas as faixas com gênero já estão confirmadas.
+review-open = Abrir grupo
+review-close = Fechar grupo
+review-to-train = Treinar gênero
+
 ## Sugestão de gênero (spec §13.3)
 genre-sug-run = Sugerir gênero
 genre-sug-running = Sugerindo…
-genre-sug-hint = Gênero sugerido pelas faixas parecidas que você já classificou ({ $percent }% de confiança)
+genre-sug-hint = Gênero sugerido pelas faixas parecidas que você confirmou ({ $percent }% de confiança)
+genre-sug-swap-hint = Hoje: { $current }, que você ainda não confirmou. As faixas parecidas que você confirmou apontam outro gênero ({ $percent }% de confiança)
+genre-sug-swap = Trocar
 genre-sug-use = Usar este gênero
 genre-sug-reject = Recusar sugestão de gênero (não volta a aparecer para esta faixa)
 genre-sug-accept-all = Aceitar gêneros ≥ { $percent }% ({ $count })
-genre-sug-not-enough = Para sugerir gêneros, classifique ao menos 3 faixas em 2 gêneros diferentes e analise o áudio delas (Duplicatas → Analisar áudio).
+genre-sug-not-enough = Para sugerir gêneros, confirme o gênero de ao menos 3 faixas em 2 gêneros diferentes (botão "Está certo") e analise o áudio delas (Duplicatas → Analisar áudio). O que veio nas tags dos arquivos não ensina até você confirmar.
 genre-sug-done = { $count ->
-    [0] Nenhuma faixa sem gênero para sugerir.
-    [one] Gênero sugerido para 1 faixa, aprendendo com { $learned } que você classificou (acerta ~{ $accuracy }% nelas).
-   *[other] Gênero sugerido para { $count } faixas, aprendendo com { $learned } que você classificou (acerta ~{ $accuracy }% nelas).
+    [0] Nenhuma faixa para sugerir.
+    [one] Gênero sugerido para 1 faixa, aprendendo com { $learned } que você confirmou (acerta ~{ $accuracy }% nelas).
+   *[other] Gênero sugerido para { $count } faixas, aprendendo com { $learned } que você confirmou (acerta ~{ $accuracy }% nelas).
+}
+genre-sug-swaps = { $count ->
+    [one] 1 é troca de um gênero que você ainda não confirmou.
+   *[other] { $count } são trocas de gêneros que você ainda não confirmou.
 }
 genre-sug-not-analyzed = { $count ->
     [one] 1 faixa sem gênero ainda precisa do áudio analisado.

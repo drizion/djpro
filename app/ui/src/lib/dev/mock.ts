@@ -20,6 +20,7 @@ const stats: LibraryStats = {
   missing_artist: 37,
   missing_title: 4,
   missing_genre: 912,
+  genre_unconfirmed: 0,
   missing_bpm: 2100,
   low_bitrate: 41,
   corrupt: 3,
@@ -241,7 +242,7 @@ export function installMockBackend(): void {
         case 'scan_cancel':
           return null;
         case 'library_stats':
-          return stats;
+          return { ...stats, genre_unconfirmed: mockLibrary.genreUnconfirmedCount() };
         case 'app_info':
           return { version: 'dev', locale: 'pt-BR' };
         case 'library_query':
@@ -386,7 +387,27 @@ export function installMockBackend(): void {
         case 'suggestions_list':
           return mockLibrary.suggestions(String(a.field));
         case 'suggestions_accept':
-          return mockLibrary.acceptSuggestions(a.ids as number[], a.value as string | null);
+          return mockLibrary.acceptSuggestions(a.ids as number[], a.value as string | null, a.confirm === true);
+        case 'genre_confirm':
+          return mockLibrary.setGenreState(a.ids as number[], 'confirmed');
+        case 'genre_doubt':
+          return mockLibrary.setGenreState(a.ids as number[], 'doubtful');
+        case 'genre_model_status':
+          return mockLibrary.modelStatus();
+        case 'genre_model_refresh':
+          return mockLibrary.modelRefresh();
+        case 'genre_train_queue':
+          return mockLibrary.trainQueue((a.exclude as number[]) ?? [], (a.focus as [string, string] | null) ?? null);
+        case 'genre_train_card':
+          return mockLibrary.trainCard(Number(a.id));
+        case 'genre_untrain':
+          return mockLibrary.untrain(a.ids as number[]);
+        case 'genre_forget':
+          return mockLibrary.forget(Number(a.genre));
+        case 'genre_review':
+          return mockLibrary.review();
+        case 'genre_review_group':
+          return mockLibrary.reviewGroup(Number(a.genre));
         case 'suggestions_reject':
           return mockLibrary.rejectSuggestions(a.ids as number[]);
         case 'export_preview':
@@ -408,7 +429,7 @@ export function installMockBackend(): void {
           return { tracks: 600, playlists: 24, path: String(a.output) };
         case 'integrations_list':
           return [
-            { id: 'rekordbox', name: 'Rekordbox', available: true },
+            { id: 'rekordbox', name: 'Rekordbox', available: false },
             { id: 'serato', name: 'Serato DJ', available: false },
             { id: 'virtualdj', name: 'VirtualDJ', available: false },
             { id: 'engine', name: 'Engine DJ', available: false },

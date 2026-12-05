@@ -25,6 +25,7 @@
   const views = $derived<{ view: View; key: string; icon: IconName; count: number | undefined; warn?: boolean }[]>([
     { view: 'all', key: 'lib-view-all', icon: 'music', count: lib.stats?.total },
     { view: 'no-genre', key: 'lib-view-no-genre', icon: 'alert', count: lib.stats?.missing_genre, warn: true },
+    { view: 'genre-unconfirmed', key: 'lib-view-genre-unconfirmed', icon: 'check', count: lib.stats?.genre_unconfirmed },
     { view: 'no-bpm', key: 'lib-view-no-bpm', icon: 'waveform', count: lib.stats?.missing_bpm, warn: true },
     { view: 'dirty', key: 'lib-view-dirty', icon: 'pencil', count: lib.pending },
     { view: 'review', key: 'lib-view-review', icon: 'trash', count: undefined },

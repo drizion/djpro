@@ -17,6 +17,7 @@ mod export;
 mod filename;
 mod foldercheck;
 mod genre;
+mod genre_train;
 mod genres;
 mod key;
 mod library;
@@ -108,6 +109,16 @@ pub fn run() {
             energy::energy_cancel,
             energy::track_drop,
             genre::genre_suggest,
+            genre::genre_confirm,
+            genre::genre_doubt,
+            genre_train::genre_model_status,
+            genre_train::genre_model_refresh,
+            genre_train::genre_train_queue,
+            genre_train::genre_train_card,
+            genre_train::genre_untrain,
+            genre_train::genre_forget,
+            genre_train::genre_review,
+            genre_train::genre_review_group,
             playlists::smart_lists,
             playlists::smart_create,
             playlists::smart_update,

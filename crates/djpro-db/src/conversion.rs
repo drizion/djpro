@@ -121,7 +121,7 @@ pub fn record_created(
             "UPDATE track SET derived_from = ?2, dirty = 0, status = 'ok',
                 title = o.title, artist = o.artist, album = o.album, version = o.version,
                 label = o.label, year = o.year, comment = o.comment, genre_id = o.genre_id,
-                rating = o.rating, bpm = o.bpm, musical_key = o.musical_key,
+                genre_state = o.genre_state, rating = o.rating, bpm = o.bpm, musical_key = o.musical_key,
                 energy = o.energy, lufs = o.lufs, artwork_id = o.artwork_id
              FROM (SELECT * FROM track WHERE id = ?2) AS o
              WHERE track.id = ?1",
