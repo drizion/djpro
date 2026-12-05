@@ -1,0 +1,13 @@
+# Configuração do Worker de contagem (docs/exemplos/contador-worker.js).
+# Publicar:  wrangler d1 create djpro-uso   (copie o database_id abaixo)
+#            wrangler d1 execute djpro-uso --remote --command "<CREATE TABLE do contador-worker.js>"
+#            wrangler deploy   (com este arquivo salvo como wrangler.toml ao lado de worker.js)
+name = "djpro-contador"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "djpro-uso"
+database_id = "COLE-AQUI-O-ID-DO-BANCO"

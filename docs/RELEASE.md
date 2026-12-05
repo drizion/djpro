@@ -61,7 +61,12 @@ Sem este passo o app não pergunta nem envia nada sobre uso. Para ligar:
 
 1. Monte um servidor que receba um `POST` JSON `{id, version, os, arch}` e guarde uma linha por
    instalação por dia **sem registrar o IP**. `docs/exemplos/contador-worker.js` traz um exemplo
-   para Cloudflare Workers + D1 (plano gratuito), com as consultas SQL de pessoas ativas.
+   para Cloudflare Workers + D1 (plano gratuito), com as consultas SQL de pessoas ativas. A configuração está em
+   `docs/exemplos/contador-wrangler.toml`. Para ver os números:
+
+   ```powershell
+   npx wrangler d1 execute djpro-uso --remote --command "SELECT day, COUNT(*) AS ativos FROM pings GROUP BY day ORDER BY day DESC"
+   ```
 2. Coloque a URL do servidor no segredo `DJPRO_STATS_URL`.
 3. Builds de desenvolvimento (`tauri dev`) nunca enviam, mesmo com a opção ligada.
 
