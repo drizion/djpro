@@ -20,6 +20,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
     error::{IpcError, IpcResult},
+    genres::GenreTagMode,
     state::{AppState, guard},
 };
 
@@ -69,6 +70,7 @@ struct TagsProgress {
 pub(crate) async fn tags_write(
     app: AppHandle,
     ids: Option<Vec<TrackId>>,
+    genre_tag: Option<GenreTagMode>,
 ) -> IpcResult<WriteReport> {
     let cancel = {
         let state = app.state::<AppState>();
@@ -82,9 +84,16 @@ pub(crate) async fn tags_write(
     };
     let handle = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        run(&handle.state::<AppState>(), ids.as_deref(), &cancel, &|p| {
-            let _ = handle.emit("tags://progress", p);
-        })
+        let mode = genre_tag.unwrap_or_default();
+        run(
+            &handle.state::<AppState>(),
+            ids.as_deref(),
+            mode,
+            &cancel,
+            &|p| {
+                let _ = handle.emit("tags://progress", p);
+            },
+        )
     })
     .await
     .map_err(|e| IpcError::internal(&e.to_string()))?;
@@ -156,10 +165,20 @@ fn backup_artwork(state: &AppState, p: &PendingTags) -> Result<Option<String>, I
 fn run(
     state: &AppState,
     ids: Option<&[TrackId]>,
+    genre_tag: GenreTagMode,
     cancel: &CancelToken,
     progress: &dyn Fn(&TagsProgress),
 ) -> IpcResult<WriteReport> {
-    let pending = state.with_db(|c| writeback::pending_tags(c, ids))?;
+    let mut pending = state.with_db(|c| writeback::pending_tags(c, ids))?;
+    if genre_tag != GenreTagMode::Style {
+        let ids: Vec<TrackId> = pending.iter().map(|p| p.id).collect();
+        let families = state.with_db(|c| writeback::genre_families(c, &ids))?;
+        for p in &mut pending {
+            if let (Some(g), Some(f)) = (p.genre.as_deref(), families.get(&p.id)) {
+                p.genre = Some(genre_tag.tag(g, Some(f)));
+            }
+        }
+    }
 
     let mut written = Vec::new();
     let mut changed = 0;
@@ -353,7 +372,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (state, ids) = setup(dir.path(), &[("a.wav", true), ("b.wav", true)]);
 
-        let report = run(&state, None, &CancelToken::default(), &|_| ()).unwrap();
+        let report = run(
+            &state,
+            None,
+            GenreTagMode::Style,
+            &CancelToken::default(),
+            &|_| (),
+        )
+        .unwrap();
         assert_eq!(
             (report.written, report.unchanged, report.pending),
             (2, 0, 0)
@@ -376,7 +402,14 @@ mod tests {
             .unwrap();
 
         // Sem pendências, nada a fazer.
-        let again = run(&state, None, &CancelToken::default(), &|_| ()).unwrap();
+        let again = run(
+            &state,
+            None,
+            GenreTagMode::Style,
+            &CancelToken::default(),
+            &|_| (),
+        )
+        .unwrap();
         assert_eq!(
             (again.written, again.unchanged, again.failed.len()),
             (0, 0, 0)
@@ -394,7 +427,7 @@ mod tests {
         // Cancela depois do primeiro arquivo: o segundo e o terceiro ficam pendentes.
         let cancel = CancelToken::default();
         let seen = std::cell::RefCell::new(Vec::new());
-        let report = run(&state, None, &cancel, &|p| {
+        let report = run(&state, None, GenreTagMode::Style, &cancel, &|p| {
             seen.borrow_mut().push((p.done, p.total));
             cancel.cancel();
         })
@@ -404,7 +437,14 @@ mod tests {
         assert_eq!((report.total, report.written, report.pending), (3, 1, 2));
 
         // Continuar depois grava o que faltou.
-        let rest = run(&state, None, &CancelToken::default(), &|_| ()).unwrap();
+        let rest = run(
+            &state,
+            None,
+            GenreTagMode::Style,
+            &CancelToken::default(),
+            &|_| (),
+        )
+        .unwrap();
         assert_eq!((rest.written, rest.pending, rest.canceled), (2, 0, false));
     }
 
@@ -470,7 +510,14 @@ mod tests {
             .unwrap()
             .unwrap();
 
-        let report = run(&state, None, &CancelToken::default(), &|_| ()).unwrap();
+        let report = run(
+            &state,
+            None,
+            GenreTagMode::Style,
+            &CancelToken::default(),
+            &|_| (),
+        )
+        .unwrap();
         assert_eq!((report.written, report.failed.len()), (1, 0));
         let now_in_file = embedded(&file).unwrap().unwrap();
         assert_eq!(
@@ -497,7 +544,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (state, ids) = setup(dir.path(), &[("ok.wav", true), ("ruim.wav", false)]);
 
-        let report = run(&state, None, &CancelToken::default(), &|_| ()).unwrap();
+        let report = run(
+            &state,
+            None,
+            GenreTagMode::Style,
+            &CancelToken::default(),
+            &|_| (),
+        )
+        .unwrap();
         assert_eq!(report.written, 1);
         assert_eq!(report.failed.len(), 1);
         assert_eq!(report.failed[0].id, ids[1].0);

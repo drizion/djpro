@@ -8,6 +8,7 @@
 //! | `genre`  | `name`, `color`, `favorite` | antes / depois |
 //! | `genre`  | `alias`    | novo apelido em `new_value` (adicionado) ou em `old_value` (removido) |
 //! | `genre`  | `exists`   | instantâneo JSON do gênero: em `new_value` = criado, em `old_value` = excluído |
+//! | `genre`  | `parent`   | id da família antes / depois (`NULL` = sem família) |
 //! | `track`  | `genre`    | nome antes / depois (as faixas movidas por uma mesclagem) |
 
 use djpro_core::{
@@ -298,29 +299,36 @@ pub fn set_favorite(
     Ok(Some(summary))
 }
 
-/// Move as faixas de `from` para `to` (ou para "sem gênero") e exclui `from`.
-/// Com `keep_alias`, o nome de `from` e seus apelidos viram apelidos de `to`, então o
-/// próximo escaneamento já cai no gênero certo (mesclar). Excluir não guarda apelido.
-fn remove_into(
-    conn: &mut Connection,
+/// O que sai de [`remove_into_tx`], para o chamador compor a ação do histórico.
+struct Removed {
+    snap: Snapshot,
+    dest: Option<Snapshot>,
+    tracks: Vec<TrackId>,
+    changes: Vec<Change>,
+}
+
+/// Move as faixas de `from` para `to` (ou para "sem gênero") e exclui `from`, dentro de uma
+/// transação aberta. Com `keep_alias`, o nome de `from` e seus apelidos viram apelidos de `to`,
+/// então o próximo escaneamento já cai no gênero certo (mesclar). Excluir não guarda apelido.
+/// Os estilos de `from` (se for uma família) ficam sem família, e isso entra nas alterações.
+fn remove_into_tx(
+    tx: &Transaction<'_>,
     from: GenreId,
     to: Option<GenreId>,
     keep_alias: bool,
-    origin: &Origin,
     now: i64,
-) -> Result<ActionSummary> {
+) -> Result<Removed> {
     if to == Some(from) {
         return Err(invalid("genre", &from.0.to_string()));
     }
-    let tx = conn.transaction()?;
-    let snap = snapshot(&tx, from)?;
-    let dest = to.map(|g| snapshot(&tx, g)).transpose()?;
-    let tracks = track_ids(&tx, from)?;
+    let snap = snapshot(tx, from)?;
+    let dest = to.map(|g| snapshot(tx, g)).transpose()?;
+    let tracks = track_ids(tx, from)?;
 
     let mut changes = Vec::new();
     for &t in &tracks {
         write_field(
-            &tx,
+            tx,
             t,
             Field::Genre,
             dest.as_ref().map(|d| d.name.as_str()),
@@ -335,6 +343,17 @@ fn remove_into(
         });
     }
 
+    // Os estilos da família excluída viram gêneros comuns (e voltam ao desfazer).
+    let children: Vec<i64> = {
+        let mut stmt = tx.prepare("SELECT id FROM genre WHERE parent_id = ?1 ORDER BY id")?;
+        stmt.query_map([from.0], |r| r.get(0))?
+            .collect::<Result<_, _>>()?
+    };
+    for c in children {
+        tx.execute("UPDATE genre SET parent_id = NULL WHERE id = ?1", [c])?;
+        changes.push(change(GenreId(c), "parent", Some(from.0.to_string()), None));
+    }
+
     if let (true, Some(d)) = (keep_alias, &dest) {
         let aliases: Vec<String> = {
             let mut stmt = tx.prepare("SELECT alias FROM genre_alias WHERE genre_id = ?1")?;
@@ -345,9 +364,9 @@ fn remove_into(
         tx.execute("DELETE FROM genre_alias WHERE genre_id = ?1", [from.0])?;
         for a in aliases {
             changes.push(change(from, "alias", Some(a.clone()), None));
-            add_alias(&tx, GenreId(d.id), &a, &mut changes)?;
+            add_alias(tx, GenreId(d.id), &a, &mut changes)?;
         }
-        add_alias(&tx, GenreId(d.id), &snap.name, &mut changes)?;
+        add_alias(tx, GenreId(d.id), &snap.name, &mut changes)?;
     } else {
         let mut stmt = tx.prepare("SELECT alias FROM genre_alias WHERE genre_id = ?1")?;
         let aliases: Vec<String> = stmt
@@ -360,7 +379,30 @@ fn remove_into(
 
     changes.push(change(from, "exists", Some(to_json(&snap)), None));
     tx.execute("DELETE FROM genre WHERE id = ?1", [from.0])?;
+    Ok(Removed {
+        snap,
+        dest,
+        tracks,
+        changes,
+    })
+}
 
+/// [`remove_into_tx`] como uma ação própria do histórico.
+fn remove_into(
+    conn: &mut Connection,
+    from: GenreId,
+    to: Option<GenreId>,
+    keep_alias: bool,
+    origin: &Origin,
+    now: i64,
+) -> Result<ActionSummary> {
+    let tx = conn.transaction()?;
+    let Removed {
+        snap,
+        dest,
+        tracks,
+        changes,
+    } = remove_into_tx(&tx, from, to, keep_alias, now)?;
     let (key, a) = match (&dest, keep_alias) {
         (Some(d), true) => (
             "history-genre-merge",
@@ -401,6 +443,174 @@ fn add_alias(
         changes.push(change(genre, "alias", None, Some(alias.to_owned())));
     }
     Ok(())
+}
+
+/// Valida a ligação estilo → família: só dois níveis, e uma família não vira estilo de outra.
+fn check_family_link(tx: &Transaction<'_>, style: GenreId, family: GenreId) -> Result<()> {
+    if style == family {
+        return Err(invalid("parent", &family.0.to_string()));
+    }
+    let family_snap = snapshot(tx, family)?;
+    let has_children: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM genre WHERE parent_id = ?1)",
+        [style.0],
+        |r| r.get(0),
+    )?;
+    if family_snap.parent_id.is_some() || has_children {
+        return Err(invalid("parent", &family.0.to_string()));
+    }
+    Ok(())
+}
+
+/// Põe um gênero dentro de uma família (ou o tira de lá, com `None`). Os nomes e as faixas não
+/// mudam: só a organização.
+pub fn set_parent(
+    conn: &mut Connection,
+    id: GenreId,
+    parent: Option<GenreId>,
+    origin: &Origin,
+    now: i64,
+) -> Result<Option<ActionSummary>> {
+    let tx = conn.transaction()?;
+    let snap = snapshot(&tx, id)?;
+    if snap.parent_id == parent.map(|p| p.0) {
+        return Ok(None);
+    }
+    if let Some(p) = parent {
+        check_family_link(&tx, id, p)?;
+    }
+    tx.execute(
+        "UPDATE genre SET parent_id = ?1 WHERE id = ?2",
+        params![parent.map(|p| p.0), id.0],
+    )?;
+    let into = match parent {
+        Some(p) => snapshot(&tx, p)?.name,
+        None => String::new(),
+    };
+    let (key, a) = if parent.is_some() {
+        (
+            "history-genre-parent",
+            args(&[("name", &snap.name), ("family", &into)]),
+        )
+    } else {
+        ("history-genre-unparent", args(&[("name", &snap.name)]))
+    };
+    let summary = finish(
+        &tx,
+        Op {
+            key,
+            args: a,
+            changes: vec![change(
+                id,
+                "parent",
+                snap.parent_id.map(|p| p.to_string()),
+                parent.map(|p| p.0.to_string()),
+            )],
+            origin,
+            now,
+        },
+        Vec::new(),
+    )?;
+    tx.commit()?;
+    Ok(Some(summary))
+}
+
+/// Onde a família vai ficar: um gênero que já existe ou um novo.
+#[derive(Debug, Clone, Copy)]
+pub enum FamilyTarget<'a> {
+    Existing(GenreId),
+    New {
+        name: &'a str,
+        color: Option<&'a str>,
+    },
+}
+
+/// Agrupa gêneros numa família, numa só ação do histórico: cria a família se for nova, mescla os
+/// `duplicates` nela (as faixas deles passam a ser dela, e os nomes viram apelidos) e põe os
+/// `styles` dentro. Devolve o id da família.
+pub fn group_family(
+    conn: &mut Connection,
+    target: &FamilyTarget<'_>,
+    styles: &[GenreId],
+    duplicates: &[GenreId],
+    origin: &Origin,
+    now: i64,
+) -> Result<(GenreId, ActionSummary)> {
+    let tx = conn.transaction()?;
+    let mut changes = Vec::new();
+    let family = match target {
+        FamilyTarget::Existing(id) => *id,
+        FamilyTarget::New { name, color } => {
+            let name = name.trim();
+            let color = color.unwrap_or(DEFAULT_COLOR);
+            if name.is_empty() {
+                return Err(invalid("name", name));
+            }
+            if !valid_color(color) {
+                return Err(invalid("color", color));
+            }
+            if name_taken(&tx, name, None)? {
+                return Err(invalid("name", name));
+            }
+            tx.execute(
+                "INSERT INTO genre (name, color, sort_order)
+                 VALUES (?1, ?2, (SELECT coalesce(max(sort_order), 0) + 1 FROM genre))",
+                params![name, color],
+            )?;
+            let id = GenreId(tx.last_insert_rowid());
+            changes.push(change(
+                id,
+                "exists",
+                None,
+                Some(to_json(&snapshot(&tx, id)?)),
+            ));
+            id
+        }
+    };
+    let family_name = snapshot(&tx, family)?.name;
+    let mut tracks = Vec::new();
+    for &d in duplicates {
+        if d == family || styles.contains(&d) {
+            return Err(invalid("duplicate", &d.0.to_string()));
+        }
+        let r = remove_into_tx(&tx, d, Some(family), true, now)?;
+        changes.extend(r.changes);
+        tracks.extend(r.tracks);
+    }
+    for &s in styles {
+        let old = snapshot(&tx, s)?.parent_id;
+        if old == Some(family.0) {
+            continue;
+        }
+        check_family_link(&tx, s, family)?;
+        tx.execute(
+            "UPDATE genre SET parent_id = ?1 WHERE id = ?2",
+            params![family.0, s.0],
+        )?;
+        changes.push(change(
+            s,
+            "parent",
+            old.map(|p| p.to_string()),
+            Some(family.0.to_string()),
+        ));
+    }
+    if changes.is_empty() {
+        return Err(invalid("styles", ""));
+    }
+    let count = styles.len().to_string();
+    let summary = finish(
+        &tx,
+        Op {
+            key: "history-genre-group",
+            args: args(&[("family", &family_name), ("count", &count)]),
+            changes,
+            origin,
+            now,
+        },
+        tracks,
+    )?;
+    tx.commit()?;
+    Ok((family, summary))
 }
 
 /// Mescla `from` em `into`: faixas e apelidos vão para `into` e `from` desaparece.
@@ -460,6 +670,13 @@ pub(crate) fn replay_change(
             tx.execute(
                 "UPDATE genre SET favorite = ?1 WHERE id = ?2",
                 params![target == Some("1"), id],
+            )?;
+        }
+        "parent" => {
+            let parent = target.and_then(|p| p.parse::<i64>().ok());
+            tx.execute(
+                "UPDATE genre SET parent_id = ?1 WHERE id = ?2",
+                params![parent, id],
             )?;
         }
         "alias" => {
@@ -690,6 +907,150 @@ mod tests {
         delete(&mut conn, th, Some(h), &Origin::User, 3).unwrap();
         assert_eq!(counts(&conn), vec![("House".to_owned(), 3)]);
         assert!(delete(&mut conn, h, Some(h), &Origin::User, 4).is_err());
+    }
+
+    #[test]
+    fn group_family_links_styles_filters_by_family_and_undoes_in_one_step() {
+        let mut conn = seed();
+        let (th, h) = (gid(&conn, "Tech House"), gid(&conn, "House"));
+        let before = counts(&conn);
+
+        // "House" vira a família e "Tech House" um estilo dela.
+        let (fam, a) = group_family(
+            &mut conn,
+            &FamilyTarget::Existing(h),
+            &[th],
+            &[],
+            &Origin::User,
+            1,
+        )
+        .unwrap();
+        assert_eq!(fam, h);
+        assert_eq!(a.description_key, "history-genre-group");
+        let parent_of = |c: &Connection, id: GenreId| -> Option<i64> {
+            c.query_row("SELECT parent_id FROM genre WHERE id = ?1", [id.0], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(parent_of(&conn, th), Some(h.0));
+        // Filtrar pela família traz as faixas dos estilos (spec §11.1).
+        let rows = list_tracks(
+            &conn,
+            &TrackQuery {
+                genre: Some(h),
+                ..TrackQuery::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(rows.rows.len(), 3);
+
+        undo(&mut conn, 2).unwrap().unwrap();
+        assert_eq!(parent_of(&conn, th), None);
+        assert_eq!(counts(&conn), before);
+        redo(&mut conn, 3).unwrap().unwrap();
+        assert_eq!(parent_of(&conn, th), Some(h.0));
+    }
+
+    #[test]
+    fn group_into_a_new_family_merges_the_duplicate_and_undoes_everything() {
+        let mut conn = seed();
+        let (th, h) = (gid(&conn, "Tech House"), gid(&conn, "House"));
+        let before = counts(&conn);
+        let (fam, _) = group_family(
+            &mut conn,
+            &FamilyTarget::New {
+                name: "Eletrônica",
+                color: None,
+            },
+            &[th],
+            &[h],
+            &Origin::User,
+            1,
+        )
+        .unwrap();
+        // As faixas de "House" passaram para a nova família; "Tech House" é estilo dela.
+        let g = genres_with_counts(&conn).unwrap();
+        let family = g.iter().find(|x| x.id == fam).unwrap();
+        assert_eq!(family.tracks, 1);
+        assert!(g.iter().all(|x| x.id != h));
+        assert_eq!(g.iter().find(|x| x.id == th).unwrap().parent, Some(fam));
+
+        undo(&mut conn, 2).unwrap().unwrap();
+        assert_eq!(counts(&conn), before);
+        assert!(
+            genres_with_counts(&conn)
+                .unwrap()
+                .iter()
+                .all(|x| x.id != fam && x.parent.is_none())
+        );
+    }
+
+    #[test]
+    fn families_have_only_two_levels() {
+        let mut conn = seed();
+        let (th, h) = (gid(&conn, "Tech House"), gid(&conn, "House"));
+        let (x, _) = create(&mut conn, "Deep", None, &Origin::User, 1).unwrap();
+        set_parent(&mut conn, th, Some(h), &Origin::User, 2)
+            .unwrap()
+            .unwrap();
+        // Quem tem estilos não vira estilo, e um estilo não vira família.
+        assert!(set_parent(&mut conn, h, Some(x), &Origin::User, 3).is_err());
+        assert!(set_parent(&mut conn, x, Some(th), &Origin::User, 3).is_err());
+        assert!(set_parent(&mut conn, h, Some(h), &Origin::User, 3).is_err());
+        // Repetir não faz nada; tirar da família volta ao normal e desfaz.
+        assert!(
+            set_parent(&mut conn, th, Some(h), &Origin::User, 4)
+                .unwrap()
+                .is_none()
+        );
+        set_parent(&mut conn, th, None, &Origin::User, 5)
+            .unwrap()
+            .unwrap();
+        undo(&mut conn, 6).unwrap().unwrap();
+        let g = genres_with_counts(&conn).unwrap();
+        assert_eq!(g.iter().find(|x| x.id == th).unwrap().parent, Some(h));
+    }
+
+    #[test]
+    fn deleting_a_family_frees_its_styles_and_undo_links_them_back() {
+        let mut conn = seed();
+        let (th, h) = (gid(&conn, "Tech House"), gid(&conn, "House"));
+        set_parent(&mut conn, th, Some(h), &Origin::User, 1)
+            .unwrap()
+            .unwrap();
+        delete(&mut conn, h, None, &Origin::User, 2).unwrap();
+        let g = genres_with_counts(&conn).unwrap();
+        assert_eq!(g.iter().find(|x| x.id == th).unwrap().parent, None);
+        undo(&mut conn, 3).unwrap().unwrap();
+        let g = genres_with_counts(&conn).unwrap();
+        assert_eq!(g.iter().find(|x| x.id == th).unwrap().parent, Some(h));
+    }
+
+    #[test]
+    fn tracks_left_on_the_family_wait_in_the_refine_queue() {
+        let mut conn = seed();
+        let (th, h) = (gid(&conn, "Tech House"), gid(&conn, "House"));
+        assert_eq!(
+            crate::genre_state::refine_ids(&conn, None).unwrap().len(),
+            0
+        );
+        set_parent(&mut conn, th, Some(h), &Origin::User, 1)
+            .unwrap()
+            .unwrap();
+        // Só a faixa "c" tem o gênero da família; as de "Tech House" já têm estilo.
+        let waiting = crate::genre_state::refine_ids(&conn, None).unwrap();
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(
+            crate::genre_state::refine_ids(&conn, Some(h)).unwrap(),
+            waiting
+        );
+        assert_eq!(
+            crate::genre_state::refine_ids(&conn, Some(th))
+                .unwrap()
+                .len(),
+            0
+        );
     }
 
     #[test]

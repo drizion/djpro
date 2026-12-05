@@ -30,7 +30,7 @@ use crate::{
     commands::lock,
     error::{IpcError, IpcResult},
     genre::rejected_set,
-    genre_train::{cached_or_fit, diverges, guess_for},
+    genre_train::{cached_or_fit, guess_for},
     signature,
     state::AppState,
 };
@@ -164,7 +164,7 @@ fn suggest_genres(
                         row.id.0,
                     )
                 })
-                .filter(|g| row.genre.is_none() || diverges(row.genre.as_deref(), g))
+                .filter(|g| row.genre.is_none() || model.diverges(row.genre.as_deref(), g))
         };
         let Some(g) = guess else {
             suggestions::clear_pending_for(conn, GENRE_ID, Field::Genre, &[row.id])?;

@@ -56,25 +56,103 @@ pub(crate) struct Trained {
     confusions: Vec<(usize, usize, u32)>,
     /// Acerto por gênero (índice de `names`): (faixas testadas, acertos).
     by_genre: Vec<(u32, u32)>,
+    /// Família de cada gênero de `names` (o próprio nome, se não for estilo de nenhuma).
+    family_of: Vec<String>,
+    /// Grupo (família) de cada gênero de `names`, em minúsculas → índice em `by_family`.
+    group_of: HashMap<String, usize>,
+    /// Acerto por família (índice de `group_of`): (faixas testadas, acertos).
+    by_family: Vec<(u32, u32)>,
+    /// Acerto de só a família, sobre todas as faixas testadas (0 a 1).
+    family_accuracy: f32,
+    /// Estilo (minúsculas) → família, e as famílias que têm estilos.
+    hierarchy: Hierarchy,
+}
+
+/// As famílias do DJ: estilo → família (nomes), lidas dos gêneros.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Hierarchy {
+    /// Nome do estilo, em minúsculas → nome da família.
+    parent_of: HashMap<String, String>,
+    /// Nomes (minúsculas) das famílias que têm ao menos um estilo.
+    styled: HashSet<String>,
+}
+
+impl Hierarchy {
+    fn from_genres(genres: &[query::GenreCount]) -> Self {
+        let name_of: HashMap<i64, &str> =
+            genres.iter().map(|g| (g.id.0, g.name.as_str())).collect();
+        let mut h = Self::default();
+        for g in genres {
+            if let Some(p) = g.parent.and_then(|p| name_of.get(&p.0)) {
+                h.parent_of.insert(g.name.to_lowercase(), (*p).to_owned());
+                h.styled.insert(p.to_lowercase());
+            }
+        }
+        h
+    }
+
+    /// Nome da família de um gênero (ele mesmo, se não é estilo).
+    fn family<'a>(&'a self, name: &'a str) -> &'a str {
+        self.parent_of
+            .get(&name.to_lowercase())
+            .map_or(name, String::as_str)
+    }
 }
 
 /// Faixas e timbres lidos do banco.
 struct Loaded {
     stored: Vec<Candidate>,
     vectors: Vec<Vec<f32>>,
+    hierarchy: Hierarchy,
 }
 
 fn load(c: &rusqlite::Connection) -> Result<Loaded, djpro_db::Error> {
     let stored = djpro_db::timbre::candidates(c, TIMBRE_VERSION)?;
     let vectors = stored.iter().map(|s| timbre::decode(&s.vector)).collect();
-    Ok(Loaded { stored, vectors })
+    let hierarchy = Hierarchy::from_genres(&query::genres_with_counts(c)?);
+    Ok(Loaded {
+        stored,
+        vectors,
+        hierarchy,
+    })
 }
 
 fn fit(l: &Loaded) -> Trained {
     let (names, labeled) = training_set(&l.stored, &l.vectors);
     let library: Vec<&[f32]> = l.vectors.iter().map(Vec::as_slice).collect();
     let model = Model::fit(&labeled, &library);
+    // Os gêneros que o modelo conhece, agrupados por família.
+    let family_of: Vec<String> = names
+        .iter()
+        .map(|n| l.hierarchy.family(n).to_owned())
+        .collect();
+    let mut group_of: HashMap<String, usize> = HashMap::new();
+    let groups: Vec<usize> = family_of
+        .iter()
+        .map(|f| {
+            let next = group_of.len();
+            *group_of.entry(f.to_lowercase()).or_insert(next)
+        })
+        .collect();
+    let by_family = model
+        .as_ref()
+        .map_or_else(Vec::new, |m| m.accuracy_by_group(BY_GENRE_SAMPLE, &groups));
+    let (tried, hits) = by_family
+        .iter()
+        .fold((0u32, 0u32), |(t, h), &(a, b)| (t + a, h + b));
     Trained {
+        family_accuracy: if tried == 0 {
+            0.0
+        } else {
+            #[allow(clippy::cast_precision_loss)]
+            {
+                hits as f32 / tried as f32
+            }
+        },
+        family_of,
+        group_of,
+        by_family,
+        hierarchy: l.hierarchy.clone(),
         accuracy: model.as_ref().map_or(0.0, |m| m.self_check(300)),
         learned: model.as_ref().map_or(labeled.len(), Model::size),
         confusions: model.as_ref().map_or_else(Vec::new, |m| m.confusions(300)),
@@ -102,9 +180,17 @@ fn current(state: &AppState, l: &Loaded) -> Arc<Trained> {
 /// Palpite já sem os gêneros que o DJ recusou para a faixa.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct GuessDto {
+    /// O gênero mais específico: o estilo, se a família tem estilos.
     pub(crate) genre: String,
+    /// Confiança neste gênero (a fatia dos votos dos vizinhos que foi para ele).
     pub(crate) confidence: f32,
     pub(crate) alternatives: Vec<(String, f32)>,
+    /// A família do palpite (o próprio gênero, se não é estilo de nenhuma).
+    pub(crate) family: String,
+    /// Confiança na família: a soma dos votos de todos os estilos dela.
+    pub(crate) family_confidence: f32,
+    /// A família tem estilos, então vale mostrar "Família › estilo".
+    pub(crate) has_styles: bool,
 }
 
 /// O modelo guardado; se ainda não houve treino nesta sessão, treina agora com o que há no banco.
@@ -130,26 +216,75 @@ pub(crate) fn guess_for(
     visible(t, &g, rejected, track)
 }
 
+/// O palpite visível: primeiro a família que mais recebe votos (somando os estilos), depois o
+/// gênero mais votado dentro dela. Os gêneros que o DJ recusou para a faixa ficam de fora.
 fn visible(
     t: &Trained,
     g: &Guess,
     rejected: &HashSet<(i64, String)>,
     track: i64,
 ) -> Option<GuessDto> {
-    let mut options = std::iter::once((g.genre, g.confidence))
-        .chain(g.alternatives.iter().copied())
-        .filter(|(gi, _)| !rejected.contains(&(track, t.names[*gi].to_lowercase())));
-    let (best, confidence) = options.next()?;
-    Some(GuessDto {
-        genre: t.names[best].clone(),
-        confidence,
-        alternatives: options.map(|(gi, c)| (t.names[gi].clone(), c)).collect(),
-    })
+    let mut families: Vec<(String, f32)> = Vec::new();
+    for &(gi, v) in &g.ranked {
+        let key = t.family_of[gi].to_lowercase();
+        match families.iter_mut().find(|f| f.0 == key) {
+            Some(f) => f.1 += v,
+            None => families.push((key, v)),
+        }
+    }
+    families.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let allowed = |gi: usize| !rejected.contains(&(track, t.names[gi].to_lowercase()));
+    for (key, family_confidence) in families {
+        let mut leaves = g
+            .ranked
+            .iter()
+            .copied()
+            .filter(|&(gi, _)| t.family_of[gi].to_lowercase() == key && allowed(gi));
+        let Some((best, confidence)) = leaves.next() else {
+            continue;
+        };
+        let family = t.family_of[best].clone();
+        let alternatives = leaves
+            .chain(
+                g.ranked
+                    .iter()
+                    .copied()
+                    .filter(|&(gi, _)| t.family_of[gi].to_lowercase() != key && allowed(gi)),
+            )
+            .take(3)
+            .map(|(gi, c)| (t.names[gi].clone(), c))
+            .collect();
+        return Some(GuessDto {
+            genre: t.names[best].clone(),
+            confidence,
+            alternatives,
+            has_styles: t.hierarchy.styled.contains(&key),
+            family,
+            family_confidence: family_confidence.clamp(0.0, 1.0),
+        });
+    }
+    None
 }
 
-/// O palpite diverge do gênero atual com folga?
-pub(crate) fn diverges(current: Option<&str>, g: &GuessDto) -> bool {
-    current.is_some_and(|c| c.to_lowercase() != g.genre.to_lowercase()) && g.confidence >= DIVERGE
+impl Trained {
+    /// O palpite diverge do gênero atual com folga? Escolher um estilo para quem só tem a família
+    /// ("Funk" → "Funk Bruxaria") é refinar, não trocar: isso vai para a fila Refinar. Entre
+    /// famílias vale a confiança na família; entre estilos da mesma família, a no estilo.
+    pub(crate) fn diverges(&self, current: Option<&str>, g: &GuessDto) -> bool {
+        let Some(cur) = current else {
+            return false;
+        };
+        let (cur_l, guess_l) = (cur.to_lowercase(), g.genre.to_lowercase());
+        if cur_l == guess_l {
+            return false;
+        }
+        let cur_family = self.hierarchy.family(cur).to_lowercase();
+        if cur_family != g.family.to_lowercase() {
+            return g.family_confidence >= DIVERGE;
+        }
+        // Mesma família: quem só tem a família não diverge de um estilo dela.
+        cur_l != cur_family && g.confidence >= DIVERGE
+    }
 }
 
 // ---- Painel do modelo ----
@@ -163,6 +298,8 @@ pub(crate) struct ModelGenre {
     doubtful: i64,
     /// Já tem confirmadas o bastante para ser sugerido.
     suggestable: bool,
+    /// Família, se este gênero é um estilo.
+    parent: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -170,6 +307,8 @@ pub(crate) struct Confusion {
     a: String,
     b: String,
     tracks: u32,
+    /// Os dois são estilos da mesma família: confusão leve.
+    same_family: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -178,6 +317,12 @@ pub(crate) struct ModelStatus {
     ready: bool,
     /// Acerto estimado só sobre faixas confirmadas (0 a 1); muda a cada treino do modelo.
     accuracy: f32,
+    /// Acerto só da família (0 a 1); igual a `accuracy` quando não há famílias.
+    family_accuracy: f32,
+    /// Há famílias (gêneros com estilos): vale mostrar os dois acertos.
+    has_families: bool,
+    /// Faixas na fila Refinar: já são da família, falta o estilo.
+    refine: i64,
     /// Faixas confirmadas que entraram no treino.
     learned: usize,
     min_per_genre: usize,
@@ -193,12 +338,16 @@ fn status_of(
     t: Option<&Trained>,
 ) -> Result<ModelStatus, djpro_db::Error> {
     let tally = genre_state::tally(c)?;
+    let hierarchy = Hierarchy::from_genres(&query::genres_with_counts(c)?);
     let confirmed = tally.iter().map(|g| g.confirmed).sum();
     let unconfirmed = tally.iter().map(|g| g.total - g.confirmed).sum();
     let min = i64::try_from(MIN_PER_GENRE).unwrap_or(3);
     Ok(ModelStatus {
         ready: t.is_some_and(|t| t.model.is_some()),
         accuracy: t.map_or(0.0, |t| t.accuracy),
+        family_accuracy: t.map_or(0.0, |t| t.family_accuracy),
+        has_families: !hierarchy.styled.is_empty(),
+        refine: i64::try_from(genre_state::refine_ids(c, None)?.len()).unwrap_or(0),
         learned: t.map_or(0, |t| t.learned),
         min_per_genre: MIN_PER_GENRE,
         confusions: t.map_or_else(Vec::new, |t| {
@@ -209,6 +358,8 @@ fn status_of(
                     a: t.names[a].clone(),
                     b: t.names[b].clone(),
                     tracks,
+                    same_family: t.family_of[a].eq_ignore_ascii_case(&t.family_of[b])
+                        && t.hierarchy.styled.contains(&t.family_of[a].to_lowercase()),
                 })
                 .collect()
         }),
@@ -217,6 +368,7 @@ fn status_of(
             .filter(|g| g.confirmed > 0 || g.total > 0)
             .map(|g| ModelGenre {
                 suggestable: g.confirmed >= min,
+                parent: g.parent,
                 id: g.id,
                 name: g.name,
                 color: g.color,
@@ -351,7 +503,7 @@ fn pick(
                     return None;
                 }
                 if let Some(g) = &guess
-                    && diverges(s.genre.as_deref(), g)
+                    && t.diverges(s.genre.as_deref(), g)
                 {
                     return Some((2.0 + g.confidence, i, Why::Disagree, guess));
                 }
@@ -527,6 +679,79 @@ fn now() -> i64 {
     jiff::Timestamp::now().as_second()
 }
 
+// ---- Refinar ----
+
+/// Uma faixa que já é da família e espera o estilo, com o palpite do modelo.
+#[derive(Debug, Serialize)]
+pub(crate) struct RefineItem {
+    row: TrackRow,
+    /// O estilo que o modelo acha (sempre um estilo da mesma família), se ele já sabe.
+    guess: Option<GuessDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct RefineQueue {
+    /// Todas as faixas da fila (a lista traz as primeiras).
+    total: usize,
+    items: Vec<RefineItem>,
+}
+
+/// Faixas na fila por mostrar de uma vez.
+const REFINE_SHOWN: usize = 300;
+
+/// A fila Refinar: faixas cujo gênero é uma família ("Funk") e que ainda não têm estilo, com o
+/// estilo que o modelo sugere. As que ele sugere com mais confiança vêm primeiro.
+#[tauri::command]
+pub(crate) async fn genre_refine_queue(
+    app: AppHandle,
+    family: Option<i64>,
+) -> IpcResult<RefineQueue> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        state.with_db(|c| {
+            let ids = genre_state::refine_ids(c, family.map(GenreId))?;
+            let l = load(c)?;
+            let t = current(&state, &l);
+            let rejected = rejected_set(c)?;
+            let at: HashMap<i64, usize> = l
+                .stored
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (s.id.0, i))
+                .collect();
+            let mut rows: HashMap<i64, TrackRow> = query::tracks_by_ids(c, &ids)?
+                .into_iter()
+                .map(|r| (r.id.0, r))
+                .collect();
+            let mut items: Vec<RefineItem> = ids
+                .iter()
+                .filter_map(|id| {
+                    let row = rows.remove(&id.0)?;
+                    let guess = at.get(&id.0).and_then(|&i| {
+                        let s = &l.stored[i];
+                        let g = t.model.as_ref()?.guess(&l.vectors[i], s.bpm)?;
+                        let g = visible(&t, &g, &rejected, id.0)?;
+                        // Só vale um estilo da família da faixa.
+                        let own = row.genre.as_deref()?;
+                        (g.family.eq_ignore_ascii_case(own) && !g.genre.eq_ignore_ascii_case(own))
+                            .then_some(g)
+                    });
+                    Some(RefineItem { row, guess })
+                })
+                .collect();
+            items.sort_by(|a, b| {
+                let conf = |i: &RefineItem| i.guess.as_ref().map_or(-1.0, |g| g.confidence);
+                conf(b).total_cmp(&conf(a))
+            });
+            let total = items.len();
+            items.truncate(REFINE_SHOWN);
+            Ok(RefineQueue { total, items })
+        })
+    })
+    .await
+    .map_err(|e| IpcError::internal(&e.to_string()))?
+}
+
 // ---- Revisar ----
 
 #[derive(Debug, Serialize)]
@@ -552,7 +777,25 @@ pub(crate) struct ReviewOverview {
     unconfirmed: i64,
     divergent: i64,
     /// Gêneros com faixas por confirmar: favoritos primeiro, depois os com mais divergências.
+    /// Os estilos de uma família trazem `parent`.
     groups: Vec<ReviewGroup>,
+    /// As famílias (gêneros com estilos), com o acerto delas.
+    families: Vec<FamilyStat>,
+}
+
+/// Uma família na revisão: o acerto de só a família e o total dos estilos dela.
+#[derive(Debug, Serialize)]
+pub(crate) struct FamilyStat {
+    id: i64,
+    name: String,
+    color: String,
+    favorite: bool,
+    /// Acerto do modelo em dizer a família (0 a 1); `None` com poucas confirmadas.
+    accuracy: Option<f32>,
+    checked: u32,
+    /// Faixas na família, contando os estilos.
+    tracks: i64,
+    confirmed: i64,
 }
 
 /// Faixas por confirmar com o palpite que diverge do gênero atual: (índice, palpite).
@@ -574,7 +817,7 @@ fn divergences(
             let g = model
                 .guess(&l.vectors[i], s.bpm)
                 .and_then(|g| visible(t, &g, rejected, s.id.0))?;
-            diverges(s.genre.as_deref(), &g).then_some((i, g))
+            t.diverges(s.genre.as_deref(), &g).then_some((i, g))
         })
         .collect()
 }
@@ -595,6 +838,7 @@ pub(crate) async fn genre_review(app: AppHandle) -> IpcResult<ReviewOverview> {
                 }
             }
             let tally = genre_state::tally(c)?;
+            let all_tally = tally.clone();
             let confirmed = tally.iter().map(|g| g.confirmed).sum();
             let mut groups: Vec<ReviewGroup> = tally
                 .into_iter()
@@ -631,12 +875,37 @@ pub(crate) async fn genre_review(app: AppHandle) -> IpcResult<ReviewOverview> {
                             .cmp(&b.tally.name.to_lowercase()),
                     )
             });
+            let genres = query::genres_with_counts(c)?;
+            let families = genres
+                .iter()
+                .filter(|g| genres.iter().any(|x| x.parent == Some(g.id)))
+                .map(|f| {
+                    let members = |x: &&GenreTally| x.id == f.id.0 || x.parent == Some(f.id.0);
+                    let (checked, hits) = t
+                        .group_of
+                        .get(&f.name.to_lowercase())
+                        .and_then(|&i| t.by_family.get(i).copied())
+                        .unwrap_or((0, 0));
+                    FamilyStat {
+                        id: f.id.0,
+                        name: f.name.clone(),
+                        color: f.color.clone(),
+                        favorite: f.favorite,
+                        #[allow(clippy::cast_precision_loss)]
+                        accuracy: (checked >= MIN_CHECKED).then(|| hits as f32 / checked as f32),
+                        checked,
+                        tracks: all_tally.iter().filter(members).map(|x| x.total).sum(),
+                        confirmed: all_tally.iter().filter(members).map(|x| x.confirmed).sum(),
+                    }
+                })
+                .collect();
             Ok(ReviewOverview {
                 model_ready: t.model.is_some(),
                 confirmed,
                 unconfirmed: groups.iter().map(|g| g.unconfirmed).sum(),
                 divergent: groups.iter().map(|g| g.divergent).sum(),
                 groups,
+                families,
             })
         })
     })
@@ -796,7 +1065,11 @@ mod tests {
 
     fn loaded(stored: Vec<Candidate>) -> Loaded {
         let vectors = stored.iter().map(|s| timbre::decode(&s.vector)).collect();
-        Loaded { stored, vectors }
+        Loaded {
+            stored,
+            vectors,
+            hierarchy: Hierarchy::default(),
+        }
     }
 
     fn library() -> Loaded {
@@ -812,6 +1085,79 @@ mod tests {
         // Um "House" do arquivo que soa a House (concorda).
         v.push(cand(202, "House", GenreState::File, 1));
         loaded(v)
+    }
+
+    /// Biblioteca com a família Funk (dois estilos que soam iguais) e House à parte.
+    fn family_library() -> Loaded {
+        let mut v = Vec::new();
+        for i in 0..20 {
+            let style = if i % 2 == 0 {
+                "Funk Bruxaria"
+            } else {
+                "Funk Berimbau"
+            };
+            v.push(cand(i, style, GenreState::Confirmed, 0));
+            v.push(cand(100 + i, "House", GenreState::Confirmed, 1));
+        }
+        // Uma faixa que só tem a família e uma de "Techno" do arquivo que soa a Funk.
+        v.push(cand(200, "Funk", GenreState::Confirmed, 0));
+        v.push(cand(201, "Techno", GenreState::File, 0));
+        let mut l = loaded(v);
+        l.hierarchy = Hierarchy {
+            parent_of: [
+                ("funk bruxaria".to_owned(), "Funk".to_owned()),
+                ("funk berimbau".to_owned(), "Funk".to_owned()),
+            ]
+            .into(),
+            styled: ["funk".to_owned()].into(),
+        };
+        l
+    }
+
+    #[test]
+    fn the_family_is_sure_even_when_the_style_is_split() {
+        let l = family_library();
+        let t = fit(&l);
+        let probe = &l.stored[0];
+        let g = guess_for(&t, &l.vectors[0], probe.bpm, &HashSet::new(), 999).unwrap();
+        assert_eq!(g.family, "Funk");
+        assert!(g.has_styles);
+        assert!(g.genre.starts_with("Funk "), "{g:?}");
+        assert!(g.family_confidence > 0.9, "{g:?}");
+        assert!(g.confidence < g.family_confidence - 0.2, "{g:?}");
+        // O outro estilo vem como alternativa.
+        assert!(
+            g.alternatives.iter().any(|a| a.0.starts_with("Funk ")),
+            "{g:?}"
+        );
+        // Acerta a família sempre, mas o estilo só às vezes.
+        assert!(t.family_accuracy > 0.95, "{}", t.family_accuracy);
+        assert!(t.accuracy < t.family_accuracy);
+    }
+
+    #[test]
+    fn divergence_is_decided_by_family_not_by_style() {
+        let l = family_library();
+        let t = fit(&l);
+        let g = guess_for(&t, &l.vectors[0], Some(120.0), &HashSet::new(), 999).unwrap();
+        // Quem só tem a família não diverge de um estilo dela: isso é refinar.
+        assert!(!t.diverges(Some("Funk"), &g));
+        // Outro estilo da mesma família: o palpite no estilo é fraco (50%), então não diverge.
+        assert!(!t.diverges(Some("Funk Berimbau"), &g));
+        // Outra família com a família quase certa: diverge.
+        assert!(t.diverges(Some("Techno"), &g));
+        assert!(!t.diverges(None, &g));
+    }
+
+    #[test]
+    fn a_recusal_of_one_style_moves_to_the_next_style_of_the_family() {
+        let l = family_library();
+        let t = fit(&l);
+        let first = guess_for(&t, &l.vectors[0], Some(120.0), &HashSet::new(), 999).unwrap();
+        let rejected: HashSet<(i64, String)> = [(999, first.genre.to_lowercase())].into();
+        let next = guess_for(&t, &l.vectors[0], Some(120.0), &rejected, 999).unwrap();
+        assert_ne!(next.genre, first.genre);
+        assert_eq!(next.family, "Funk");
     }
 
     #[test]

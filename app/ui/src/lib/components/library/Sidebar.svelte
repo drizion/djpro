@@ -18,6 +18,8 @@
     setView,
     smartChanged,
   } from '../../stores/library.svelte';
+  import { displayName, familyOf, stylesOf, topLevel, treeTracks } from '../../genres';
+  import { fam } from '../../stores/families.svelte';
   import { addFolderAndScan, removeSourceByRoot, sourceAbsolute, workspace } from '../../stores/workspace.svelte';
   import { toast } from '../../stores/toast.svelte';
   import type { SourceFolders } from '../../ipc';
@@ -61,17 +63,41 @@
     localStorage.setItem('djpro.sidebar.genresOpen', genresOpen ? '1' : '0');
   }
 
+  /** Famílias abertas na árvore de gêneros (por id); lembra a escolha. */
+  let famOpen = $state<Record<number, boolean>>(JSON.parse(localStorage.getItem('djpro.sidebar.families') ?? '{}') as Record<number, boolean>);
+
+  function toggleFamily(id: number): void {
+    famOpen[id] = !famOpen[id];
+    localStorage.setItem('djpro.sidebar.families', JSON.stringify(famOpen));
+  }
+
+  const pickedGenre = $derived(lib.genres.find((g) => g.id === lib.query.genre));
+
   /** Recolhida: favoritos (ou, sem favoritos, os mais usados) e o gênero escolhido no momento. */
-  const shownGenres = $derived.by(() => {
-    if (genresOpen) return lib.genres;
-    const favorites = lib.genres.filter((g) => g.favorite);
+  const shownTops = $derived.by(() => {
+    const tops = topLevel(lib.genres);
+    if (genresOpen) return tops;
+    // Uma família aparece se ela ou algum estilo dela é favorito.
+    const favorites = tops.filter((g) => g.favorite || stylesOf(lib.genres, g.id).some((s) => s.favorite));
     const base = favorites.length
       ? favorites
-      : [...lib.genres].sort((a, b) => b.tracks - a.tracks).slice(0, COLLAPSED_FALLBACK);
-    const picked = lib.genres.find((g) => g.id === lib.query.genre);
+      : [...tops].sort((a, b) => treeTracks(lib.genres, b) - treeTracks(lib.genres, a)).slice(0, COLLAPSED_FALLBACK);
+    const picked = pickedGenre && (pickedGenre.parent === null ? pickedGenre : familyOf(lib.genres, pickedGenre));
     return picked && !base.includes(picked) ? [...base, picked] : base;
   });
-  const hiddenGenres = $derived(lib.genres.length - shownGenres.length);
+  const hiddenGenres = $derived(topLevel(lib.genres).length - shownTops.length);
+
+  /** As linhas da árvore: gênero solto ou família e, se aberta, os estilos dela. */
+  const genreRows = $derived(
+    shownTops.flatMap((g) => {
+      const styles = stylesOf(lib.genres, g.id);
+      const open = !!famOpen[g.id] || (!!pickedGenre && pickedGenre.parent === g.id);
+      return [
+        { g, child: false, family: styles.length > 0, open },
+        ...(open ? styles.map((s) => ({ g: s, child: true, family: false, open: false })) : []),
+      ];
+    }),
+  );
 
   /** Fonte aguardando confirmação de remoção. */
   let removing = $state<number | null>(null);
@@ -191,12 +217,33 @@
         <Icon name="settings" size={13} />
       </button>
     </h3>
-    {#each shownGenres as g (g.id)}
-      <button class:on={lib.query.genre === g.id && lib.query.folder === null && lib.activeSmart === null} onclick={() => setView('all', g.id)}>
-        <span class="dot" style:background={g.color}></span>
-        {g.name}
-        <span class="n num">{fmt.number(g.tracks)}</span>
-      </button>
+    {#each genreRows as r (r.g.id)}
+      {@const on = lib.query.genre === r.g.id && lib.query.folder === null && lib.activeSmart === null}
+      {#if r.family || r.child}
+        <!-- Família (com a seta) ou estilo dela: o clique na família lista as faixas dela e dos estilos. -->
+        <div class="row" class:on style:padding-left="{r.child ? 22 : 8}px">
+          {#if r.family}
+            <button
+              class="twisty"
+              class:open={r.open}
+              aria-label={t('lib-family-toggle', { name: r.g.name })}
+              aria-expanded={r.open}
+              onclick={() => toggleFamily(r.g.id)}
+            ><Icon name="chevron" size={12} /></button>
+          {:else}<span class="twisty"></span>{/if}
+          <button class="sub" onclick={() => setView('all', r.g.id)}>
+            <span class="dot" style:background={r.g.color}></span>
+            <span class="name">{displayName(lib.genres, r.g, fam.short)}</span>
+            <span class="n num">{fmt.number(r.family ? treeTracks(lib.genres, r.g) : r.g.tracks)}</span>
+          </button>
+        </div>
+      {:else}
+        <button class:on onclick={() => setView('all', r.g.id)}>
+          <span class="dot" style:background={r.g.color}></span>
+          {r.g.name}
+          <span class="n num">{fmt.number(r.g.tracks)}</span>
+        </button>
+      {/if}
     {/each}
     {#if hiddenGenres > 0 || genresOpen}
       <button class="more" aria-expanded={genresOpen} onclick={toggleGenres}>

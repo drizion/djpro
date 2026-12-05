@@ -2,12 +2,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import AppShell from '../components/AppShell.svelte';
+  import FamilyBanner from '../components/FamilyBanner.svelte';
   import GenreModeSwitch from '../components/GenreModeSwitch.svelte';
   import GenrePicker from '../components/GenrePicker.svelte';
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import WaveformPanel from '../components/library/WaveformPanel.svelte';
   import { t } from '../i18n';
+  import type { ModelGenre } from '../ipc';
+  import { findGenre, stylesOf, topLevel } from '../genres';
+  import { labelOf, shown } from '../stores/families.svelte';
   import { go } from '../stores/router.svelte';
   import { lib, refreshSidebar } from '../stores/library.svelte';
   import {
@@ -37,9 +41,30 @@
   const item = $derived(current());
   const row = $derived(item?.row);
   const guess = $derived(train.card?.guess ?? item?.guess ?? null);
+  /** A família do palpite, quando ela tem estilos: as opções passam a ser os estilos dela. */
+  const family = $derived(guess?.has_styles ? findGenre(lib.genres, guess.family) : undefined);
+  const styles = $derived(family ? stylesOf(lib.genres, family.id) : []);
   const favorites = $derived(lib.genres.filter((g) => g.favorite).slice(0, 9));
+  /** Os atalhos 1–9: os estilos da família palpitada ou, sem família, os gêneros favoritos. */
+  const chips = $derived((family ? styles : favorites).slice(0, 9));
+  const moreStyles = $derived(Math.max(0, styles.length - 9));
+  const second = $derived(guess?.has_styles ? guess.alternatives.find(([n]) => findGenre(lib.genres, n)?.parent === family?.id) : undefined);
   const status = $derived(train.status);
   const percent = (v: number): number => Math.round(v * 100);
+  /** Os gêneros do painel agrupados por família: cada família com os estilos que já têm faixas. */
+  const tree = $derived.by(() => {
+    const byId = new Map((status?.genres ?? []).map((g) => [g.id, g]));
+    return topLevel(lib.genres)
+      .map((g) => {
+        const kids = stylesOf(lib.genres, g.id)
+          .map((s) => byId.get(s.id))
+          .filter((x): x is ModelGenre => !!x);
+        const own = byId.get(g.id);
+        return { g, styles: kids, own, total: kids.reduce((n, k) => n + k.confirmed, 0) + (own?.confirmed ?? 0) };
+      })
+      .filter((n) => n.own || n.styles.length)
+      .sort((a, b) => b.total - a.total || a.g.name.localeCompare(b.g.name));
+  });
   const delta = $derived(gain());
   const colorOf = (name: string): string => lib.genres.find((g) => g.name.toLowerCase() === name.toLowerCase())?.color ?? 'var(--text-dim)';
 
@@ -75,11 +100,14 @@
 
     const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
     if (digit !== undefined) {
-      const g = favorites[Number(digit) - 1];
+      const g = chips[Number(digit) - 1];
       if (g) void chooseGenre(g.name);
       return;
     }
     switch (e.code) {
+      case 'KeyF':
+        // Só a família: o estilo fica para a fila Refinar.
+        return void (family && chooseGenre(family.name));
       case 'Enter':
         e.preventDefault();
         return void acceptGuess();
@@ -136,6 +164,8 @@
         <span class="count num">{t('train-progress', { done: counted, total: train.items.length })}</span>
         <progress max="1" value={progress}></progress>
       </header>
+
+      <FamilyBanner ondone={() => void loadStatus()} />
 
       <div class="scroll">
         {#if train.loading}
@@ -199,7 +229,7 @@
                 <span class="label">{t('train-current')}</span>
                 <div class="content">
                   {#if row.genre}
-                    <span class="chip on static"><i style:background={row.genre_color ?? 'var(--text-dim)'}></i>{row.genre}</span>
+                    <span class="chip on static"><i style:background={row.genre_color ?? 'var(--text-dim)'}></i>{labelOf(row.genre)}</span>
                     <span class="gstate" class:dbt={row.genre_state === 'doubtful'} title={t(`genre-state-${row.genre_state}-hint`)}>{t(`genre-state-${row.genre_state}`)}</span>
                   {:else}
                     <span class="dim">{t('field-genre')}: —</span>
@@ -212,17 +242,34 @@
                 <div class="content col2">
                   {#if guess}
                     <div class="guessrow">
-                      <span class="guess"><Icon name="sparkle" size={14} /><i style:background={colorOf(guess.genre)}></i><b>{guess.genre}</b><span class="num conf">{percent(guess.confidence)}%</span></span>
+                      {#if guess.has_styles && guess.family.toLowerCase() !== guess.genre.toLowerCase()}
+                        <span class="guess">
+                          <Icon name="sparkle" size={14} /><span class="fam">{guess.family}</span><span class="num conf">{percent(guess.family_confidence)}%</span>
+                          <span class="sep" aria-hidden="true">›</span>
+                          <i style:background={colorOf(guess.genre)}></i><b>{shown(guess.genre)}</b><span class="num conf">{percent(guess.confidence)}%</span>
+                        </span>
+                      {:else}
+                        <span class="guess"><Icon name="sparkle" size={14} /><i style:background={colorOf(guess.genre)}></i><b>{shown(guess.genre)}</b><span class="num conf">{percent(guess.confidence)}%</span></span>
+                      {/if}
                       <button class="chip small okchip" onclick={acceptGuess}><Icon name="check" size={12} stroke={2.5} />{t('train-accept')} <kbd>Enter</kbd></button>
                       {#if row.genre && row.genre.toLowerCase() !== guess.genre.toLowerCase()}
                         <button class="chip small" onclick={keepCurrent}>{t('train-keep')} <kbd>C</kbd></button>
                       {/if}
                     </div>
-                    {#if guess.alternatives.length}
+                    {#if guess.has_styles}
+                      <p class="famnote dim">
+                        {#if second}
+                          {t('train-family-sure', { family: guess.family, a: shown(guess.genre), b: shown(second[0]), pa: percent(guess.confidence), pb: percent(second[1]) })}
+                        {:else}
+                          {t('train-family-sure-one', { family: guess.family, percent: percent(guess.family_confidence) })}
+                        {/if}
+                      </p>
+                    {/if}
+                    {#if guess.alternatives.length && !guess.has_styles}
                       <div class="alts">
                         <span class="label">{t('train-alternatives')}</span>
                         {#each guess.alternatives as [name, conf] (name)}
-                          <button class="chip small" onclick={() => chooseGenre(name)}><i style:background={colorOf(name)}></i>{name}<span class="num dim">{percent(conf)}%</span></button>
+                          <button class="chip small" onclick={() => chooseGenre(name)}><i style:background={colorOf(name)}></i>{shown(name)}<span class="num dim">{percent(conf)}%</span></button>
                         {/each}
                       </div>
                     {/if}
@@ -236,13 +283,23 @@
               </div>
 
               <div class="line">
-                <span class="label">{t('train-pick')}</span>
+                <span class="label">{family ? t('train-pick-style', { family: family.name }) : t('train-pick')}</span>
                 <div class="content wrap-chips">
-                  {#each favorites as g, i (g.id)}
-                    <button class="chip" class:on={row.genre === g.name} onclick={() => chooseGenre(g.name)}><kbd>{i + 1}</kbd><i style:background={g.color}></i>{g.name}</button>
+                  {#each chips as g, i (g.id)}
+                    <button class="chip" class:on={row.genre === g.name} class:sug={family && g.name === guess?.genre} onclick={() => chooseGenre(g.name)}>
+                      <kbd>{i + 1}</kbd><i style:background={g.color}></i>{family ? shown(g.name) : labelOf(g.name)}
+                    </button>
                   {/each}
+                  {#if moreStyles > 0 && !picking}
+                    <button class="chip small" onclick={() => (picking = true)}>{t('train-more-styles', { count: moreStyles })}</button>
+                  {/if}
+                  {#if family}
+                    <button class="chip dashed" title={t('train-family-only-hint', { family: family.name })} onclick={() => chooseGenre(family.name)}>
+                      <kbd>F</kbd>{t('train-family-only', { family: family.name })}
+                    </button>
+                  {/if}
                   {#if !picking}
-                    <button class="chip plus" onclick={() => (picking = true)}>+ {t('train-search-genre')} <kbd>G</kbd></button>
+                    <button class="chip plus" onclick={() => (picking = true)}>+ {family ? t('train-other-genre') : t('train-search-genre')} <kbd>G</kbd></button>
                   {:else}
                     <GenrePicker genres={lib.genres} onpick={pickGenre} oncancel={() => (picking = false)} />
                   {/if}
@@ -263,7 +320,7 @@
                         <Icon name={train.previewing === n.id ? 'pause' : 'play'} size={13} />
                       </button>
                       <span class="nt"><b>{n.title ?? '—'}</b><small>{n.artist ?? ''}</small></span>
-                      {#if n.genre}<span class="chip small static"><i style:background={n.genre_color ?? 'var(--text-dim)'}></i>{n.genre}</span>{/if}
+                      {#if n.genre}<span class="chip small static"><i style:background={n.genre_color ?? 'var(--text-dim)'}></i>{labelOf(n.genre)}</span>{/if}
                       <span class="num dim">{t('train-similar', { percent: percent(n.similarity) })}</span>
                     </li>
                   {/each}
@@ -288,14 +345,21 @@
     <aside class="side" aria-label={t('train-model')}>
       <div class="box">
         <h3>{t('train-model')}</h3>
-        <div class="accrow" title={t('train-accuracy-hint')}>
-          <span class="label">{t('train-accuracy')}</span>
-          {#if status?.ready}
-            <strong class="num">{percent(status.accuracy)}%</strong>
-          {:else}
-            <span class="dim">{t('train-accuracy-none')}</span>
-          {/if}
-        </div>
+        {#if status?.ready && status.has_families}
+          <div class="split" title={t('train-accuracy-hint')}>
+            <div><strong class="num good">{percent(status.family_accuracy)}%</strong><span>{t('train-accuracy-family')}</span></div>
+            <div><strong class="num mid">{percent(status.accuracy)}%</strong><span>{t('train-accuracy-style')}</span></div>
+          </div>
+        {:else}
+          <div class="accrow" title={t('train-accuracy-hint')}>
+            <span class="label">{t('train-accuracy')}</span>
+            {#if status?.ready}
+              <strong class="num">{percent(status.accuracy)}%</strong>
+            {:else}
+              <span class="dim">{t('train-accuracy-none')}</span>
+            {/if}
+          </div>
+        {/if}
         {#if status}<p class="dim">{t('train-learned', { count: status.learned })}</p>{/if}
         <div class="btns">
           <button class="chip small" disabled={train.refreshing} onclick={refreshModel}><Icon name="reset" size={12} />{train.refreshing ? t('train-refreshing') : t('train-refresh')}</button>
@@ -308,36 +372,53 @@
           <h3>{t('train-confusions')}</h3>
           <ul class="conf">
             {#each status.confusions as c (c.a + c.b)}
-              <li>
-                <span class="pair"><span>{t('train-confusion-row', { a: c.a, b: c.b })}</span><small class="dim">{t('train-confusion-tracks', { count: c.tracks })}</small></span>
+              <li class:cross={status.has_families && !c.same_family}>
+                <span class="pair"><span>{t('train-confusion-row', { a: shown(c.a), b: shown(c.b) })}</span><small class="dim">{t('train-confusion-tracks', { count: c.tracks })}</small></span>
+                {#if status.has_families}<small class="kind" class:cross={!c.same_family}>{c.same_family ? t('train-confusion-same') : t('train-confusion-cross')}</small>{/if}
                 <button class="link" onclick={() => startBatch([c.a, c.b])}>{t('train-focus')}</button>
               </li>
             {/each}
           </ul>
+          {#if status.has_families}<p class="dim note">{t('train-confusion-note')}</p>{/if}
         </div>
       {/if}
 
       <div class="box grow">
         <h3>{t('train-genres')}</h3>
         <ul class="genres">
-          {#each status?.genres ?? [] as g (g.id)}
-            <li>
-              <i style:background={g.color}></i>
-              <span class="gn">{g.name}</span>
-              <span class="num cnt" title={t('train-genre-count', { count: g.confirmed })}>{g.confirmed}</span>
-              <span class="badge" class:ok={g.suggestable}>
-                {g.suggestable ? t('train-genre-ready') : t('train-genre-needs', { count: Math.max(0, (status?.min_per_genre ?? 3) - g.confirmed) })}
-              </span>
-              <button class="x" disabled={g.confirmed === 0} title={t('train-forget-hint')} aria-label="{t('train-forget')}: {g.name}" onclick={() => forgetGenre(g.id)}>
-                <Icon name="reset" size={12} />
-              </button>
-            </li>
+          {#each tree as node (node.g.id)}
+            {#if node.styles.length}
+              <li class="fhead">
+                <i style:background={node.g.color}></i>
+                <span class="gn">{t('train-family-header', { name: node.g.name, styles: node.styles.length, tracks: node.total })}</span>
+              </li>
+              {#each node.styles as g (g.id)}
+                {@render genreRow(g, shown(g.name), true)}
+              {/each}
+              {#if node.own}{@render genreRow(node.own, t('train-family-own', { name: node.g.name }), true)}{/if}
+            {:else if node.own}
+              {@render genreRow(node.own, node.g.name, false)}
+            {/if}
           {/each}
         </ul>
       </div>
     </aside>
   </div>
 </AppShell>
+
+{#snippet genreRow(g: ModelGenre, name: string, nested: boolean)}
+  <li class:nested>
+    <i style:background={g.color}></i>
+    <span class="gn">{name}</span>
+    <span class="num cnt" title={t('train-genre-count', { count: g.confirmed })}>{g.confirmed}</span>
+    <span class="badge" class:ok={g.suggestable}>
+      {g.suggestable ? t('train-genre-ready') : t('train-genre-needs', { count: Math.max(0, (status?.min_per_genre ?? 3) - g.confirmed) })}
+    </span>
+    <button class="x" disabled={g.confirmed === 0} title={t('train-forget-hint')} aria-label="{t('train-forget')}: {name}" onclick={() => forgetGenre(g.id)}>
+      <Icon name="reset" size={12} />
+    </button>
+  </li>
+{/snippet}
 
 <style>
   .wrap {
@@ -831,6 +912,78 @@
     color: var(--text-dim);
     font-size: 10.5px;
     font-weight: 600;
+  }
+  .genres li.nested {
+    padding-left: 14px;
+  }
+  .genres li.fhead {
+    margin-top: 4px;
+    font-weight: 600;
+  }
+  .split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .split div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+  .split strong {
+    font-size: 24px;
+    line-height: 1.2;
+  }
+  .split span {
+    font-size: 11.5px;
+    color: var(--text-dim);
+  }
+  .split .good {
+    color: var(--success);
+  }
+  .split .mid {
+    color: var(--warning);
+  }
+  .kind {
+    align-self: flex-start;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--surface-3);
+    color: var(--text-dim);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .kind.cross {
+    background: color-mix(in srgb, var(--danger) 16%, transparent);
+    color: var(--danger);
+  }
+  .note {
+    margin: 6px 0 0;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+  .guess .fam {
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+  .guess .sep {
+    color: var(--text-dim);
+  }
+  .famnote {
+    margin: 6px 0 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .chip.dashed {
+    border-style: dashed;
+  }
+  .chip.sug {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
   }
   .badge.ok {
     background: color-mix(in srgb, var(--success) 18%, transparent);

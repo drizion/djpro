@@ -280,6 +280,10 @@ export function installMockBackend(): void {
           return mockLibrary.genreOp('set_color', a);
         case 'genre_set_favorite':
           return mockLibrary.genreOp('set_favorite', a);
+        case 'genre_group':
+          return mockLibrary.genreGroup(a);
+        case 'genre_set_parent':
+          return mockLibrary.genreOp('set_parent', a);
         case 'genre_merge':
           return mockLibrary.genreOp('merge', a);
         case 'genre_delete':
@@ -411,6 +415,8 @@ export function installMockBackend(): void {
           return mockLibrary.forget(Number(a.genre));
         case 'genre_review':
           return mockLibrary.review();
+        case 'genre_refine_queue':
+          return mockLibrary.refineQueue(a.family == null ? null : Number(a.family));
         case 'genre_review_group':
           return mockLibrary.reviewGroup(Number(a.genre));
         case 'suggestions_reject':

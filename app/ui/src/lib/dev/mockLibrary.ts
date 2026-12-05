@@ -47,6 +47,11 @@ const GENRES: [string, string][] = demo
   ['Afro House', '#F2A93B'],
   ['Deep House', '#2E7CF6'],
   ['Funk', '#3DDC84'],
+  ['Funk Bruxaria', '#B07CFF'],
+  ['Funk Berimbau', '#F2A93B'],
+  ['Funk Rítmado', '#2E7CF6'],
+  ['Funk Techno', '#FF4D5E'],
+  ['funk', '#5A6070'],
     ];
 const dupGone = new Set<string>();
 const cuesByTrack = new Map<number, Cue[]>();
@@ -59,7 +64,9 @@ const genreSuggestions: PendingSuggestion[] = [];
 const drops = new Map<number, number>();
 const CAMELOT = ['1A', '2A', '3A', '4A', '5A', '6A', '7A', '8A', '9A', '10A', '11A', '12A', '1B', '2B', '3B', '4B', '5B', '6B', '7B', '8B', '9B', '10B', '11B', '12B'];
 let nextSuggestion = 1;
-const favorites = new Set(demo ? demo.data.genres.filter((g) => g.favorite).map((g) => g.id) : [1, 2, 3, 4, 5]);
+const favorites = new Set(demo ? demo.data.genres.filter((g) => g.favorite).map((g) => g.id) : [1, 2, 3, 4, 5, 7, 8]);
+/** Estilo → família (spec §11.2.4). */
+const parents = new Map<number, number>();
 const removedGenres = new Set<number>();
 const aliases = new Map<number, string[]>();
 const SONGS: [string, string][] = [
@@ -237,7 +244,7 @@ function suggestable(): string[] {
   return GENRES.map(([n]) => n).filter((n) => (per.get(lower(n)) ?? 0) >= MIN_PER_GENRE);
 }
 
-function genreTally(): { id: number; name: string; color: string; confirmed: number; doubtful: number; favorite: boolean }[] {
+function genreTally(): { id: number; name: string; color: string; confirmed: number; doubtful: number; favorite: boolean; parent: number | null }[] {
   return GENRES.map(([name, color], i) => {
     const own = tracks.filter((t) => t.status !== 'missing' && lower(t.genre) === lower(name));
     return {
@@ -248,6 +255,7 @@ function genreTally(): { id: number; name: string; color: string; confirmed: num
       confirmed: own.filter((t) => t.genre_state === 'confirmed').length,
       doubtful: own.filter((t) => t.genre_state === 'doubtful').length,
       favorite: favorites.has(i + 1),
+      parent: parents.get(i + 1) ?? null,
     };
   })
     .filter((g) => !removedGenres.has(g.id) && g.total > 0)
@@ -270,11 +278,39 @@ function guessFor(t: TrackRow): GenreGuess | null {
     confidence = 0.55 + (t.id % 5) * 0.08;
   }
   const alt = others(genre)[t.id % Math.max(1, others(genre).length)];
-  return { genre, confidence, alternatives: alt ? [[alt, 0.25]] : [] };
+  const family = familyName(genre);
+  const has_styles = styled(family);
+  return {
+    genre,
+    confidence,
+    alternatives: alt ? [[alt, 0.25]] : [],
+    family,
+    // Com estilos, a família é quase certa mesmo quando o estilo está dividido.
+    family_confidence: has_styles ? Math.min(0.98, 0.88 + (t.id % 10) * 0.01) : confidence,
+    has_styles,
+  };
+}
+
+/** Nome da família de um gênero (ele mesmo, se não é estilo). */
+function familyName(name: string): string {
+  const id = GENRES.findIndex(([n]) => lower(n) === lower(name)) + 1;
+  const p = parents.get(id);
+  return p ? (GENRES[p - 1]?.[0] ?? name) : name;
+}
+/** A família tem estilos. */
+function styled(family: string): boolean {
+  const id = GENRES.findIndex(([n]) => lower(n) === lower(family)) + 1;
+  return [...parents.values()].includes(id);
 }
 
 /** O palpite discorda do gênero atual com folga (a troca só é oferecida acima de 75%). */
-const diverges = (t: TrackRow, g: GenreGuess): boolean => !!t.genre && lower(t.genre) !== lower(g.genre) && g.confidence >= 0.75;
+const diverges = (t: TrackRow, g: GenreGuess): boolean => {
+  if (!t.genre || lower(t.genre) === lower(g.genre)) return false;
+  const own = familyName(t.genre);
+  if (lower(own) !== lower(g.family)) return g.family_confidence >= 0.75;
+  // Mesma família: quem só tem a família não diverge de um estilo dela (isso é refinar).
+  return lower(t.genre) !== lower(own) && g.confidence >= 0.75;
+};
 /** Algumas faixas simuladas ficam sem o áudio analisado: o app não opina sobre elas. */
 const analyzed = (t: TrackRow): boolean => t.id % 17 !== 0;
 const diverging = (t: TrackRow): boolean => {
@@ -303,7 +339,9 @@ export const mockLibrary = {
       const prefix = q.folder.path ? `${q.folder.path}/` : '';
       list = list.filter((t) => t.rel_path.startsWith(prefix));
     }
-    if (q.genres?.length) list = list.filter((t) => t.genre_id != null && q.genres?.includes(t.genre_id));
+    // Filtrar por uma família traz também as faixas dos estilos dela.
+    const within = (id: number | null, wanted: number[]): boolean => id != null && (wanted.includes(id) || wanted.includes(parents.get(id) ?? -1));
+    if (q.genres?.length) list = list.filter((t) => within(t.genre_id, q.genres ?? []));
     if (q.artists?.length) {
       const names = q.artists.map((a) => a.toLowerCase());
       list = list.filter((t) => t.artist != null && names.includes(t.artist.toLowerCase()));
@@ -312,7 +350,7 @@ export const mockLibrary = {
     if (q.bpm_ranges?.length) {
       list = list.filter((t) => t.bpm != null && q.bpm_ranges?.some(([a, b]) => t.bpm! >= Math.min(a, b) && t.bpm! <= Math.max(a, b)));
     }
-    if (q.genre != null) list = list.filter((t) => t.genre_id === q.genre);
+    if (q.genre != null) list = list.filter((t) => within(t.genre_id, [q.genre as number]));
     for (const w of q.search.toLowerCase().split(/\s+/).filter(Boolean)) {
       const bpm = /^bpm:(\d+)-(\d+)$/.exec(w);
       if (bpm) list = list.filter((t) => t.bpm != null && t.bpm >= Number(bpm[1]) && t.bpm <= Number(bpm[2]));
@@ -421,7 +459,7 @@ export const mockLibrary = {
               id: i + 1,
               name,
               color,
-              parent: null,
+              parent: parents.get(i + 1) ?? null,
               favorite: favorites.has(i + 1),
               sort_order: i,
               tracks: tracks.filter((t) => t.genre_id === i + 1).length,
@@ -462,6 +500,12 @@ export const mockLibrary = {
       args = { name: nameOf(id) };
       if (a.favorite) favorites.add(id);
       else favorites.delete(id);
+    } else if (op === 'set_parent') {
+      const parent = a.parent == null ? null : Number(a.parent);
+      key = parent ? 'history-genre-parent' : 'history-genre-unparent';
+      args = { name: nameOf(id), family: parent ? nameOf(parent) : '' };
+      if (parent) parents.set(id, parent);
+      else parents.delete(id);
     } else if (op === 'merge' || op === 'delete') {
       const dest = op === 'merge' ? Number(a.into) : a.destination == null ? null : Number(a.destination);
       key = op === 'merge' ? 'history-genre-merge' : dest ? 'history-genre-delete-to' : 'history-genre-delete';
@@ -479,6 +523,31 @@ export const mockLibrary = {
     const act = state(null, []);
     return {
       action: { id: 0, description_key: key, args_json: JSON.stringify(args), tracks: [] },
+      can_undo: act.can_undo,
+      can_redo: act.can_redo,
+    };
+  },
+
+  /** Agrupa gêneros numa família; as variações do nome são mescladas nela. */
+  genreGroup(a: Record<string, unknown>): GenreResult & { family: number } {
+    let family = a.familyId == null ? 0 : Number(a.familyId);
+    if (!family) {
+      const name = String(a.familyName ?? '').trim();
+      if (!name || GENRES.some(([n]) => lower(n) === lower(name))) throw { code: 'invalid-value', detail: name };
+      GENRES.push([name, '#8A90A0']);
+      family = GENRES.length;
+    }
+    for (const d of (a.duplicates as number[]) ?? []) mockLibrary.genreOp('merge', { from: d, into: family });
+    for (const s of (a.styles as number[]) ?? []) parents.set(s, family);
+    const act = state(null, []);
+    return {
+      family,
+      action: {
+        id: 0,
+        description_key: 'history-genre-group',
+        args_json: JSON.stringify({ family: GENRES[family - 1]?.[0] ?? '', count: String(((a.styles as number[]) ?? []).length) }),
+        tracks: [],
+      },
       can_undo: act.can_undo,
       can_redo: act.can_redo,
     };
@@ -838,16 +907,21 @@ export const mockLibrary = {
     const genres = tally.map((g) => ({ ...g, suggestable: g.confirmed >= MIN_PER_GENRE }));
     const names = model?.genres ?? [];
     const ready = names.length >= 2;
+    const has_families = parents.size > 0;
+    const accuracy = ready ? (model?.accuracy ?? 0) : 0;
     return {
       ready,
-      accuracy: ready ? (model?.accuracy ?? 0) : 0,
+      accuracy,
+      family_accuracy: has_families ? Math.min(0.97, accuracy + 0.26) : accuracy,
+      has_families,
+      refine: mockLibrary.refineQueue(null).total,
       learned: model?.confirmed ?? 0,
       min_per_genre: MIN_PER_GENRE,
       genres,
       confusions: ready
         ? names.slice(0, 3).flatMap((a, i) => {
             const b = names[i + 1];
-            return b ? [{ a, b, tracks: 9 - i * 3 }] : [];
+            return b ? [{ a, b, tracks: 9 - i * 3, same_family: familyName(a) === familyName(b) && styled(familyName(a)) }] : [];
           })
         : [],
       confirmed: tracks.filter((t) => t.genre && t.genre_state === 'confirmed').length,
@@ -932,13 +1006,55 @@ export const mockLibrary = {
       })
       .filter((g) => g.unconfirmed > 0)
       .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.divergent - a.divergent || b.unconfirmed - a.unconfirmed || a.name.localeCompare(b.name));
+    const tally = genreTally();
+    const families = [...new Set(parents.values())].map((id) => {
+      const [name, color] = GENRES[id - 1] as [string, string];
+      const members = tally.filter((g) => g.id === id || g.parent === id);
+      const confirmed = members.reduce((n, g) => n + g.confirmed, 0);
+      return {
+        id,
+        name,
+        color,
+        favorite: favorites.has(id),
+        accuracy: ready && confirmed >= 5 ? 0.9 + (id % 4) * 0.02 : null,
+        checked: Math.min(confirmed, 150),
+        tracks: members.reduce((n, g) => n + tracks.filter((t) => t.status !== 'missing' && lower(t.genre) === lower(g.name)).length, 0),
+        confirmed,
+      };
+    });
     return {
       model_ready: ready,
       confirmed: tracks.filter((t) => t.genre && t.genre_state === 'confirmed').length,
       unconfirmed: groups.reduce((n, g) => n + g.unconfirmed, 0),
       divergent: groups.reduce((n, g) => n + g.divergent, 0),
       groups,
+      families,
     };
+  },
+
+  /** Fila Refinar: faixas cujo gênero é uma família, com um estilo palpitado dentro dela. */
+  refineQueue(family: number | null): import('../ipc').RefineQueue {
+    const families = new Set(parents.values());
+    const names = new Map([...families].map((id) => [lower(GENRES[id - 1]?.[0]), id]));
+    const waiting = tracks.filter((t) => t.status !== 'missing' && t.genre_id != null && families.has(t.genre_id) && (family == null || t.genre_id === family));
+    const items = waiting.slice(0, 300).map((t) => {
+      const kids = [...parents].filter(([, p]) => p === names.get(lower(t.genre))).map(([id]) => id);
+      const id = kids[t.id % Math.max(1, kids.length)];
+      const guess =
+        id && t.id % 5 !== 0
+          ? {
+              genre: GENRES[id - 1]?.[0] ?? '',
+              confidence: 0.45 + (t.id % 6) * 0.08,
+              alternatives: [] as [string, number][],
+              family: t.genre ?? '',
+              family_confidence: 0.93,
+              has_styles: true,
+            }
+          : null;
+      return { row: { ...t }, guess };
+    });
+    items.sort((a, b) => (b.guess?.confidence ?? -1) - (a.guess?.confidence ?? -1));
+    return { total: waiting.length, items };
   },
 
   reviewGroup(genreId: number): ReviewDetail {

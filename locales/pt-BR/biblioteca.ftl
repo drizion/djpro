@@ -995,3 +995,116 @@ history-smart-create = Lista inteligente criada: { $name }
 history-smart-rename = Lista inteligente renomeada: { $name }
 history-smart-update = Filtro da lista inteligente atualizado: { $name }
 history-smart-delete = Lista inteligente apagada: { $name }
+
+# Famílias e estilos de gênero (spec §11.2.4): "Funk" é a família e "Bruxaria", "Berimbau" são estilos.
+
+# Histórico
+history-genre-group = { $family }: { $count ->
+    [one] 1 gênero agrupado
+   *[other] { $count } gêneros agrupados
+}
+history-genre-parent = { $name } agora é estilo de { $family }
+history-genre-unparent = { $name } saiu da família
+
+# Convite e diálogo de agrupar
+fam-banner = Encontrei { $count } gêneros que começam com “{ $name }”. Juntos numa família, o app aprende o { $name } como um todo e depois separa o estilo.
+fam-banner-group = Agrupar em { $name }…
+fam-banner-later = Agora não
+fam-dialog-title = Agrupar em uma família
+fam-dialog-sub = Nada é renomeado nem apagado. Dá para desfazer com Ctrl+Z.
+fam-dialog-enter = Gêneros que entram em “{ $name }”
+fam-dialog-confirmed = { $count ->
+    [one] 1 confirmada
+   *[other] { $count } confirmadas
+}
+fam-dialog-tracks = { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+fam-dialog-duplicate = (mesmo nome)
+fam-dialog-merge = mesclar com { $name }
+fam-dialog-add = Adicionar outro gênero…
+fam-dialog-preview = Como vai ficar
+fam-dialog-family-tag = família · { $count } estilos
+fam-dialog-new-tag = nova família · { $count } estilos
+fam-dialog-can-suggest = pode sugerir
+fam-dialog-missing = { $count ->
+    [one] falta 1
+   *[other] faltam { $count }
+}
+fam-dialog-short = Mostrar só o estilo dentro da família
+fam-dialog-short-hint = “Berimbau” em vez de “{ $name } Berimbau”. O nome do gênero continua o mesmo, só a tela fica mais limpa.
+fam-dialog-train = O que muda no treino
+fam-dialog-train-1 = Faixa confirmada num estilo conta também para { $name }.
+fam-dialog-train-2 = Faixa confirmada só como { $name } (“estilo depois”) conta para a família e não para os estilos.
+fam-dialog-train-3 = O app primeiro acerta a família, depois o estilo. Trocar um estilo por outro da mesma família deixa de contar como “errou o gênero”.
+fam-dialog-more = Depois dá para colocar outros gêneros na família no Gerenciador de gêneros.
+fam-dialog-confirm = Agrupar { $count } em { $name }
+
+# Gerenciador de gêneros
+genres-family = Família
+genres-family-none = Sem família
+genres-family-aria = Família de { $name }
+
+# Treinar
+train-family-sure = Tenho certeza de que é { $family }. Entre os estilos, { $a } e { $b } estão próximos ({ $pa }% × { $pb }%).
+train-family-sure-one = Tenho certeza de que é { $family } ({ $percent }%).
+train-pick-style = Escolha o estilo de { $family }
+train-family-only = É { $family }, estilo depois
+train-family-only-hint = Confirma só a família. A faixa treina { $family } e entra na fila Refinar, para você decidir o estilo quando quiser.
+train-other-genre = Outro gênero…
+train-more-styles = Mais { $count }…
+train-accuracy-family = Acerta a família
+train-accuracy-style = Acerta o estilo
+train-accuracy-split = Hoje os dois erros se misturam em um número só. Separados, dá para ver se o problema é “{ $family } ou não” ou qual estilo.
+train-confusion-same = mesma família
+train-confusion-cross = famílias diferentes
+train-confusion-note = Confusão dentro da família é leve. Entre famílias é o erro que importa, e fica em destaque.
+train-family-header = { $name } · { $styles } estilos · { $tracks } faixas
+train-family-own = Só { $name }
+train-family-others = { $count } outros
+train-family-chosen = Gênero: { $label }
+
+# Garimpo
+gar-family-step = Estilo de { $family }
+gar-family-back = Voltar
+gar-family-only = Só { $family }, estilo depois
+gar-family-styles = { $count } estilos
+gar-family-more = Mais { $count }…
+
+# Fila Refinar
+mode-refinar = Refinar
+refine-title = Refinar o estilo
+refine-sub = Faixas que o app já sabe que são da família, mas ainda sem estilo. Aceite a sugestão com um toque ou troque.
+refine-count = { $count ->
+    [one] 1 faixa esperando estilo
+   *[other] { $count } faixas esperando estilo
+}
+refine-family-filter = Família
+refine-all = Todas as famílias
+refine-accept = Aceitar
+refine-pick = Escolher estilo…
+refine-no-guess = sem palpite ainda
+refine-accept-all = Aceitar as { $count } sugestões acima de { $percent }%
+refine-empty = Nenhuma faixa esperando estilo. Quando você confirmar uma faixa só como a família, ela aparece aqui.
+refine-more = Mostrando { $shown } de { $total }.
+refine-accepted = Estilo: { $label }
+
+# Revisar
+review-family = família · { $tracks } faixas
+review-family-accuracy = família
+review-family-none = Sem estilo definido
+review-family-refine = decidir na fila Refinar
+review-tag-title = Etiqueta gravada no arquivo
+review-tag-style = Só o estilo
+review-tag-style-hint = O nome do gênero como está. É o que sempre foi gravado.
+review-tag-family-style = Família e estilo
+review-tag-family-style-hint = Programas que filtram pela família continuam achando a faixa.
+review-tag-family = Só a família
+review-tag-family-hint = A faixa perde o estilo no arquivo, mas continua com ele no DJPro.
+review-tag-note = Vale só para a gravação das tags. Dentro do DJPro a faixa continua no estilo.
+
+# Biblioteca
+lib-family-toggle = Mostrar ou esconder os estilos de { $name }
+genres-family-tag = família · { $count } estilos
+genres-family-locked = Uma família não pode ficar dentro de outra. Tire os estilos dela antes.

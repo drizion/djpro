@@ -184,8 +184,39 @@ pub fn genre_get_or_create(conn: &Connection, name: &str) -> Result<GenreId> {
     if let Some(id) = found {
         return Ok(GenreId(id));
     }
+    // "Funk; Bruxaria": a tag que o DJPro grava para um estilo (spec §11.2.4) volta ao estilo.
+    if let Some(id) = style_from_family_tag(conn, name)? {
+        return Ok(id);
+    }
     conn.execute("INSERT INTO genre (name) VALUES (?1)", [name])?;
     Ok(GenreId(conn.last_insert_rowid()))
+}
+
+/// O estilo que uma tag "Família; estilo" nomeia, se a família e o estilo existem.
+fn style_from_family_tag(conn: &Connection, tag: &str) -> Result<Option<GenreId>> {
+    let Some((family, style)) = tag.split_once(';') else {
+        return Ok(None);
+    };
+    let (family, style) = (family.trim().to_lowercase(), style.trim().to_lowercase());
+    if family.is_empty() || style.is_empty() {
+        return Ok(None);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT c.id, c.name FROM genre c JOIN genre p ON p.id = c.parent_id
+         WHERE lower(p.name) = ?1",
+    )?;
+    let children = stmt
+        .query_map([&family], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(children.into_iter().find_map(|(id, name)| {
+        let name = name.to_lowercase();
+        let short = name.strip_prefix(&family).map_or(name.as_str(), |r| {
+            r.trim_start_matches(|c: char| c.is_whitespace() || "-–—:/_·".contains(c))
+        });
+        (name == style || short == style).then_some(GenreId(id))
+    }))
 }
 
 /// Números da tela "Resultado do escaneamento" e do painel de saúde (spec §6.5, §7.3).
@@ -314,5 +345,34 @@ mod tests {
         upsert_scanned(&tx, src, &[a, b, track("z.mp3", "mp3", None)], 0).unwrap();
         tx.commit().unwrap();
         assert_eq!(stats(&conn).unwrap().possible_duplicates, 2);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod family_tag_tests {
+    use super::*;
+
+    #[test]
+    fn a_family_style_tag_resolves_to_the_existing_style() {
+        let mut conn = crate::open_in_memory().unwrap();
+        let funk = genre_get_or_create(&conn, "Funk").unwrap();
+        let brux = genre_get_or_create(&conn, "Funk Bruxaria").unwrap();
+        crate::genres::set_parent(
+            &mut conn,
+            brux,
+            Some(funk),
+            &djpro_core::history::Origin::User,
+            1,
+        )
+        .unwrap();
+        assert_eq!(genre_get_or_create(&conn, "Funk; Bruxaria").unwrap(), brux);
+        assert_eq!(
+            genre_get_or_create(&conn, "funk;funk bruxaria").unwrap(),
+            brux
+        );
+        // Sem estilo com esse nome, vira um gênero novo como qualquer outro.
+        let other = genre_get_or_create(&conn, "Funk; Outro").unwrap();
+        assert_ne!(other, brux);
     }
 }

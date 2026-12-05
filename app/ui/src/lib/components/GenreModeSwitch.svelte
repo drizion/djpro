@@ -2,14 +2,18 @@
 <script lang="ts">
   import { t } from '../i18n';
   import { go, type Screen } from '../stores/router.svelte';
+  import { hasFamilies } from '../stores/families.svelte';
 
-  let { active }: { active: 'garimpo' | 'train' | 'review' } = $props();
+  type Mode = 'garimpo' | 'train' | 'refine' | 'review';
+  let { active }: { active: Mode } = $props();
 
-  const modes: { id: 'garimpo' | 'train' | 'review'; key: string }[] = [
+  // "Refinar" só faz sentido quando há famílias (gêneros com estilos).
+  const modes = $derived<{ id: Mode; key: string }[]>([
     { id: 'garimpo', key: 'mode-garimpar' },
     { id: 'train', key: 'mode-treinar' },
+    ...(hasFamilies() || active === 'refine' ? [{ id: 'refine' as const, key: 'mode-refinar' }] : []),
     { id: 'review', key: 'mode-revisar' },
-  ];
+  ]);
 </script>
 
 <div class="seg" role="group" aria-label={t('mode-switch')}>

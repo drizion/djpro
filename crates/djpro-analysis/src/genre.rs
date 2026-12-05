@@ -41,6 +41,9 @@ pub struct Guess {
     pub confidence: f32,
     /// Outros gêneros com votos, do mais para o menos votado.
     pub alternatives: Vec<(usize, f32)>,
+    /// Todos os gêneros com votos, do mais para o menos votado (o primeiro é `genre`). Serve para
+    /// somar os votos por família.
+    pub ranked: Vec<(usize, f32)>,
 }
 
 /// Modelo pronto para sugerir: vetores padronizados e normalizados (cosseno = produto escalar).
@@ -194,6 +197,10 @@ impl Model {
                 .take(3)
                 .map(|&(g, v)| (g, (v * damp).clamp(0.0, 1.0)))
                 .collect(),
+            ranked: ranked
+                .iter()
+                .map(|&(g, v)| (g, (v * damp).clamp(0.0, 1.0)))
+                .collect(),
         })
     }
 
@@ -271,6 +278,47 @@ impl Model {
                     if let Some(guess) = self.vote(u, *bpm, Some(i)) {
                         tried += 1;
                         hits += u32::from(guess.genre == *g);
+                    }
+                }
+                (tried, hits)
+            })
+            .collect()
+    }
+
+    /// O grupo (família) que mais recebe votos, somando os gêneros de cada grupo. `groups[g]` é o
+    /// grupo do gênero `g`.
+    fn top_group(guess: &Guess, groups: &[usize]) -> Option<usize> {
+        let mut sums: std::collections::HashMap<usize, f32> = std::collections::HashMap::new();
+        for &(g, v) in &guess.ranked {
+            *sums.entry(*groups.get(g)?).or_default() += v;
+        }
+        sums.into_iter()
+            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+            .map(|(g, _)| g)
+    }
+
+    /// Como [`Model::accuracy_by_genre`], mas valendo acertar só o **grupo** (a família): `groups[g]`
+    /// diz a que grupo pertence o gênero `g`. Devolve `(testadas, acertos)` por grupo, na ordem
+    /// dos índices de grupo.
+    #[must_use]
+    pub fn accuracy_by_group(&self, per_group: usize, groups: &[usize]) -> Vec<(u32, u32)> {
+        let n = groups.iter().max().map_or(0, |m| m + 1);
+        let mut by: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for (i, r) in self.rows.iter().enumerate() {
+            if let Some(&g) = groups.get(r.2) {
+                by[g].push(i);
+            }
+        }
+        by.iter()
+            .enumerate()
+            .map(|(group, rows)| {
+                let step = (rows.len() / per_group.max(1)).max(1);
+                let (mut tried, mut hits) = (0u32, 0u32);
+                for &i in rows.iter().step_by(step) {
+                    let (u, bpm, _) = &self.rows[i];
+                    if let Some(guess) = self.vote(u, *bpm, Some(i)) {
+                        tried += 1;
+                        hits += u32::from(Self::top_group(&guess, groups) == Some(group));
                     }
                 }
                 (tried, hits)
@@ -408,6 +456,29 @@ mod tests {
         assert!(by[1].1 < by[1].0, "{by:?}");
         // O limite por gênero vale.
         assert!(m.accuracy_by_genre(4)[0].0 <= 6);
+    }
+
+    #[test]
+    fn accuracy_by_group_forgives_mixing_styles_of_one_family() {
+        // Dois "estilos" (0 e 1) de uma mesma família com timbres misturados, e um gênero à parte (2).
+        let mut l = labeled();
+        for x in &mut l {
+            x.genre = if x.genre == 0 { 0 } else { 2 };
+        }
+        for (i, x) in l.iter_mut().filter(|x| x.genre == 0).enumerate() {
+            x.genre = i % 2; // metade das "House" vira o estilo 1
+        }
+        let m = fit(&l).unwrap();
+        let flat = m.accuracy_by_genre(100);
+        let grouped = m.accuracy_by_group(100, &[0, 0, 1]);
+        // Entre os estilos 0 e 1 o modelo se confunde; juntos, na família 0, ele acerta tudo.
+        assert!(flat[0].1 < flat[0].0, "{flat:?}");
+        assert_eq!(grouped[0], (12, 12), "{grouped:?}");
+        assert_eq!(grouped[1], (12, 12));
+        // Os votos por família ficam em `ranked`.
+        let g = m.guess(&around(&HOUSE, 50), Some(124.0)).unwrap();
+        assert_eq!(g.ranked[0].0, g.genre);
+        assert!(g.ranked.len() >= 2);
     }
 
     #[test]

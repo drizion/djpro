@@ -10,7 +10,9 @@
   import WaveformPanel from '../components/library/WaveformPanel.svelte';
   import { fmt, t } from '../i18n';
   import { isFirstBeatKey } from '../shortcuts';
-  import { ipc, onBpmEvents, type ArtistCount } from '../ipc';
+  import { ipc, onBpmEvents, type ArtistCount, type GenreCount } from '../ipc';
+  import { familyOf, findGenre, stylesOf } from '../genres';
+  import { labelOf, shown } from '../stores/families.svelte';
   import { go } from '../stores/router.svelte';
   import {
     bpmPref,
@@ -179,7 +181,51 @@
   });
 
   const row = $derived(current());
-  const favorites = $derived(lib.genres.filter((g) => g.favorite).slice(0, 9));
+  /**
+   * Primeiro toque: gêneros soltos e famílias. Um estilo favorito traz a família dele para cá,
+   * então "Funk" ocupa um botão só e não dez (spec §11.2.4).
+   */
+  const favorites = $derived.by(() => {
+    const out: GenreCount[] = [];
+    for (const g of lib.genres) {
+      const top = g.parent === null ? g : familyOf(lib.genres, g);
+      if (!top || out.includes(top)) continue;
+      if (g.favorite || (g.parent === null && stylesOf(lib.genres, g.id).some((s) => s.favorite))) out.push(top);
+    }
+    return out.slice(0, 9);
+  });
+  /** Família aberta no segundo toque (null = primeiro toque). */
+  let openFamily = $state<GenreCount | null>(null);
+  const familyStyles = $derived(openFamily ? stylesOf(lib.genres, openFamily.id) : []);
+  const styleCount = (g: GenreCount): number => stylesOf(lib.genres, g.id).length;
+  /** O gênero da faixa é este botão (ou um estilo dele). */
+  const chipOn = (g: GenreCount): boolean => {
+    const cur = findGenre(lib.genres, row?.genre);
+    return !!cur && (cur.id === g.id || cur.parent === g.id);
+  };
+  // Ao trocar de faixa, volta ao primeiro toque.
+  $effect(() => {
+    void row?.id;
+    openFamily = null;
+  });
+
+  /** Primeiro toque: gênero solto salva na hora; família abre os estilos. */
+  function pickTop(g: GenreCount): void {
+    if (styleCount(g) > 0) openFamily = g;
+    else void setGenre(g.name);
+  }
+
+  function pickStyle(g: GenreCount): void {
+    openFamily = null;
+    void setGenre(g.name);
+  }
+
+  /** "Só a família": confirma a faixa na família e ela entra na fila Refinar. */
+  function pickOnlyFamily(): void {
+    const f = openFamily;
+    openFamily = null;
+    if (f) void setGenre(f.name);
+  }
   const suggestion = $derived(row ? suggestionFor(row.id) : undefined);
   /** Confiança abaixo do mínimo dos Ajustes: mostra outros andamentos possíveis. */
   const lowConfidence = $derived(!!suggestion && suggestion.confidence < bpmPref.confidence);
@@ -213,6 +259,10 @@
       menu = null;
       return;
     }
+    if (e.key === 'Escape' && openFamily) {
+      openFamily = null;
+      return;
+    }
     const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement | null)?.tagName ?? '');
     if (typing) {
       if (e.key === 'Escape') picking = false;
@@ -229,10 +279,11 @@
     const digit = /^Digit([0-9])$/.exec(e.code)?.[1];
     if (digit !== undefined && e.shiftKey && Number(digit) <= 5) return void setRating(Number(digit));
     if (digit !== undefined && !e.shiftKey && Number(digit) >= 1) {
-      const g = favorites[Number(digit) - 1];
-      if (g) void setGenre(g.name);
+      const g = (openFamily ? familyStyles : favorites)[Number(digit) - 1];
+      if (g) (openFamily ? pickStyle : pickTop)(g);
       return;
     }
+    if (e.code === 'KeyF' && openFamily) return pickOnlyFamily();
     if (isFirstBeatKey(e)) {
       e.preventDefault();
       return void setFirstBeat();
@@ -514,14 +565,27 @@
               <div class="line">
                 <span class="label">{t('field-genre')}</span>
                 <div class="content wrap-chips">
-                  {#if row.genre && !favorites.some((g) => g.name === row.genre)}
-                    <span class="chip on static"><i style:background={row.genre_color ?? 'var(--text-dim)'}></i>{row.genre}</span>
+                  {#if openFamily}
+                    <!-- Segundo toque: os estilos da família escolhida. -->
+                    <button class="chip small" onclick={() => (openFamily = null)}>‹ {t('gar-family-back')}</button>
+                    <span class="stepname"><i style:background={openFamily.color}></i>{t('gar-family-step', { family: openFamily.name })}</span>
+                    {#each familyStyles as g, i (g.id)}
+                      <button class="chip" class:on={row.genre === g.name} onclick={() => pickStyle(g)}>
+                        {#if i < 9}<kbd>{i + 1}</kbd>{/if}<i style:background={g.color}></i>{shown(g.name)}
+                      </button>
+                    {/each}
+                    <button class="chip plus" onclick={pickOnlyFamily}><kbd>F</kbd>{t('gar-family-only', { family: openFamily.name })}</button>
+                  {:else}
+                    {#if row.genre && !favorites.some((g) => chipOn(g))}
+                      <span class="chip on static"><i style:background={row.genre_color ?? 'var(--text-dim)'}></i>{labelOf(row.genre)}</span>
+                    {/if}
+                    {#each favorites as g, i (g.id)}
+                      <button class="chip" class:on={chipOn(g)} onclick={() => pickTop(g)}>
+                        <kbd>{i + 1}</kbd><i style:background={g.color}></i>{g.name}
+                        {#if styleCount(g) > 0}<span class="nstyles">· {t('gar-family-styles', { count: styleCount(g) })} ›</span>{/if}
+                      </button>
+                    {/each}
                   {/if}
-                  {#each favorites as g, i (g.id)}
-                    <button class="chip" class:on={row.genre === g.name} onclick={() => setGenre(g.name)}>
-                      <kbd>{i + 1}</kbd><i style:background={g.color}></i>{g.name}
-                    </button>
-                  {/each}
                   {#if row.genre && row.genre_state !== 'confirmed'}
                     <!-- Gênero que ninguém confirmou ainda: não ensina o módulo (spec §11.2.2). -->
                     <span class="gstate" class:dbt={row.genre_state === 'doubtful'} title={t(`genre-state-${row.genre_state}-hint`)}>
@@ -983,6 +1047,22 @@
     color: var(--accent);
     border-style: dashed;
     cursor: default;
+  }
+  .stepname {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .stepname i {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+  .nstyles {
+    color: var(--text-dim);
+    font-size: 11px;
   }
   .gstate {
     color: var(--text-dim);

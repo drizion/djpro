@@ -5,6 +5,7 @@
  */
 import { t } from '../i18n';
 import { ipc, type ModelStatus, type TrainCard, type TrainItem } from '../ipc';
+import { labelOf } from './families.svelte';
 import { applyEdits, confirmGenres, doubtGenres, forgetGenreTraining, onRowsChanged, undo, untrainGenres } from './library.svelte';
 import { toast } from './toast.svelte';
 import { loadWaveform, pause, seek, togglePlay, wave } from './waveform.svelte';
@@ -173,7 +174,7 @@ export async function chooseGenre(name: string): Promise<void> {
   }
   train.last = row.id;
   // Diz qual gênero ficou na faixa (o do palpite, o digitado ou o que já tinha) e dá o desfazer.
-  toast(t('train-chosen', { genre: row.genre?.toLowerCase() === value.toLowerCase() ? row.genre : value }), 'info', {
+  toast(t('train-chosen', { genre: labelOf(row.genre?.toLowerCase() === value.toLowerCase() ? row.genre : value) }), 'info', {
     label: t('action-undo'),
     run: undoLast,
   });

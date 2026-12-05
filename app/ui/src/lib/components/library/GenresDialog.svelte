@@ -4,7 +4,8 @@
   import Button from '../ui/Button.svelte';
   import Icon from '../ui/Icon.svelte';
   import { fmt, t } from '../../i18n';
-  import { ipc } from '../../ipc';
+  import { ipc, type GenreCount } from '../../ipc';
+  import { isFamily, stylesOf, topLevel } from '../../genres';
   import { genreOp, lib } from '../../stores/library.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
@@ -16,6 +17,14 @@
   let editing = $state<number | null>(null);
 
   const genres = $derived(lib.genres);
+  /** Cada família logo acima dos estilos dela. */
+  const ordered = $derived(topLevel(genres).flatMap((g) => [g, ...stylesOf(genres, g.id)]));
+  /** Quem pode ser a família de `g`: gêneros soltos, ou já famílias (só dois níveis). */
+  const parentOptions = (g: GenreCount) => topLevel(genres).filter((x) => x.id !== g.id);
+
+  async function setParent(g: GenreCount, value: string): Promise<void> {
+    await genreOp(() => ipc.genreSetParent(g.id, value === '' ? null : Number(value)));
+  }
 
   async function add(): Promise<void> {
     const name = newName.trim();
@@ -77,10 +86,10 @@
 
     <div class="list">
       <div class="head">
-        <span></span><span></span><span>{t('genres-title')}</span><span>{t('genres-aliases')}</span><span class="r">{t('genres-tracks')}</span><span></span>
+        <span></span><span></span><span>{t('genres-title')}</span><span>{t('genres-family')}</span><span>{t('genres-aliases')}</span><span class="r">{t('genres-tracks')}</span><span></span>
       </div>
-      {#each genres as g (g.id)}
-        <div class="row">
+      {#each ordered as g (g.id)}
+        <div class="row" class:child={g.parent !== null}>
           <button
             class="fav"
             class:on={g.favorite}
@@ -106,6 +115,14 @@
             onkeydown={onkey}
             onblur={(e) => rename(g.id, e.currentTarget, g.name)}
           />
+          {#if isFamily(genres, g.id)}
+            <span class="famtag" title={t('genres-family-locked')}>{t('genres-family-tag', { count: stylesOf(genres, g.id).length })}</span>
+          {:else}
+            <select class="famsel" aria-label={t('genres-family-aria', { name: g.name })} value={g.parent === null ? '' : String(g.parent)} onchange={(e) => setParent(g, e.currentTarget.value)}>
+              <option value="">{t('genres-family-none')}</option>
+              {#each parentOptions(g) as x (x.id)}<option value={String(x.id)}>{x.name}</option>{/each}
+            </select>
+          {/if}
           <span class="aliases">
             {#each g.aliases as a (a)}<span class="chip">{a}</span>{/each}
           </span>
@@ -151,7 +168,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    width: 760px;
+    width: 900px;
     max-width: 94vw;
     max-height: 84vh;
     padding: 20px;
@@ -209,7 +226,7 @@
   .head,
   .row {
     display: grid;
-    grid-template-columns: 26px 28px minmax(120px, 1.2fr) 1.4fr 56px 130px;
+    grid-template-columns: 26px 28px minmax(120px, 1.2fr) 130px 1.2fr 56px 130px;
     align-items: center;
     gap: 10px;
     padding: 6px 10px;
@@ -230,6 +247,25 @@
   }
   .row {
     border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  }
+  .row.child {
+    padding-left: 26px;
+  }
+  .famsel {
+    min-width: 0;
+    height: 26px;
+    padding: 0 6px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 11.5px;
+  }
+  .famtag {
+    color: var(--accent);
+    font-size: 11.5px;
+    font-weight: 600;
   }
   .fav {
     background: none;

@@ -6,8 +6,11 @@
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import { t } from '../i18n';
+  import { familyOf, tagText, type GenreTagMode } from '../genres';
+  import type { ReviewFamily, ReviewGroup } from '../ipc';
   import { go } from '../stores/router.svelte';
-  import { onHistoryChange, redo, refreshSidebar, undo } from '../stores/library.svelte';
+  import { fam, hasFamilies, setTagMode, shown } from '../stores/families.svelte';
+  import { lib, onHistoryChange, redo, refreshSidebar, undo } from '../stores/library.svelte';
   import {
     PRECHECK,
     confirmAgree,
@@ -47,6 +50,41 @@
   }
 
   const overview = $derived(review.overview);
+
+  /** Famílias com os estilos que têm faixas por revisar; os gêneros soltos vêm cada um por si. */
+  type Block = { family: ReviewFamily | null; groups: ReviewGroup[] };
+  const blocks = $derived.by((): Block[] => {
+    if (!overview) return [];
+    const families = new Map(overview.families.map((f) => [f.id, f] as const));
+    const out: Block[] = [];
+    const byFamily = new Map<number, Block>();
+    for (const g of overview.groups) {
+      const fid = families.has(g.id) ? g.id : g.parent !== null && families.has(g.parent) ? g.parent : null;
+      if (fid === null) {
+        out.push({ family: null, groups: [g] });
+        continue;
+      }
+      let b = byFamily.get(fid);
+      if (!b) {
+        b = { family: families.get(fid)!, groups: [] };
+        byFamily.set(fid, b);
+        out.push(b);
+      }
+      b.groups.push(g);
+    }
+    // As faixas só da família ficam por último, depois dos estilos.
+    for (const b of out) if (b.family) b.groups.sort((x, y) => Number(x.id === b.family!.id) - Number(y.id === b.family!.id));
+    return out;
+  });
+
+  const TAG_MODES: { id: GenreTagMode; key: string }[] = [
+    { id: 'style', key: 'review-tag-style' },
+    { id: 'family-style', key: 'review-tag-family-style' },
+    { id: 'family', key: 'review-tag-family' },
+  ];
+  /** Um estilo de exemplo para mostrar o que cada opção grava. */
+  const sampleStyle = $derived(lib.genres.find((g) => g.parent !== null && g.favorite) ?? lib.genres.find((g) => g.parent !== null) ?? lib.genres[0]!);
+  const sampleFamily = $derived(familyOf(lib.genres, sampleStyle));
   const percent = (v: number): number => Math.round(v * 100);
   const toggleSamples = (genre: string): void => {
     sampling[genre] = !sampling[genre];
@@ -78,13 +116,14 @@
             <p class="note"><Icon name="alert" size={14} />{t('review-no-model')}</p>
           {/if}
 
-          {#each overview.groups as g (g.id)}
+          <!-- Um gênero da revisão; `nested`: estilo dentro de uma família; `own`: faixas que são só da família. -->
+          {#snippet groupSection(g: ReviewGroup, nested: boolean, own: boolean)}
             {@const open = review.open === g.id}
-            <section class="group" class:open>
+            <section class="group" class:open class:nested>
               <button class="ghead" aria-expanded={open} aria-label="{open ? t('review-close') : t('review-open')}: {g.name}" onclick={() => toggleGroup(g.id)}>
                 <span class="chev" class:down={open}><Icon name="chevron" size={14} /></span>
                 <i style:background={g.color}></i>
-                <b>{g.name}</b>
+                <b>{own ? t('review-family-none') : nested ? shown(g.name) : g.name}</b>
                 {#if g.favorite}<span class="fav" title={t('genres-favorite')} aria-label={t('genres-favorite')}>★</span>{/if}
                 <span class="meta">{t('review-group-meta', { total: g.total, unconfirmed: g.unconfirmed })}</span>
                 {#if overview.model_ready}
@@ -173,9 +212,62 @@
                 </div>
               {/if}
             </section>
+          {/snippet}
+
+          {#each blocks as b (b.family?.id ?? b.groups[0]?.id)}
+            {#if b.family}
+              {@const f = b.family}
+              <div class="family">
+                <div class="fhead">
+                  <i style:background={f.color}></i>
+                  <b>{f.name}</b>
+                  {#if f.favorite}<span class="fav" title={t('genres-favorite')} aria-label={t('genres-favorite')}>★</span>{/if}
+                  <span class="meta">{t('review-family', { tracks: f.tracks })}</span>
+                  <span class="sp"></span>
+                  {#if overview.model_ready}
+                    {#if f.accuracy != null}
+                      {@const pct = Math.round(f.accuracy * 100)}
+                      <span class="meta">{t('review-family-accuracy')}</span>
+                      <span class="acc num" class:good={pct >= 85} class:mid={pct >= 70 && pct < 85} class:low={pct < 70} title={t('review-accuracy-hint', { count: f.checked, genre: f.name, percent: pct })}>{t('review-accuracy', { percent: pct })}</span>
+                    {:else}
+                      <span class="acc none" title={t('review-accuracy-none-hint')}>{t('review-accuracy-none')}</span>
+                    {/if}
+                  {/if}
+                </div>
+                {#each b.groups as g (g.id)}
+                  {@render groupSection(g, g.id !== f.id, g.id === f.id)}
+                {/each}
+                {#if b.groups.some((g) => g.id === f.id)}
+                  <button class="link refine" onclick={() => go('refine')}>{t('review-family-refine')}</button>
+                {/if}
+              </div>
+            {:else}
+              {#each b.groups as g (g.id)}
+                {@render groupSection(g, false, false)}
+              {/each}
+            {/if}
           {:else}
             <p class="msg">{t('review-empty')}</p>
           {/each}
+
+          {#if hasFamilies()}
+            <section class="tagcard">
+              <h3>{t('review-tag-title')}</h3>
+              <div class="opts" role="radiogroup" aria-label={t('review-tag-title')}>
+                {#each TAG_MODES as m (m.id)}
+                  <label class:on={fam.tag === m.id}>
+                    <input type="radio" name="genre-tag" value={m.id} checked={fam.tag === m.id} onchange={() => setTagMode(m.id)} />
+                    <span>
+                      <b>{t(m.key)}</b>
+                      <code>{tagText(m.id, sampleStyle.name, sampleFamily?.name)}</code>
+                      <small>{t(`${m.key}-hint`)}</small>
+                    </span>
+                  </label>
+                {/each}
+              </div>
+              <p class="dim">{t('review-tag-note')}</p>
+            </section>
+          {/if}
         {/if}
       </div>
     </div>
@@ -240,6 +332,90 @@
     background: color-mix(in srgb, var(--warning) 12%, transparent);
     color: var(--warning);
     font-size: 12.5px;
+  }
+  .family {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+  }
+  .fhead {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 8px 4px;
+  }
+  .fhead i {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+  .fhead b {
+    font-size: 15px;
+  }
+  .group.nested {
+    margin-left: 18px;
+    background: var(--surface-2);
+  }
+  .refine {
+    align-self: flex-start;
+    margin-left: 26px;
+  }
+  .tagcard {
+    margin-top: 12px;
+    padding: 16px 18px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .tagcard h3 {
+    margin: 0;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  .opts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .opts label {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    cursor: pointer;
+  }
+  .opts input {
+    margin-top: 3px;
+    accent-color: var(--accent);
+  }
+  .opts span {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+  }
+  .opts b {
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .opts code {
+    color: var(--text-muted);
+    font: 12px var(--font-mono);
+  }
+  .opts small {
+    flex-basis: 100%;
+    color: var(--text-dim);
+    font-size: 12px;
   }
   .group {
     background: var(--surface-1);

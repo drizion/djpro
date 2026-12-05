@@ -3,6 +3,7 @@
   import Home from './lib/screens/Home.svelte';
   import Settings from './lib/screens/Settings.svelte';
   import Garimpo from './lib/screens/Garimpo.svelte';
+  import GenreRefine from './lib/screens/GenreRefine.svelte';
   import GenreReview from './lib/screens/GenreReview.svelte';
   import GenreTrain from './lib/screens/GenreTrain.svelte';
   import Integrations from './lib/screens/Integrations.svelte';
@@ -44,6 +45,8 @@
   <Garimpo />
 {:else if router.screen === 'train' && workspace.current}
   <GenreTrain />
+{:else if router.screen === 'refine' && workspace.current}
+  <GenreRefine />
 {:else if router.screen === 'review' && workspace.current}
   <GenreReview />
 {:else if router.screen === 'integrations' && workspace.current}

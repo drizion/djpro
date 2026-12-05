@@ -272,6 +272,12 @@ export type GenreGuess = {
   /** 0 a 1. */
   confidence: number;
   alternatives: [string, number][];
+  /** A família do palpite (o próprio gênero, se não é estilo de nenhuma). */
+  family: string;
+  /** Confiança na família: a soma dos votos de todos os estilos dela (0 a 1). */
+  family_confidence: number;
+  /** A família tem estilos: vale mostrar "Família › estilo". */
+  has_styles: boolean;
 };
 
 /** Um gênero no painel do modelo (spec §11.2.3). */
@@ -283,6 +289,8 @@ export type ModelGenre = {
   doubtful: number;
   /** Já tem confirmadas o bastante para ser sugerido. */
   suggestable: boolean;
+  /** Família, se este gênero é um estilo. */
+  parent: number | null;
 };
 
 export type ModelStatus = {
@@ -290,11 +298,17 @@ export type ModelStatus = {
   ready: boolean;
   /** Acerto estimado só sobre as confirmadas (0 a 1); muda a cada treino do modelo. */
   accuracy: number;
+  /** Acerto só da família (0 a 1); igual a `accuracy` sem famílias. */
+  family_accuracy: number;
+  /** Há famílias (gêneros com estilos): vale mostrar os dois acertos. */
+  has_families: boolean;
+  /** Faixas na fila Refinar (já são da família, falta o estilo). */
+  refine: number;
   learned: number;
   min_per_genre: number;
   genres: ModelGenre[];
-  /** Pares de gêneros que o modelo troca entre si. */
-  confusions: { a: string; b: string; tracks: number }[];
+  /** Pares de gêneros que o modelo troca entre si; `same_family`: dois estilos da mesma família. */
+  confusions: { a: string; b: string; tracks: number; same_family: boolean }[];
   confirmed: number;
   unconfirmed: number;
 };
@@ -330,13 +344,30 @@ export type ReviewGroup = {
   accuracy: number | null;
   /** Quantas confirmadas entraram na medida. */
   checked: number;
+  /** Família, se este gênero é um estilo. */
+  parent: number | null;
 };
+/** Uma família na revisão: o acerto de só a família e o total dos estilos dela. */
+export type ReviewFamily = {
+  id: number;
+  name: string;
+  color: string;
+  favorite: boolean;
+  accuracy: number | null;
+  checked: number;
+  tracks: number;
+  confirmed: number;
+};
+/** Uma faixa que já é da família e espera o estilo (fila Refinar). */
+export type RefineItem = { row: TrackRow; guess: GenreGuess | null };
+export type RefineQueue = { total: number; items: RefineItem[] };
 export type ReviewOverview = {
   model_ready: boolean;
   confirmed: number;
   unconfirmed: number;
   divergent: number;
   groups: ReviewGroup[];
+  families: ReviewFamily[];
 };
 export type ReviewMember = { id: number; title: string | null; artist: string | null; bpm: number | null; confidence: number };
 /** "Parecem Funk": as faixas do grupo que o modelo acha de outro gênero. */
@@ -626,6 +657,17 @@ export const ipc = {
   genreSetColor: (id: number, color: string) => invoke<GenreResult>('genre_set_color', { id, color }),
   genreSetFavorite: (id: number, favorite: boolean) =>
     invoke<GenreResult>('genre_set_favorite', { id, favorite }),
+  /** Agrupa gêneros numa família (existente ou nova); `duplicates` são mesclados nela. */
+  genreGroup: (family: { id: number } | { name: string }, styles: number[], duplicates: number[]) =>
+    invoke<GenreResult & { family: number }>('genre_group', {
+      familyId: 'id' in family ? family.id : null,
+      familyName: 'name' in family ? family.name : null,
+      familyColor: null,
+      styles,
+      duplicates,
+    }),
+  /** Põe um gênero numa família, ou o tira dela (`parent` nulo). */
+  genreSetParent: (id: number, parent: number | null) => invoke<GenreResult>('genre_set_parent', { id, parent }),
   genreMerge: (from: number, into: number) => invoke<GenreResult>('genre_merge', { from, into }),
   genreDelete: (id: number, destination: number | null) =>
     invoke<GenreResult>('genre_delete', { id, destination }),
@@ -685,6 +727,8 @@ export const ipc = {
   /** "Esquecer o treino deste gênero". */
   genreForget: (genre: number) => invoke<ChangeResult>('genre_forget', { genre }),
   genreReview: () => invoke<ReviewOverview>('genre_review'),
+  /** Fila Refinar: faixas da família sem estilo, com o estilo que o modelo sugere. */
+  genreRefineQueue: (family: number | null) => invoke<RefineQueue>('genre_refine_queue', { family }),
   genreReviewGroup: (genre: number) => invoke<ReviewDetail>('genre_review_group', { genre }),
   smartLists: () => invoke<SmartList[]>('smart_lists'),
   smartCreate: (name: string, query: string) => invoke<ChangeResult & { id: number }>('smart_create', { name, query }),
@@ -746,7 +790,8 @@ export const ipc = {
   folderCheck: (path: string) => invoke<FolderCheck>('folder_check', { path }),
   tagsPending: () => invoke<number>('tags_pending'),
   /** Grava as tags dos arquivos pendentes (`ids`) ou de todos. */
-  tagsWrite: (ids?: number[]) => invoke<WriteReport>('tags_write', { ids: ids ?? null }),
+  tagsWrite: (ids?: number[]) =>
+    invoke<WriteReport>('tags_write', { ids: ids ?? null, genreTag: localStorage.getItem('djpro.genres.tag') ?? 'style' }),
   tagsCancel: () => invoke<void>('tags_cancel'),
   /** Pasta das capas no cache, liberada para o protocolo `asset:`. */
   artworkDir: () => invoke<string>('artwork_dir'),

@@ -95,6 +95,28 @@ fn load_tags(
     Ok(out)
 }
 
+/// Nome da família do gênero de cada faixa que está num estilo (para gravar "Funk; Bruxaria"
+/// nas tags, spec §11.2.4). Faixas fora de família não aparecem.
+pub fn genre_families(
+    conn: &Connection,
+    ids: &[TrackId],
+) -> Result<std::collections::HashMap<TrackId, String>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, p.name FROM track t
+         JOIN genre g ON g.id = t.genre_id JOIN genre p ON p.id = g.parent_id",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((TrackId(r.get(0)?), r.get::<_, String>(1)?)))?;
+    let wanted: std::collections::HashSet<TrackId> = ids.iter().copied().collect();
+    let mut out = std::collections::HashMap::new();
+    for row in rows {
+        let (id, name) = row?;
+        if wanted.contains(&id) {
+            out.insert(id, name);
+        }
+    }
+    Ok(out)
+}
+
 /// Quantas faixas têm alterações não gravadas.
 pub fn pending_count(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row(

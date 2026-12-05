@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mockLibrary } from './mockLibrary';
 import type { TrackQuery } from '../ipc';
+import { stylesOf, suggestFamilies } from '../genres';
 
 const query = (view: TrackQuery['view']): TrackQuery => ({
   view,
@@ -119,5 +120,35 @@ describe('treino e revisão do gênero (spec §11.2.3 e §11.2.4)', () => {
     expect(forgot.rows.every((r) => r.genre_state === 'file')).toBe(true);
     mockLibrary.undo();
     mockLibrary.undo();
+  });
+});
+
+describe('famílias e estilos (spec §11.2.4)', () => {
+  it('agrupar cria a família, o treino mede família e estilo e a fila Refinar junta as faixas só da família', () => {
+    const [sug] = suggestFamilies(mockLibrary.genres());
+    expect(sug).toBeDefined();
+    const target = sug!.existing ? { familyId: sug!.existing.id } : { familyName: sug!.name };
+    const res = mockLibrary.genreGroup({ ...target, styles: sug!.styles.map((g) => g.id), duplicates: sug!.duplicates.map((g) => g.id) });
+    expect(res.action?.description_key).toBe('history-genre-group');
+
+    const genres = mockLibrary.genres();
+    expect(stylesOf(genres, res.family).map((g) => g.id).sort()).toEqual(sug!.styles.map((g) => g.id).sort());
+
+    mockLibrary.modelRefresh();
+    const status = mockLibrary.modelStatus();
+    expect(status.has_families).toBe(true);
+    expect(status.refine).toBeGreaterThan(0);
+
+    const queue = mockLibrary.refineQueue(res.family);
+    expect(queue.total).toBe(status.refine);
+    expect(queue.items.length).toBeGreaterThan(0);
+    // Toda faixa da fila é da família, e o palpite aponta para um estilo dela.
+    const styleNames = new Set(stylesOf(genres, res.family).map((g) => g.name));
+    for (const item of queue.items) {
+      expect(item.row.genre_id).toBe(res.family);
+      if (item.guess) expect(styleNames.has(item.guess.genre)).toBe(true);
+    }
+    // A revisão traz a família com o acerto dela.
+    expect(mockLibrary.review().families.some((f) => f.id === res.family)).toBe(true);
   });
 });

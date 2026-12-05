@@ -1,5 +1,5 @@
 /** Navegação entre telas. App desktop: estado simples, sem URL. */
-export type Screen = 'home' | 'wizard-folder' | 'wizard-scan' | 'wizard-result' | 'library' | 'duplicates' | 'conversion' | 'export' | 'integrations' | 'garimpo' | 'train' | 'review' | 'settings' | 'reconnect';
+export type Screen = 'home' | 'wizard-folder' | 'wizard-scan' | 'wizard-result' | 'library' | 'duplicates' | 'conversion' | 'export' | 'integrations' | 'garimpo' | 'train' | 'refine' | 'review' | 'settings' | 'reconnect';
 
 export const router = $state<{ screen: Screen }>({ screen: 'home' });
 

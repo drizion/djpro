@@ -304,6 +304,8 @@ pub struct GenreTally {
     pub doubtful: i64,
     /// Gênero favorito do DJ (os que ele mais usa e quer medir).
     pub favorite: bool,
+    /// Família deste gênero, se for um estilo (spec §11.2.4, subgênero).
+    pub parent: Option<i64>,
 }
 
 /// Faixas por gênero e estado, dos gêneros que têm ao menos uma faixa; os mais confirmados primeiro.
@@ -311,7 +313,7 @@ pub fn tally(conn: &Connection) -> Result<Vec<GenreTally>> {
     let mut stmt = conn.prepare(
         "SELECT g.id, g.name, g.color, count(*),
                 coalesce(sum(t.genre_state = 'confirmed'), 0),
-                coalesce(sum(t.genre_state = 'doubtful'), 0), g.favorite
+                coalesce(sum(t.genre_state = 'doubtful'), 0), g.favorite, g.parent_id
          FROM track t JOIN genre g ON g.id = t.genre_id
          WHERE t.status != 'missing'
            AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
@@ -327,8 +329,26 @@ pub fn tally(conn: &Connection) -> Result<Vec<GenreTally>> {
             confirmed: r.get(4)?,
             doubtful: r.get(5)?,
             favorite: r.get(6)?,
+            parent: r.get(7)?,
         })
     })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Faixas cujo gênero é uma família (tem estilos) e que ainda não têm estilo: a fila "Refinar".
+pub fn refine_ids(
+    conn: &Connection,
+    family: Option<djpro_core::ids::GenreId>,
+) -> Result<Vec<TrackId>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id FROM track t
+         WHERE t.genre_id IN (SELECT DISTINCT parent_id FROM genre WHERE parent_id IS NOT NULL)
+           AND (?1 IS NULL OR t.genre_id = ?1)
+           AND t.status != 'missing'
+           AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
+         ORDER BY t.id",
+    )?;
+    let rows = stmt.query_map([family.map(|g| g.0)], |r| Ok(TrackId(r.get(0)?)))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 

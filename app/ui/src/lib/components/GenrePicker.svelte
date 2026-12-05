@@ -9,8 +9,11 @@
     genres,
     onpick,
     oncancel,
+    allowCreate = true,
   }: {
     genres: GenreCount[];
+    /** Oferece "criar" quando o texto não é de nenhum gênero (desligado ao escolher só entre os estilos de uma família). */
+    allowCreate?: boolean;
     /** Chamado com o nome escolhido (de um gênero existente ou o digitado, para criar). */
     onpick: (name: string) => void;
     oncancel: () => void;
@@ -40,7 +43,7 @@
     const name = query.trim();
     // Criar só se o texto não é exatamente um gênero que já existe.
     const exists = genres.some((g) => norm(g.name) === norm(name));
-    return name && !exists ? [...found, { kind: 'create', name }] : found;
+    return allowCreate && name && !exists ? [...found, { kind: 'create', name }] : found;
   });
 
   // Ao digitar, o destaque volta para o melhor resultado.
