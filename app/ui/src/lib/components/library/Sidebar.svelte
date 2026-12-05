@@ -20,9 +20,14 @@
   } from '../../stores/library.svelte';
   import { displayName, familyOf, isUnused, stylesOf, topLevel, treeTracks } from '../../genres';
   import { fam } from '../../stores/families.svelte';
+  import { tidy, type MenuItem } from '../../contextmenu';
+  import { failToast } from '../../menus';
+  import { showMenu } from '../../stores/contextMenu.svelte';
+  import { genreOp } from '../../stores/library.svelte';
+  import { ipc, type GenreCount } from '../../ipc';
   import { addFolderAndScan, removeSourceByRoot, sourceAbsolute, workspace } from '../../stores/workspace.svelte';
   import { toast } from '../../stores/toast.svelte';
-  import type { SourceFolders } from '../../ipc';
+  import type { SmartList, SourceFolders } from '../../ipc';
 
   const views = $derived<{ view: View; key: string; icon: IconName; count: number | undefined; warn?: boolean }[]>([
     { view: 'all', key: 'lib-view-all', icon: 'music', count: lib.stats?.total },
@@ -138,6 +143,47 @@
     el.select();
   }
 
+  function genreMenu(g: GenreCount): MenuItem[] {
+    return tidy([
+      { kind: 'header', label: g.name },
+      { label: t('menu-genre-show'), icon: 'list', primary: true, run: () => setView('all', g.id) },
+      {
+        label: g.favorite ? t('menu-genre-unfavorite') : t('menu-genre-favorite'),
+        icon: 'sparkle',
+        run: () => void genreOp(() => ipc.genreSetFavorite(g.id, !g.favorite)),
+      },
+      { kind: 'separator' },
+      { label: t('menu-genre-manage'), icon: 'settings', run: onmanage },
+    ]);
+  }
+
+  function smartMenu(l: SmartList): MenuItem[] {
+    return [
+      { label: t('menu-smart-open'), icon: 'list', primary: true, run: () => openSmart(l) },
+      { label: t('menu-smart-rename'), icon: 'pencil', run: () => void (naming = { id: l.id, name: l.name }) },
+      { kind: 'separator' },
+      { label: t('menu-smart-delete'), icon: 'trash', danger: true, run: () => deleteSmart(l.id) },
+    ];
+  }
+
+  async function revealFolder(path: string): Promise<void> {
+    try {
+      await ipc.folderReveal(path);
+    } catch (e) {
+      failToast(e);
+    }
+  }
+
+  function folderMenu(src: SourceFolders, path: string): MenuItem[] {
+    const abs = path ? `${src.root_path}/${path}` : src.root_path;
+    return tidy([
+      { label: t('menu-folder-show'), icon: 'list', primary: true, run: () => setFolder(src.id, path) },
+      { label: t('menu-folder-reveal'), icon: 'folder', run: () => revealFolder(abs) },
+      !path && { kind: 'separator' as const },
+      !path && { label: t('menu-folder-remove'), icon: 'trash', danger: true, run: () => void (removing = src.id) },
+    ]);
+  }
+
   const visibleViews = $derived(
     views.filter((v) => v.view === 'all' || v.view === 'no-genre' || v.view === 'no-bpm' || v.view === 'dirty' || v.view === 'review' || (v.count ?? 0) > 0),
   );
@@ -190,7 +236,7 @@
         use:focus
       />
     {:else}
-      <div class="srcrow" class:on={lib.activeSmart === l.id}>
+      <div role="presentation" class="srcrow" class:on={lib.activeSmart === l.id} oncontextmenu={(e) => showMenu(e, smartMenu(l))}>
         <button class="src" onclick={() => openSmart(l)} ondblclick={() => (naming = { id: l.id, name: l.name })}>
           <Icon name="list" />
           <span class="name">{l.name}</span>
@@ -224,7 +270,7 @@
       {@const on = lib.query.genre === r.g.id && lib.query.folder === null && lib.activeSmart === null}
       {#if r.family || r.child}
         <!-- Família (com a seta) ou estilo dela: o clique na família lista as faixas dela e dos estilos. -->
-        <div class="row" class:on style:padding-left="{r.child ? 22 : 8}px" data-tour={r.family ? 'family-row' : undefined}>
+        <div role="presentation" class="row" class:on style:padding-left="{r.child ? 22 : 8}px" data-tour={r.family ? 'family-row' : undefined} oncontextmenu={(e) => showMenu(e, genreMenu(r.g))}>
           {#if r.family}
             <button
               class="twisty"
@@ -241,7 +287,7 @@
           </button>
         </div>
       {:else}
-        <button class:on onclick={() => setView('all', r.g.id)}>
+        <button class:on onclick={() => setView('all', r.g.id)} oncontextmenu={(e) => showMenu(e, genreMenu(r.g))}>
           <span class="dot" style:background={r.g.color}></span>
           {r.g.name}
           <span class="n num">{fmt.number(r.g.tracks)}</span>
@@ -262,7 +308,7 @@
     </button>
   </h3>
   {#each lib.folders as src (src.id)}
-    <div class="srcrow" class:on={isOn(src.id, '')}>
+    <div role="presentation" class="srcrow" class:on={isOn(src.id, '')} oncontextmenu={(e) => showMenu(e, folderMenu(src, ''))}>
       <button class="src" title={src.root_path} onclick={() => setFolder(src.id, '')}>
         <Icon name="folder" />
         <span class="name">{baseName(src.root_path)}</span>
@@ -283,7 +329,7 @@
     {/if}
     {#each visible(src) as f (f.path)}
       {@const key = `${src.id}:${f.path}`}
-      <div class="row" style:padding-left="{8 + (depth(f.path) + 1) * 14}px" class:on={isOn(src.id, f.path)}>
+      <div role="presentation" class="row" style:padding-left="{8 + (depth(f.path) + 1) * 14}px" class:on={isOn(src.id, f.path)} oncontextmenu={(e) => showMenu(e, folderMenu(src, f.path))}>
         {#if hasChildren(src, f.path)}
           <button
             class="twisty"

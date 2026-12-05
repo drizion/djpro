@@ -2,6 +2,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { maybeStartTour } from '../stores/tour.svelte';
+  import { dialogs } from '../stores/dialogs.svelte';
+  import { toggleReview } from '../menus';
   import AppShell from '../components/AppShell.svelte';
   import FilenameDialog from '../components/library/FilenameDialog.svelte';
   import GenresDialog from '../components/library/GenresDialog.svelte';
@@ -64,9 +66,7 @@
   } from '../stores/library.svelte';
 
   let table = $state<ReturnType<typeof TrackTable>>();
-  let historyRow = $state<TrackRow | null>(null);
   let filenameOpen = $state(false);
-  let genresOpen = $state(false);
   const selectedCount = $derived(Object.keys(lib.selected).length);
   const single = $derived(selectedCount === 1 ? selectedRows()[0] : undefined);
 
@@ -123,7 +123,7 @@
   /** Atalhos da biblioteca (spec §10.2). Dentro de campos de texto, o navegador cuida. */
   function onkeydown(e: KeyboardEvent): void {
     const mod = e.ctrlKey || e.metaKey;
-    if (inField(e) || historyRow || filenameOpen || genresOpen) return;
+    if (inField(e) || dialogs.history || filenameOpen || dialogs.genres) return;
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       void (e.shiftKey ? redo() : undo());
@@ -133,6 +133,12 @@
     } else if (mod && e.key.toLowerCase() === 'a') {
       e.preventDefault();
       selectAllLoaded();
+    } else if (mod && e.altKey && e.code === 'KeyH' && single) {
+      e.preventDefault();
+      dialogs.history = single;
+    } else if (!mod && !e.altKey && e.key.toLowerCase() === 'x' && selectedCount) {
+      e.preventDefault();
+      void toggleReview(selectedRows());
     } else if (!mod && /^[0-5]$/.test(e.key) && selectedCount) {
       void applyEdits([{ field: 'rating', value: e.key }]);
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -154,7 +160,7 @@
   <div class="layout" bind:clientWidth={total}>
     {#if layout.show.sidebar}
       <div class="side" style:width="{layout.sidebar}px">
-        <Sidebar onmanage={() => (genresOpen = true)} />
+        <Sidebar onmanage={() => (dialogs.genres = true)} />
       </div>
       <Splitter
         orientation="vertical"
@@ -289,7 +295,7 @@
         onreset={() => setWidth('inspector', LIMITS.inspector.def, total)}
       />
       <div class="insp" style:width="{layout.inspector}px">
-        <Inspector onhistory={(row) => (historyRow = row)} />
+        <Inspector onhistory={(row) => (dialogs.history = row)} />
       </div>
     {/if}
   </div>
@@ -301,16 +307,16 @@
   {/snippet}
 </AppShell>
 
-{#if genresOpen}
-  <GenresDialog onclose={() => (genresOpen = false)} />
+{#if dialogs.genres}
+  <GenresDialog onclose={() => (dialogs.genres = false)} />
 {/if}
 
 {#if filenameOpen}
   <FilenameDialog ids={Object.keys(lib.selected).map(Number)} onclose={() => (filenameOpen = false)} />
 {/if}
 
-{#if historyRow}
-  <HistoryDialog row={historyRow} onclose={() => (historyRow = null)} />
+{#if dialogs.history}
+  <HistoryDialog row={dialogs.history} onclose={() => (dialogs.history = null)} />
 {/if}
 
 <style>

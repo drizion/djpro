@@ -91,6 +91,12 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 - Cores, raios e fontes só por variáveis CSS do tema (`var(--accent)`). Nada de cor fixa em componente.
 - Ícones em `components/ui/Icon.svelte`; ilustrações em `lib/illustrations/`.
 
+### Comportamento nativo e menus de contexto
+- `lib/native.ts` (`installNativeFeel`, chamado em `main.ts`) tira o jeito de navegador: o menu do `WebView` (voltar, recarregar, inspecionar) nunca aparece, e em builds de produção os atalhos de navegador (F5, Ctrl+R/P/U/S/F, F12, zoom) ficam bloqueados. Em desenvolvimento só o menu e o zoom por roda são bloqueados, para recarregar e inspecionar continuarem à mão.
+- Clique direito mostra o menu do app: `showMenu(e, itens)` (`stores/contextMenu.svelte.ts`) abre o `ContextMenu.svelte`, que fecha com Esc, clique fora, rolagem ou troca de janela e aceita setas e Enter. Campos de texto ganham Recortar/Copiar/Colar/Selecionar tudo automaticamente.
+- Lógica pura (posição, navegação, limpeza de separadores) em `lib/contextmenu.ts`; os menus da biblioteca em `lib/menus.ts` (faixa) e `Sidebar.svelte` (gêneros, listas, pastas). Menu novo: monte a lista de itens, só com ações que existem, e chame `showMenu` em `oncontextmenu`. Atalho só aparece no item se o atalho de fato existe.
+- "Mostrar na pasta" é o comando `track_reveal`/`folder_reveal` (`src-tauri/src/reveal.rs`), que só abre o gerenciador de arquivos.
+
 ### Qualidade
 - `cargo fmt`, `cargo clippy` (pedantic, sem warnings), `cargo test`, `svelte-check`, `vitest`, lint de i18n e `cargo deny` rodam no CI (`.github/workflows/ci.yml`).
 - `unsafe` proibido no workspace.

@@ -626,6 +626,8 @@ export function isIpcError(e: unknown): e is IpcError {
 
 export const ipc = {
   appInfo: () => invoke<AppInfo>('app_info'),
+  trackReveal: (id: number) => invoke<void>('track_reveal', { id }),
+  folderReveal: (path: string) => invoke<void>('folder_reveal', { path }),
   updateCheck: () => invoke<UpdateInfo | null>('update_check'),
   updateInstall: () => invoke<void>('update_install'),
   updateRestart: () => invoke<void>('update_restart'),

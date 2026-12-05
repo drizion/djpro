@@ -5,6 +5,8 @@
   import Icon from '../ui/Icon.svelte';
   import Stars from '../Stars.svelte';
   import { t } from '../../i18n';
+  import { trackMenu } from '../../menus';
+  import { showMenu } from '../../stores/contextMenu.svelte';
   import type { SortColumn } from '../../ipc';
   import {
     applyEdits,
@@ -120,7 +122,8 @@
           role="row"
           tabindex="-1"
           aria-selected={r ? isSelected(r.id) : false}
-          onmousedown={(e) => select(i, { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey })}
+          onmousedown={(e) => e.button === 0 && select(i, { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey })}
+          oncontextmenu={(e) => r && showMenu(e, trackMenu(r))}
         >
           {#if r}
             <span class="c-dot">{#if r.dirty}<i class="dirty" title={t('inspector-not-written')}></i>{/if}</span>

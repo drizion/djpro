@@ -265,6 +265,8 @@ export function installMockBackend(): void {
           })();
           await new Promise((r) => setTimeout(r, 1700));
           return null;
+        case 'track_reveal':
+        case 'folder_reveal':
         case 'update_restart':
         case 'update_open_releases':
         case 'telemetry_report_frontend':
