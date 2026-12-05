@@ -5,7 +5,7 @@
   import Icon from '../ui/Icon.svelte';
   import { fmt, t } from '../../i18n';
   import { ipc, type GenreCount } from '../../ipc';
-  import { isFamily, stylesOf, topLevel } from '../../genres';
+  import { deletableEmpty, isFamily, isUnused, stylesOf, topLevel } from '../../genres';
   import { genreOp, lib } from '../../stores/library.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
@@ -17,8 +17,23 @@
   let editing = $state<number | null>(null);
 
   const genres = $derived(lib.genres);
+  /** Mostra também os gêneros sem música e sem estrela (por padrão ficam ocultos). */
+  let showEmpty = $state(false);
+  /** Criados agora: ficam à vista mesmo vazios, senão sumiriam assim que fossem adicionados. */
+  let fresh = $state<number[]>([]);
+  const visible = (g: GenreCount): boolean => showEmpty || fresh.includes(g.id) || !isUnused(genres, g);
+  const unusedCount = $derived(genres.filter((g) => isUnused(genres, g)).length);
+  const deletable = $derived(deletableEmpty(genres).length);
   /** Cada família logo acima dos estilos dela. */
-  const ordered = $derived(topLevel(genres).flatMap((g) => [g, ...stylesOf(genres, g.id)]));
+  const ordered = $derived(
+    topLevel(genres)
+      .flatMap((g) => [g, ...stylesOf(genres, g.id)])
+      .filter(visible),
+  );
+
+  async function deleteEmpty(): Promise<void> {
+    await genreOp(() => ipc.genreDeleteEmpty());
+  }
   /** Quem pode ser a família de `g`: gêneros soltos, ou já famílias (só dois níveis). */
   const parentOptions = (g: GenreCount) => topLevel(genres).filter((x) => x.id !== g.id);
 
@@ -29,7 +44,11 @@
   async function add(): Promise<void> {
     const name = newName.trim();
     if (!name) return;
-    if (await genreOp(() => ipc.genreCreate(name))) newName = '';
+    if (await genreOp(() => ipc.genreCreate(name))) {
+      newName = '';
+      const made = lib.genres.find((g) => g.name.toLowerCase() === name.toLowerCase());
+      if (made) fresh = [...fresh, made.id];
+    }
   }
 
   async function rename(id: number, el: HTMLInputElement, old: string): Promise<void> {
@@ -83,6 +102,17 @@
       <input bind:value={newName} placeholder={t('genres-new-placeholder')} aria-label={t('genres-new')} />
       <Button kind="outline" icon="plus" disabled={!newName.trim()} onclick={add}>{t('genres-add')}</Button>
     </form>
+
+    <div class="empties">
+      <label class="show">
+        <input type="checkbox" bind:checked={showEmpty} />
+        {t('genres-show-empty', { count: unusedCount })}
+      </label>
+      <span class="sp"></span>
+      <button class="cleanup" disabled={deletable === 0} title={t('genres-delete-empty-hint')} onclick={deleteEmpty}>
+        <Icon name="trash" size={14} />{t('genres-delete-empty', { count: deletable })}
+      </button>
+    </div>
 
     <div class="list">
       <div class="head">
@@ -216,6 +246,46 @@
   .name:focus {
     outline: none;
     border-color: var(--accent);
+  }
+  .empties {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .show {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .show input {
+    accent-color: var(--accent);
+  }
+  .sp {
+    flex: 1;
+  }
+  .cleanup {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .cleanup:hover:not(:disabled) {
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+  .cleanup:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
   .list {
     min-height: 0;

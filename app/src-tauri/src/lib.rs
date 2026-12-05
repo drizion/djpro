@@ -83,6 +83,7 @@ pub fn run() {
             genres::genre_set_favorite,
             genres::genre_merge,
             genres::genre_delete,
+            genres::genre_delete_empty,
             duplicates::duplicates_list,
             duplicates::duplicates_align,
             duplicates::duplicates_ignore,

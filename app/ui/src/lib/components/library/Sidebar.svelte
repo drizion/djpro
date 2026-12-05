@@ -18,7 +18,7 @@
     setView,
     smartChanged,
   } from '../../stores/library.svelte';
-  import { displayName, familyOf, stylesOf, topLevel, treeTracks } from '../../genres';
+  import { displayName, familyOf, isUnused, stylesOf, topLevel, treeTracks } from '../../genres';
   import { fam } from '../../stores/families.svelte';
   import { addFolderAndScan, removeSourceByRoot, sourceAbsolute, workspace } from '../../stores/workspace.svelte';
   import { toast } from '../../stores/toast.svelte';
@@ -75,7 +75,8 @@
 
   /** Recolhida: favoritos (ou, sem favoritos, os mais usados) e o gênero escolhido no momento. */
   const shownTops = $derived.by(() => {
-    const tops = topLevel(lib.genres);
+    // Gêneros sem música e sem estrela ficam ocultos (o escolhido no momento continua à vista).
+    const tops = topLevel(lib.genres).filter((g) => !isUnused(lib.genres, g) || g.id === lib.query.genre);
     if (genresOpen) return tops;
     // Uma família aparece se ela ou algum estilo dela é favorito.
     const favorites = tops.filter((g) => g.favorite || stylesOf(lib.genres, g.id).some((s) => s.favorite));
@@ -85,12 +86,14 @@
     const picked = pickedGenre && (pickedGenre.parent === null ? pickedGenre : familyOf(lib.genres, pickedGenre));
     return picked && !base.includes(picked) ? [...base, picked] : base;
   });
-  const hiddenGenres = $derived(topLevel(lib.genres).length - shownTops.length);
+  const hiddenGenres = $derived(
+    topLevel(lib.genres).filter((g) => !isUnused(lib.genres, g) || g.id === lib.query.genre).length - shownTops.length,
+  );
 
   /** As linhas da árvore: gênero solto ou família e, se aberta, os estilos dela. */
   const genreRows = $derived(
     shownTops.flatMap((g) => {
-      const styles = stylesOf(lib.genres, g.id);
+      const styles = stylesOf(lib.genres, g.id).filter((s) => !isUnused(lib.genres, s) || s.id === lib.query.genre);
       const open = !!famOpen[g.id] || (!!pickedGenre && pickedGenre.parent === g.id);
       return [
         { g, child: false, family: styles.length > 0, open },

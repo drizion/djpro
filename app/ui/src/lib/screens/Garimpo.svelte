@@ -11,7 +11,7 @@
   import { fmt, t } from '../i18n';
   import { isFirstBeatKey } from '../shortcuts';
   import { ipc, onBpmEvents, type ArtistCount, type GenreCount } from '../ipc';
-  import { familyOf, findGenre, stylesOf } from '../genres';
+  import { familyOf, findGenre, isUnused, stylesOf } from '../genres';
   import { labelOf, shown } from '../stores/families.svelte';
   import { go } from '../stores/router.svelte';
   import {
@@ -113,10 +113,12 @@
   const shownGenres = $derived.by(() => {
     const q = genreText.trim().toLowerCase();
     if (q) return lib.genres.filter((g) => g.name.toLowerCase().includes(q));
-    if (genresOpen) return lib.genres;
-    return lib.genres.filter((g) => g.favorite || refine.genres.includes(g.id));
+    // Sem música e sem estrela: oculto (a busca acima ainda acha).
+    const used = lib.genres.filter((g) => !isUnused(lib.genres, g) || refine.genres.includes(g.id));
+    if (genresOpen) return used;
+    return used.filter((g) => g.favorite || refine.genres.includes(g.id));
   });
-  const hiddenGenres = $derived(lib.genres.length - shownGenres.length);
+  const hiddenGenres = $derived(lib.genres.filter((g) => !isUnused(lib.genres, g) || refine.genres.includes(g.id)).length - shownGenres.length);
 
   function toggleGenresOpen(): void {
     genresOpen = !genresOpen;

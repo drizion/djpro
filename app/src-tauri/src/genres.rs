@@ -172,6 +172,34 @@ pub(crate) fn genre_delete(
     })
 }
 
+/// Resultado de apagar os gêneros sem música: quantos saíram e o resto como em [`GenreResult`].
+#[derive(Debug, Serialize)]
+pub(crate) struct DeleteEmptyResult {
+    deleted: usize,
+    #[serde(flatten)]
+    result: GenreResult,
+}
+
+/// Apaga, numa só ação (desfazível), os gêneros sem nenhuma faixa que não são favoritos.
+#[tauri::command]
+pub(crate) fn genre_delete_empty(state: State<'_, AppState>) -> IpcResult<DeleteEmptyResult> {
+    let out = state.with_db(|c| {
+        let done = genres::delete_empty(c, &Origin::User, now())?;
+        let (deleted, action) = match done {
+            Some((n, a)) => (n, Some(a)),
+            None => (0, None),
+        };
+        Ok(DeleteEmptyResult {
+            deleted,
+            result: result(c, action)?,
+        })
+    })?;
+    if out.deleted > 0 {
+        forget_model(&state);
+    }
+    Ok(out)
+}
+
 /// O que se grava na tag de gênero dos arquivos de uma faixa que está num estilo (spec §11.2.4).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]

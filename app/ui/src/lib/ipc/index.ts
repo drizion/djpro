@@ -671,6 +671,8 @@ export const ipc = {
   genreMerge: (from: number, into: number) => invoke<GenreResult>('genre_merge', { from, into }),
   genreDelete: (id: number, destination: number | null) =>
     invoke<GenreResult>('genre_delete', { id, destination }),
+  /** Apaga, numa ação só, os gêneros sem música que não são favoritos. */
+  genreDeleteEmpty: () => invoke<GenreResult & { deleted: number }>('genre_delete_empty'),
   /** URL tocável do arquivo da faixa (protocolo `asset:`), ou `null` sem backend real. */
   trackAudioUrl: async (id: number): Promise<string | null> => {
     const path = await invoke<string>('track_audio_path', { id });

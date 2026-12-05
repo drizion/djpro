@@ -2,6 +2,7 @@
  * Biblioteca simulada para o modo `?mock`: faixas geradas, consulta com filtros parecidos com os
  * do backend e edição com desfazer/refazer em memória. Só para desenvolvimento.
  */
+import { deletableEmpty } from '../genres';
 import type {
   ActionSummary,
   ChangeResult,
@@ -528,6 +529,24 @@ export const mockLibrary = {
     const act = state(null, []);
     return {
       action: { id: 0, description_key: key, args_json: JSON.stringify(args), tracks: [] },
+      can_undo: act.can_undo,
+      can_redo: act.can_redo,
+    };
+  },
+
+  /** Apaga os gêneros sem faixa e sem estrela, numa ação (como o app de verdade). */
+  genreDeleteEmpty(): GenreResult & { deleted: number } {
+    const doomed = deletableEmpty(mockLibrary.genres());
+    for (const g of doomed) {
+      removedGenres.add(g.id);
+      parents.delete(g.id);
+    }
+    const act = state(null, []);
+    return {
+      deleted: doomed.length,
+      action: doomed.length
+        ? { id: 0, description_key: 'history-genre-delete-empty', args_json: JSON.stringify({ count: String(doomed.length) }), tracks: [] }
+        : null,
       can_undo: act.can_undo,
       can_redo: act.can_redo,
     };

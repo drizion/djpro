@@ -127,3 +127,25 @@ export function genreChoices(guess: string, confidence: number, alternativesJson
     .map(([name, c]) => ({ name, confidence: c }));
   return [{ name: guess, confidence }, ...rest];
 }
+
+/** Gênero sem nenhuma música (nem nos estilos dele) e que não é favorito: some das listas por padrão. */
+export const isUnused = (genres: GenreCount[], g: GenreCount): boolean => !g.favorite && treeTracks(genres, g) === 0;
+
+/**
+ * Os gêneros que "Apagar gêneros sem música" exclui: sem música e sem estrela. Uma família só entra
+ * se todos os estilos dela também entram (um favorito dentro dela a mantém).
+ */
+export function deletableEmpty(genres: GenreCount[]): GenreCount[] {
+  const gone = new Set<number>();
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const g of genres) {
+      if (gone.has(g.id) || g.favorite || g.tracks > 0) continue;
+      if (genres.every((c) => c.parent !== g.id || gone.has(c.id))) {
+        gone.add(g.id);
+        changed = true;
+      }
+    }
+  }
+  return genres.filter((g) => gone.has(g.id));
+}

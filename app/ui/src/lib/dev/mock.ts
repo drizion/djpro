@@ -288,6 +288,8 @@ export function installMockBackend(): void {
           return mockLibrary.genreOp('merge', a);
         case 'genre_delete':
           return mockLibrary.genreOp('delete', a);
+        case 'genre_delete_empty':
+          return mockLibrary.genreDeleteEmpty();
         case 'track_audio_path':
           return '';
         case 'duplicates_list':

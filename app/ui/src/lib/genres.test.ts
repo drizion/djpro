@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GenreCount } from './ipc';
-import { displayName, genreChoices, familyOf, genreLabel, shortStyleName, stylesOf, suggestFamilies, tagText, treeTracks } from './genres';
+import { deletableEmpty, displayName, genreChoices, isUnused, familyOf, genreLabel, shortStyleName, stylesOf, suggestFamilies, tagText, treeTracks } from './genres';
 
 let next = 1;
 const g = (name: string, tracks = 0, extra: Partial<GenreCount> = {}): GenreCount => ({
@@ -94,5 +94,29 @@ describe('genreChoices', () => {
   it('ignora o que quase não tem chance e repetições do palpite', () => {
     const c = genreChoices('House', 0.8, JSON.stringify([['house', 0.5], ['Techno', 0.02]]));
     expect(c.map((x) => x.name)).toEqual(['House']);
+  });
+});
+
+describe('gêneros sem música', () => {
+  it('some por padrão, menos o favorito, e a família com música nos estilos fica', () => {
+    const fam = g('Funk', 0);
+    const usado = g('Funk Bruxaria', 4, { parent: fam.id });
+    const vazio = g('Funk Antigo', 0, { parent: fam.id });
+    const fav = g('Favorito vazio', 0, { favorite: true });
+    const solto = g('Solto', 0);
+    const all = [fam, usado, vazio, fav, solto];
+    expect(all.filter((x) => isUnused(all, x)).map((x) => x.name)).toEqual(['Funk Antigo', 'Solto']);
+  });
+
+  it('apagar leva os vazios sem estrela e a família só quando todos os estilos saem', () => {
+    const fam = g('Vazia', 0);
+    const a = g('A', 0, { parent: fam.id });
+    const b = g('B', 0, { parent: fam.id });
+    const famFav = g('Com favorito', 0);
+    const c = g('C', 0, { parent: famFav.id });
+    const d = g('D', 0, { parent: famFav.id, favorite: true });
+    const usada = g('Usada', 3);
+    const all = [fam, a, b, famFav, c, d, usada];
+    expect(deletableEmpty(all).map((x) => x.name)).toEqual(['Vazia', 'A', 'B', 'C']);
   });
 });

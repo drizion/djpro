@@ -166,6 +166,9 @@ genres-delete-to = Mover as faixas para
 genres-no-genre = Deixar sem gênero
 genres-confirm = Confirmar
 genres-cancel = Cancelar
+genres-show-empty = Mostrar os sem música ({ $count })
+genres-delete-empty = Apagar gêneros sem música ({ $count })
+genres-delete-empty-hint = Apaga os gêneros sem nenhuma faixa. Os favoritos (com estrela) ficam, e dá para desfazer.
 genres-hint = Mesclar guarda o nome antigo como apelido: novos arquivos com esse nome caem no gênero certo.
 history-genre-create = Gênero criado: { $name }
 history-genre-rename = Gênero renomeado: { $from } → { $to }
@@ -1002,6 +1005,10 @@ history-smart-delete = Lista inteligente apagada: { $name }
 # Famílias e estilos de gênero (spec §11.2.4): "Funk" é a família e "Bruxaria", "Berimbau" são estilos.
 
 # Histórico
+history-genre-delete-empty = { $count ->
+    [one] 1 gênero sem música apagado
+   *[other] { $count } gêneros sem música apagados
+}
 history-genre-group = { $family }: { $count ->
     [one] 1 gênero agrupado
    *[other] { $count } gêneros agrupados

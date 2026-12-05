@@ -635,6 +635,63 @@ pub fn delete(
     remove_into(conn, id, destination, false, origin, now)
 }
 
+/// Gêneros que não servem para nada hoje: sem nenhuma faixa, que não são favoritos e não têm
+/// estilos. Excluir os estilos pode deixar uma família vazia sem filhos, e ela entra na rodada
+/// seguinte.
+fn empty_genres(tx: &Transaction<'_>) -> Result<Vec<GenreId>> {
+    let mut stmt = tx.prepare(
+        "SELECT g.id FROM genre g
+         WHERE g.favorite = 0
+           AND NOT EXISTS (SELECT 1 FROM track t WHERE t.genre_id = g.id)
+           AND NOT EXISTS (SELECT 1 FROM genre c WHERE c.parent_id = g.id)
+         ORDER BY g.id",
+    )?;
+    let ids = stmt
+        .query_map([], |r| Ok(GenreId(r.get(0)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(ids)
+}
+
+/// Exclui, numa só ação do histórico, os gêneros sem nenhuma faixa que não são favoritos. Um
+/// favorito fica mesmo vazio, e uma família só sai se todos os estilos dela também saírem.
+/// Devolve quantos foram excluídos (e a ação), ou `None` se não havia nenhum.
+pub fn delete_empty(
+    conn: &mut Connection,
+    origin: &Origin,
+    now: i64,
+) -> Result<Option<(usize, ActionSummary)>> {
+    let tx = conn.transaction()?;
+    let mut changes = Vec::new();
+    let mut count = 0;
+    loop {
+        let ids = empty_genres(&tx)?;
+        if ids.is_empty() {
+            break;
+        }
+        for id in ids {
+            changes.extend(remove_into_tx(&tx, id, None, false, now)?.changes);
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return Ok(None);
+    }
+    let n = count.to_string();
+    let summary = finish(
+        &tx,
+        Op {
+            key: "history-genre-delete-empty",
+            args: args(&[("count", &n)]),
+            changes,
+            origin,
+            now,
+        },
+        Vec::new(),
+    )?;
+    tx.commit()?;
+    Ok(Some((count, summary)))
+}
+
 /// Reaplica uma alteração de entidade `genre` ao desfazer (`back`) ou refazer.
 /// Devolve as faixas que precisam ser recarregadas na UI.
 pub(crate) fn replay_change(
@@ -1051,6 +1108,50 @@ mod tests {
                 .len(),
             0
         );
+    }
+
+    #[test]
+    fn deleting_empty_genres_keeps_favorites_and_families_with_tracks_in_one_undo() {
+        let mut conn = seed();
+        // Vazios: um solto, um favorito, uma família só de estilos vazios e outra com um estilo usado.
+        let (solto, fav) = (gid(&conn, "Solto"), gid(&conn, "Favorito"));
+        set_favorite(&mut conn, fav, true, &Origin::User, 1)
+            .unwrap()
+            .unwrap();
+        let (fam_vazia, e1, e2) = (gid(&conn, "Vazia"), gid(&conn, "E1"), gid(&conn, "E2"));
+        for e in [e1, e2] {
+            set_parent(&mut conn, e, Some(fam_vazia), &Origin::User, 2)
+                .unwrap()
+                .unwrap();
+        }
+        let (th, h) = (gid(&conn, "Tech House"), gid(&conn, "House"));
+        let vazio_em_familia_usada = gid(&conn, "Vazio");
+        set_parent(&mut conn, th, Some(h), &Origin::User, 3)
+            .unwrap()
+            .unwrap();
+        set_parent(&mut conn, vazio_em_familia_usada, Some(h), &Origin::User, 4)
+            .unwrap()
+            .unwrap();
+
+        let (n, a) = delete_empty(&mut conn, &Origin::User, 5).unwrap().unwrap();
+        assert_eq!(a.description_key, "history-genre-delete-empty");
+        // Solto, E1, E2, a família Vazia e o "Vazio": 5. O favorito e os que têm faixa ficam.
+        assert_eq!(n, 5);
+        let left: Vec<String> = counts(&conn).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(left, ["Favorito", "House", "Tech House"]);
+        assert!(delete_empty(&mut conn, &Origin::User, 6).unwrap().is_none());
+
+        // Uma só ação: um desfazer traz tudo de volta, com as famílias.
+        undo(&mut conn, 7).unwrap().unwrap();
+        let g = genres_with_counts(&conn).unwrap();
+        assert_eq!(g.len(), 8);
+        assert_eq!(
+            g.iter().find(|x| x.id == e1).unwrap().parent,
+            Some(fam_vazia)
+        );
+        assert!(g.iter().any(|x| x.id == solto));
+        redo(&mut conn, 8).unwrap().unwrap();
+        assert_eq!(genres_with_counts(&conn).unwrap().len(), 3);
     }
 
     #[test]
