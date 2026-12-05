@@ -247,6 +247,36 @@ fn with_extension_checked(path: &Path) -> Result<PathBuf> {
     }
 }
 
+/// Tira `.` e resolve `..` só pelo texto do caminho, sem tocar o disco.
+///
+/// Os caminhos relativos do `.djpro` (ex.: `../musicas`) viram `C:\Sets\..\musicas` ao serem
+/// juntados à pasta do arquivo. O SO entende, mas o protocolo `asset:` do Tauri recusa qualquer
+/// caminho com `..` (proteção contra sair da pasta liberada). Quem entrega um caminho a esse
+/// protocolo deve limpá-lo antes. Um `..` que sobe além da raiz é descartado, como o SO faz.
+///
+/// Não mexemos no caminho guardado no banco (`source.root_path`): ele identifica a pasta e mudar o
+/// texto criaria uma segunda fonte para a mesma pasta nas bibliotecas já existentes.
+#[must_use]
+pub fn clean_path(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => match out.components().next_back() {
+                Some(Component::Normal(_)) => {
+                    out.pop();
+                }
+                // Na raiz (`C:\`, `/`) não há o que subir.
+                Some(Component::RootDir | Component::Prefix(_)) => {}
+                // Caminho relativo que começa subindo: o `..` precisa ficar.
+                _ => out.push(".."),
+            },
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
 /// Caminho de `target` relativo a `base`, se ambos tiverem a mesma raiz (mesma unidade).
 fn relative_to(target: &Path, base: &Path) -> Option<PathBuf> {
     let t: Vec<Component<'_>> = target.components().collect();
@@ -323,6 +353,43 @@ mod tests {
             Workspace::open(&file),
             Err(Error::UnsupportedFormat { found: 99, .. })
         ));
+    }
+
+    #[test]
+    fn clean_path_resolves_parent_and_current_dirs() {
+        assert_eq!(
+            clean_path(Path::new("/dj/sets/../musicas/./a.mp3")),
+            PathBuf::from("/dj/musicas/a.mp3")
+        );
+        assert_eq!(clean_path(Path::new("/dj/a/b/../..")), PathBuf::from("/dj"));
+        // Subir além da raiz é descartado, como faz o SO.
+        assert_eq!(clean_path(Path::new("/../a")), PathBuf::from("/a"));
+        // Caminho relativo que começa subindo mantém todos os `..`.
+        assert_eq!(
+            clean_path(Path::new("../../musicas/./x")),
+            PathBuf::from("../../musicas/x")
+        );
+        assert_eq!(clean_path(Path::new("a/../b")), PathBuf::from("b"));
+        // Um caminho já limpo não muda.
+        assert_eq!(
+            clean_path(Path::new("/dj/a.mp3")),
+            PathBuf::from("/dj/a.mp3")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn clean_path_keeps_windows_drive() {
+        assert_eq!(
+            clean_path(Path::new(r"C:\Users\ana\Sets\..\musicas\a.mp3")),
+            PathBuf::from(r"C:\Users\ana\musicas\a.mp3")
+        );
+        // Raiz guardada no banco com `/` e `\` misturados, como o escaneamento a grava.
+        assert_eq!(
+            clean_path(Path::new(r"C:/Users/ana/Sets/../musicas\Sub/a.mp3")),
+            PathBuf::from(r"C:\Users\ana\musicas\Sub\a.mp3")
+        );
+        assert_eq!(clean_path(Path::new(r"C:\..\a")), PathBuf::from(r"C:\a"));
     }
 
     #[test]
