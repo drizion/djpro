@@ -121,7 +121,7 @@ app/ui (Svelte 5 + TS)  ──invoke/eventos──▶  app/src-tauri (djpro-app)
 - Erros da interface (`window.onerror`, promessas rejeitadas) vão por `telemetry_report_frontend` para o mesmo canal.
 
 ### Contagem de uso
-- `app/src-tauri/src/usage.rs`: opcional e separada dos relatórios de erro (outra escolha, outro arquivo, `uso.json`). Só com consentimento (pergunta no passeio, desmarcada por padrão; ajustável em Ajustes) e só em builds com `DJPRO_STATS_URL`.
+- `app/src-tauri/src/usage.rs`: opcional e separada dos relatórios de erro (outra escolha, outro arquivo, `uso.json`). Só com consentimento (pergunta no passeio, já marcada por padrão e que o DJ pode desmarcar; ajustável em Ajustes) e só em builds com `DJPRO_STATS_URL`.
 - Um `POST` por dia (data UTC) com `{id, version, os, arch}`; `id` é UUID v4 sorteado ao ligar e **apagado ao desligar**. Nunca há biblioteca, caminhos, telas ou nomes. Builds de desenvolvimento não enviam.
 - Falha de rede é silenciosa (nível `debug`) e tenta de novo na próxima conferência (a cada 6 h). Qualquer campo novo no envio exige atualizar `docs/PRIVACIDADE.md` e o teste `o_envio_leva_so_quatro_campos`.
 

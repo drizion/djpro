@@ -9,8 +9,8 @@ export const tour = $state<{ active: boolean; index: number; sendReports: boolea
   active: false,
   index: 0,
   sendReports: true,
-  // A contagem de uso começa desmarcada: só conta quem escolhe de propósito.
-  sendUsage: false,
+  // A pergunta da contagem de uso já vem marcada (como a dos relatórios); o DJ pode desmarcar.
+  sendUsage: true,
 });
 
 /** Abre o passeio. Chamado na primeira vez que a biblioteca aparece e por Ajustes. */
@@ -18,7 +18,7 @@ export async function startTour(): Promise<void> {
   await Promise.all([loadTelemetry(), loadUsage()]);
   tour.index = 0;
   tour.sendReports = telemetry.consent !== 'off';
-  tour.sendUsage = usage.consent === 'on';
+  tour.sendUsage = usage.consent !== 'off';
   tour.active = true;
 }
 

@@ -1,4 +1,4 @@
-//! Contagem anônima de pessoas ativas (opcional, desligada até o DJ escolher).
+//! Contagem anônima de pessoas ativas (opcional: o DJ pode recusar na pergunta do passeio ou em Ajustes).
 //!
 //! O objetivo é só saber **quantas** instalações estão em uso por dia, para o mantenedor medir o
 //! alcance do projeto. Regras (docs/PRIVACIDADE.md, seção 3):

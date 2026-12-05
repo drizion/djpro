@@ -34,11 +34,12 @@ retenção do plano gratuito do Sentry e não são vendidos nem compartilhados.
 
 Se você recusar, ou se a versão que você instalou não tiver o recurso, nada é enviado.
 
-## 3. Contagem anônima de uso (opcional, desligada até você escolher)
+## 3. Contagem anônima de uso (opcional, você pode recusar)
 
 Para o projeto saber **quantas pessoas** usam o DJPro (e não quem), o passeio de boas-vindas pergunta
-se você topa ser contado. Você pode mudar a qualquer momento em **Ajustes**. Se aceitar, uma vez por
-dia, enquanto o app estiver aberto, ele envia ao servidor do projeto exatamente quatro informações:
+se você topa ser contado. A opção já vem marcada: desmarque para recusar (nada é enviado antes dessa
+resposta, e concluir ou pular o passeio vale como aceitar o que está marcado). Você pode mudar a
+qualquer momento em **Ajustes**. Se aceitar, uma vez por dia, enquanto o app estiver aberto, ele envia ao servidor do projeto exatamente quatro informações:
 
 - um número aleatório da sua instalação (sorteado quando você liga a opção; não vem do seu
   computador, do seu usuário nem dos seus arquivos);
