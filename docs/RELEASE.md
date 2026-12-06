@@ -88,6 +88,21 @@ O que o app envia e como o DJ liga ou desliga está em `docs/PRIVACIDADE.md` (se
    Ao final ele atualiza o `latest.json` da release fixa `atualizador`.
 4. Refazer uma release com a mesma tag: *Actions → Release → Run workflow*, informando a tag.
 
+### Cache de compilação
+
+O GitHub só deixa uma execução ler os caches da própria ref e da branch padrão. A release roda na
+ref do tag, então só aproveita o que foi salvo na `main`. Por isso o workflow **Aquecer cache da
+release** (`.github/workflows/cache-release.yml`) compila as dependências na `main` (quando o
+`Cargo.lock` ou um `Cargo.toml` muda, toda segunda-feira e sob demanda), e a release só **lê** esse
+cache (`save-if: false`). Com ele quente, a release recompila só os crates do DJPro.
+
+- Antes de criar um tag, confira em *Actions → Aquecer cache da release* se a última execução na
+  `main` passou depois da última mudança de dependências; senão a release sai lenta (mas sai).
+- O GitHub apaga cache sem uso há 7 dias e mantém no máximo 10 GB por repositório (`gh cache list`
+  mostra o que existe). A execução semanal existe para o cache não expirar.
+- A chave do cache (nome do job `build`, `key: release-<alvo>`, mesmas variáveis de ambiente) tem de
+  ser igual nos dois workflows; mudar um sem o outro volta a deixar a release sem cache.
+
 ## 3. Como o app se atualiza
 
 - Ao abrir (e a cada 6 horas) o app lê
