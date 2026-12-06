@@ -1,0 +1,43 @@
+name: Site
+
+# Publica a página de download (docs/site) no GitHub Pages.
+# Requer, uma vez: Settings → Pages → Source: "GitHub Actions".
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/site/**
+      - docs/media/**
+      - .github/workflows/site.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      # A página referencia as imagens em ../media (útil para abrir o arquivo direto do repositório).
+      # No site publicado elas ficam ao lado do index.html.
+      - name: Montar o site
+        run: |
+          mkdir -p _site/media
+          sed 's#\.\./media/#media/#g' docs/site/index.html > _site/index.html
+          cp docs/media/*.png _site/media/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4

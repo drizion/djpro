@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Baixar o DJPro</title>
+<meta name="description" content="DJPro: gerenciador de biblioteca de músicas para DJs. Baixe para Windows, macOS e Linux.">
+<meta name="theme-color" content="#0E0F12">
+<link rel="icon" href="../media/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Mesmas cores do tema "Estúdio Escuro" do app (app/ui/src/lib/themes/builtin.ts). */
+  :root {
+    --bg: #0E0F12;
+    --surface-1: #16181D;
+    --surface-2: #1E2128;
+    --surface-3: #262A33;
+    --border: #2A2E37;
+    --text: #E7E9EE;
+    --text-muted: #8A90A0;
+    --accent: #FF6A1A;
+    --accent-hover: #FF8140;
+    --accent-contrast: #0E0F12;
+    --success: #3DDC84;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --font-ui: 'Inter Tight', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-ui); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  h1, h2, h3, p { margin: 0; text-wrap: balance; }
+  img { display: block; max-width: 100%; height: auto; }
+
+  .wrap { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 32px; }
+  .mono { font-family: var(--font-mono); }
+  .eyebrow { font-family: var(--font-mono); font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+  .muted { color: var(--text-muted); }
+  .section { padding-top: 120px; display: flex; flex-direction: column; gap: 48px; }
+  .section h2 { font-size: 44px; line-height: 1.1; letter-spacing: -0.02em; font-weight: 700; }
+  .section .head { display: flex; flex-direction: column; gap: 16px; max-width: 760px; }
+  .lead { font-size: 18px; line-height: 1.55; color: var(--text-muted); }
+  .row-wrap { display: flex; flex-wrap: wrap; gap: 20px; }
+  .row-wrap > *, .shots > *, .trust > *, .steps > * { min-width: 0; }
+
+  /* Navegação */
+  .nav { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding: 20px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: -0.01em; }
+  .brand img { width: 32px; height: 32px; border-radius: 8px; }
+  .nav-links { display: flex; flex-wrap: wrap; gap: 28px; align-items: center; font-size: 15px; color: var(--text-muted); }
+  .nav-links a:hover { color: var(--text); }
+  .nav-links .gh { color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 16px; }
+
+  /* Topo */
+  .hero { padding-top: 72px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 28px; }
+  .pill { font-family: var(--font-mono); font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--border); border-radius: 999px; padding: 8px 16px; background: var(--surface-1); }
+  .hero h1 { font-size: clamp(40px, 7vw, 68px); line-height: 1.02; letter-spacing: -0.03em; font-weight: 700; max-width: 860px; }
+  .hero p.sub { font-size: 21px; line-height: 1.5; color: var(--text-muted); max-width: 680px; }
+  .cta { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin-top: 8px; }
+  .btn { display: flex; align-items: center; gap: 12px; background: var(--accent); color: var(--accent-contrast); font-weight: 600; font-size: 18px; padding: 18px 28px; border-radius: var(--radius-md); }
+  .btn:hover { background: var(--accent-hover); }
+  .btn2 { display: flex; align-items: center; font-weight: 500; font-size: 18px; padding: 18px 28px; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface-1); }
+  .btn2:hover { border-color: var(--text-muted); background: var(--surface-2); }
+  .hero-meta { font-family: var(--font-mono); font-size: 13px; color: var(--text-muted); }
+  .shot { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 10px; background: var(--surface-1); }
+  .shot img { border-radius: 8px; width: 100%; }
+  .shot.sm { border-radius: var(--radius-md); padding: 8px; }
+  .shot.sm img { border-radius: var(--radius-sm); }
+
+  /* Recursos */
+  .card { flex: 1 1 320px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 28px; display: flex; flex-direction: column; gap: 10px; }
+  .card h3 { font-size: 22px; font-weight: 600; }
+  .card p { font-size: 16px; line-height: 1.55; color: var(--text-muted); }
+  .card .tag { font-family: var(--font-mono); font-size: 13px; color: var(--accent); }
+  .code { font-family: var(--font-mono); font-size: 14px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; overflow-x: auto; white-space: nowrap; }
+  .shots { display: flex; flex-wrap: wrap; gap: 20px; padding-top: 72px; }
+  .shots figure { flex: 1 1 440px; margin: 0; display: flex; flex-direction: column; gap: 14px; }
+  .shots figcaption { font-size: 15px; line-height: 1.5; color: var(--text-muted); }
+  .shots figcaption b { color: var(--text); font-weight: 600; }
+
+  /* Downloads */
+  .os { flex: 1 1 340px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 28px; display: flex; flex-direction: column; gap: 20px; }
+  .os-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .os h3 { font-size: 26px; font-weight: 700; }
+  .os .desc { font-size: 15px; line-height: 1.5; color: var(--text-muted); }
+  .badge { font-family: var(--font-mono); font-size: 12px; color: var(--accent-contrast); background: var(--success); border-radius: 999px; padding: 5px 12px; }
+  .badge[hidden] { display: none; }
+  .dl { display: flex; justify-content: space-between; align-items: center; background: var(--accent); color: var(--accent-contrast); font-weight: 600; font-size: 16px; padding: 16px 20px; border-radius: 8px; }
+  .dl:hover { background: var(--accent-hover); }
+  .dl .size { font-family: var(--font-mono); font-size: 13px; font-weight: 500; }
+  .others { display: flex; flex-direction: column; border-top: 1px solid var(--border); margin-top: auto; }
+  .others a { display: flex; justify-content: space-between; gap: 12px; padding: 14px 8px; font-size: 15px; }
+  .others a:hover { background: var(--surface-3); }
+  .others .size { font-family: var(--font-mono); font-size: 13px; color: var(--text-muted); }
+  .os .note { margin-top: auto; border-top: 1px solid var(--border); padding: 14px 8px 0; font-size: 14px; line-height: 1.5; color: var(--text-muted); }
+  .underline { color: var(--text); text-decoration: underline; }
+  .after { font-size: 15px; line-height: 1.6; color: var(--text-muted); }
+
+  /* Primeira instalação */
+  .steps { display: flex; flex-wrap: wrap; gap: 20px; border-top: 1px solid var(--border); padding-top: 40px; }
+  .steps > div { flex: 1 1 280px; display: flex; flex-direction: column; gap: 8px; }
+  .steps .n { font-family: var(--font-mono); font-size: 13px; color: var(--accent); }
+  .steps .t { font-size: 19px; font-weight: 600; }
+  .steps .d { font-size: 15px; line-height: 1.5; color: var(--text-muted); }
+  .card b { color: var(--text); font-weight: 600; }
+
+  /* Confiança e rodapé */
+  .trust { margin-top: 120px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 44px; display: flex; flex-wrap: wrap; gap: 40px; }
+  .trust > div { flex: 1 1 300px; display: flex; flex-direction: column; gap: 10px; }
+  .trust h3 { font-size: 22px; font-weight: 600; }
+  .trust p { font-size: 16px; line-height: 1.55; color: var(--text-muted); }
+  footer { padding: 96px 0 56px; display: flex; flex-direction: column; gap: 32px; }
+  .feedback { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 40px; }
+  .feedback .t { font-size: 22px; font-weight: 600; }
+  .feedback .d { font-size: 15px; line-height: 1.5; color: var(--text-muted); margin-top: 6px; }
+  .feedback .btn2 { font-size: 16px; padding: 14px 22px; border-radius: 8px; }
+  .legal { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; font-size: 14px; color: var(--text-muted); }
+  .legal nav { display: flex; flex-wrap: wrap; gap: 24px; }
+  .legal a:hover { color: var(--text); }
+
+  @media (max-width: 640px) {
+    .wrap { padding: 0 20px; }
+    .section { padding-top: 80px; }
+    .section h2 { font-size: 32px; }
+    .hero p.sub { font-size: 18px; }
+    .trust { padding: 28px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="wrap nav" id="topo">
+  <a class="brand" href="#topo"><img src="../media/logo.png" alt=""><span>DJPro</span></a>
+  <nav class="nav-links" aria-label="Principal">
+    <a href="#recursos">Recursos</a>
+    <a href="#baixar">Downloads</a>
+    <a href="#primeira-vez">Primeira instalação</a>
+    <a class="gh" href="https://github.com/drizion/djpro">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="wrap hero">
+    <div class="pill">Versão <span data-versao>0.1.6</span> · pré-lançamento</div>
+    <h1>Sua biblioteca pronta para o set.</h1>
+    <p class="sub">Escaneie suas pastas, descubra BPM, tom e energia, classifique faixa por faixa quase só com o teclado e leve tudo para o pendrive. Do download ao XDJ, sem planilha e sem dor de cabeça.</p>
+    <div class="cta">
+      <a class="btn" id="hero-baixar" href="https://github.com/drizion/djpro/releases">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>
+        <span>Baixar para <span id="hero-os">Windows</span></span>
+      </a>
+      <a class="btn2" href="#baixar">Outros sistemas</a>
+    </div>
+    <div class="hero-meta"><span id="hero-meta">Windows 10/11 · 64 bits</span> · software livre (GPL v3)</div>
+  </section>
+
+  <div class="wrap" style="padding-top:40px">
+    <div class="shot"><img src="../media/02-biblioteca.png" alt="Biblioteca do DJPro com tabela de faixas, gêneros e pastas" width="1600" height="1000"></div>
+  </div>
+
+  <section class="wrap section" id="recursos">
+    <div class="head">
+      <div class="eyebrow">Feito para quem monta set de verdade</div>
+      <h2>Músicas de todo lugar, organizadas sem tocar nos arquivos às escuras.</h2>
+    </div>
+    <div class="row-wrap">
+      <div class="card"><div class="tag">01 · Garimpo</div><h3>Uma faixa por vez</h3><p>Ouça, dê nota e gênero com teclas de atalho e passe para a próxima. Rápido como folhear um disco.</p></div>
+      <div class="card"><div class="tag">02 · BPM e tom</div><h3>Análise automática</h3><p>BPM com tempo 1 e início de frase, tom em Camelot (8A) com alternativas de um clique, energia de 1 a 10 e ponto do drop.</p></div>
+      <div class="card"><div class="tag">03 · Waveform</div><h3>Cues e loops</h3><p>Hot cues, cues de memória e loops gravados junto da faixa, direto na waveform com a grade de tempos.</p></div>
+      <div class="card"><div class="tag">04 · Busca de DJ</div><h3>Escreva o que procura</h3><div class="code">bpm:124-128 genero:house nota&gt;=3</div><p>Listas inteligentes que se atualizam sozinhas com as faixas novas.</p></div>
+      <div class="card"><div class="tag">05 · Duplicatas</div><h3>A mesma música, outro nome</h3><p>Encontra repetidas pela assinatura do áudio e sugere faixas que combinam em timbre, BPM e tom.</p></div>
+      <div class="card"><div class="tag">06 · Pendrive pronto</div><h3>MP3 320 para XDJ</h3><p>Converte e exporta nas pastas e nomes que você desenhar, copiando só o que mudou.</p></div>
+    </div>
+    <div class="shots" style="padding-top:0">
+      <figure>
+        <div class="shot sm"><img src="../media/04-garimpo.png" alt="Modo Garimpo com waveform, nota, gênero e BPM" loading="lazy" width="1600" height="1000"></div>
+        <figcaption><b>Garimpo.</b> Waveform com grade, hot cues, nota e gênero pelo teclado.</figcaption>
+      </figure>
+      <figure>
+        <div class="shot sm"><img src="../media/06-exportacao.png" alt="Exportação com construtor de pastas e prévia ao vivo" loading="lazy" width="1600" height="1000"></div>
+        <figcaption><b>Exportação sob medida.</b> Monte a estrutura de pastas e o nome do arquivo e veja a prévia ao vivo.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="wrap section" id="baixar">
+    <div class="head">
+      <div class="eyebrow">Downloads · v<span data-versao>0.1.6</span></div>
+      <h2>Escolha o seu sistema.</h2>
+    </div>
+    <div class="row-wrap" style="align-items:stretch">
+
+      <div class="os" data-os="windows">
+        <div class="os-head"><h3>Windows</h3><span class="badge" hidden>Seu sistema</span></div>
+        <div class="desc">Windows 10 e 11, 64 bits. Instalação por usuário, não pede administrador.</div>
+        <a class="dl" data-asset="_x64-setup.exe" href="https://github.com/drizion/djpro/releases"><span>Instalador (.exe)</span><span class="size" data-size>9,8 MB</span></a>
+        <div class="others">
+          <a data-asset="_arm64-setup.exe" href="https://github.com/drizion/djpro/releases"><span>Windows 11 em ARM (.exe)</span><span class="size" data-size>8,5 MB</span></a>
+        </div>
+      </div>
+
+      <div class="os" data-os="mac">
+        <div class="os-head"><h3>macOS</h3><span class="badge" hidden>Seu sistema</span></div>
+        <div class="desc">macOS 12 ou mais novo. Um só arquivo para Apple Silicon e Intel.</div>
+        <a class="dl" data-asset="_universal.dmg" href="https://github.com/drizion/djpro/releases"><span>Imagem de disco (.dmg)</span><span class="size" data-size>24,0 MB</span></a>
+        <div class="note">Na primeira abertura, veja <a class="underline" href="#primeira-vez">como liberar o app</a>.</div>
+      </div>
+
+      <div class="os" data-os="linux">
+        <div class="os-head"><h3>Linux</h3><span class="badge" hidden>Seu sistema</span></div>
+        <div class="desc">64 bits. O AppImage se atualiza sozinho; .deb e .rpm ficam por conta do gerenciador de pacotes.</div>
+        <a class="dl" data-asset="_amd64.AppImage" href="https://github.com/drizion/djpro/releases"><span>AppImage</span><span class="size" data-size>90,6 MB</span></a>
+        <div class="others">
+          <a data-asset="_amd64.deb" href="https://github.com/drizion/djpro/releases"><span>Debian e Ubuntu (.deb)</span><span class="size" data-size>13,1 MB</span></a>
+          <a data-asset=".x86_64.rpm" href="https://github.com/drizion/djpro/releases"><span>Fedora e openSUSE (.rpm)</span><span class="size" data-size>13,1 MB</span></a>
+        </div>
+      </div>
+    </div>
+    <p class="after">Todas as versões e notas de lançamento estão em <a class="underline" href="https://github.com/drizion/djpro/releases">github.com/drizion/djpro/releases</a>.</p>
+  </section>
+
+  <section class="wrap section" id="primeira-vez">
+    <div class="head">
+      <div class="eyebrow">Primeira instalação</div>
+      <h2>Os instaladores ainda não são assinados.</h2>
+      <p class="lead">Por isso o Windows e o macOS avisam na primeira vez. É esperado: o DJPro está em pré-lançamento. As atualizações feitas pelo próprio app não passam por esse aviso.</p>
+    </div>
+    <div class="row-wrap">
+      <div class="card" style="flex-basis:440px">
+        <h3 style="font-size:20px">No Windows</h3>
+        <p>O SmartScreen pode mostrar “O Windows protegeu o computador”. Clique em <b>Mais informações</b> e depois em <b>Executar assim mesmo</b>.</p>
+      </div>
+      <div class="card" style="flex-basis:440px">
+        <h3 style="font-size:20px">No macOS</h3>
+        <p>Na primeira vez, clique com o botão direito no app e escolha <b>Abrir</b>. Se disser que o app está danificado, rode no Terminal:</p>
+        <div class="code">xattr -dr com.apple.quarantine /Applications/DJPro.app</div>
+      </div>
+    </div>
+    <div class="steps">
+      <div><div class="n">1</div><div class="t">Instale</div><div class="d">No Windows a instalação é por usuário e não pede administrador.</div></div>
+      <div><div class="n">2</div><div class="t">Crie uma área de trabalho</div><div class="d">Ao abrir o DJPro pela primeira vez, um assistente cria o arquivo .djpro da sua biblioteca.</div></div>
+      <div><div class="n">3</div><div class="t">Escolha suas pastas</div><div class="d">Em minutos você tem a biblioteca analisada.</div></div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <div class="trust">
+      <div><h3>Nada é apagado dos seus arquivos</h3><p>Toda alteração fica no histórico e pode ser desfeita. “Excluir” manda para a lixeira do sistema.</p></div>
+      <div><h3>Software livre</h3><p>Código aberto sob GNU GPL v3 ou posterior. Você pode usar, estudar e modificar.</p></div>
+      <div><h3>Privacidade às claras</h3><p>Leia o que o app envia e o que nunca envia na <a class="underline" href="https://github.com/drizion/djpro/blob/main/docs/PRIVACIDADE.md">política de privacidade</a>.</p></div>
+    </div>
+  </div>
+</main>
+
+<footer class="wrap">
+  <div class="feedback">
+    <div><div class="t">Testou e algo atrapalhou o seu fluxo?</div><div class="d">O feedback de quem toca é o que define o que vem a seguir.</div></div>
+    <a class="btn2" href="https://github.com/drizion/djpro/issues">Abrir uma issue</a>
+  </div>
+  <div class="legal">
+    <div>DJPro · GNU GPL v3 ou posterior</div>
+    <nav aria-label="Rodapé">
+      <a href="https://github.com/drizion/djpro">GitHub</a>
+      <a href="https://github.com/drizion/djpro/releases">Versões</a>
+      <a href="https://github.com/drizion/djpro/blob/main/docs/ESPECIFICACAO.md">Especificação</a>
+      <a href="https://github.com/drizion/djpro/blob/main/docs/PRIVACIDADE.md">Privacidade</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  // Esta página lê a versão mais recente direto do GitHub: ao lançar uma versão nova
+  // não é preciso editar nada aqui. Se a consulta falhar (sem rede, limite da API),
+  // os botões levam para a lista de versões.
+  (function () {
+    var REPO = 'drizion/djpro';
+    var ua = navigator.userAgent.toLowerCase();
+    var plat = (navigator.platform || '').toLowerCase();
+    var os = 'windows';
+    if (ua.indexOf('android') === -1) {
+      if (plat.indexOf('mac') !== -1 || ua.indexOf('mac os') !== -1) os = 'mac';
+      else if (ua.indexOf('linux') !== -1 || plat.indexOf('linux') !== -1) os = 'linux';
+    }
+    var nomes = { windows: 'Windows', mac: 'macOS', linux: 'Linux' };
+    var metas = {
+      windows: 'Windows 10/11 · 64 bits',
+      mac: 'macOS 12+ · Apple Silicon e Intel',
+      linux: 'AppImage · 64 bits'
+    };
+    var principal = { windows: '_x64-setup.exe', mac: '_universal.dmg', linux: '_amd64.AppImage' };
+
+    document.getElementById('hero-os').textContent = nomes[os];
+    document.getElementById('hero-meta').textContent = metas[os];
+    var card = document.querySelector('.os[data-os="' + os + '"] .badge');
+    if (card) card.hidden = false;
+
+    function mb(bytes) {
+      return (bytes / 1e6).toFixed(1).replace('.', ',') + ' MB';
+    }
+
+    fetch('https://api.github.com/repos/' + REPO + '/releases?per_page=10')
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (lista) {
+        // Pula a release fixa "atualizador" (canal de atualização) e rascunhos.
+        var rel = lista.filter(function (x) { return !x.draft && /^v\d/.test(x.tag_name); })[0];
+        if (!rel) return;
+        var versao = rel.tag_name.replace(/^v/, '');
+        document.querySelectorAll('[data-versao]').forEach(function (el) { el.textContent = versao; });
+        function achar(sufixo) {
+          return rel.assets.filter(function (a) { return a.name.slice(-sufixo.length) === sufixo; })[0];
+        }
+        document.querySelectorAll('[data-asset]').forEach(function (a) {
+          var asset = achar(a.getAttribute('data-asset'));
+          if (!asset) return;
+          a.href = asset.browser_download_url;
+          var size = a.querySelector('[data-size]');
+          if (size) size.textContent = mb(asset.size);
+        });
+        var asset = achar(principal[os]);
+        if (asset) {
+          document.getElementById('hero-baixar').href = asset.browser_download_url;
+          document.getElementById('hero-meta').textContent = metas[os] + ' · ' + mb(asset.size);
+        }
+      })
+      .catch(function () {
+        document.getElementById('hero-baixar').href = '#baixar';
+      });
+  })();
+</script>
+</body>
+</html>
