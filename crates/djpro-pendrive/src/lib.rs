@@ -1,0 +1,23 @@
+//! Formatos de biblioteca dos equipamentos Pioneer, para o **Pendrive DJPro** (spec §14.2.8,
+//! experimental).
+//!
+//! Este crate só entende **bytes**: lê e monta os arquivos, sem abrir pendrive nenhum. Decidir
+//! *qual* pendrive pode ser aberto (só o marcado como Pendrive DJPro) é regra de quem chama,
+//! nunca deste crate.
+//!
+//! - [`anlz`]: arquivos de análise (`ANLZ0000.DAT/.EXT/.2EX`): moldura genérica que preserva
+//!   tudo que não conhece, lendo e remontando byte a byte.
+//! - [`onelibrary`]: `exportLibrary.db` (`SQLCipher`), o banco dos aparelhos novos.
+//! - [`pdb`]: `export.pdb` (`DeviceSQL`), o banco que CDJ/XDJ antigos leem.
+//! - [`analysis_path`]: em que pasta do pendrive o player procura o ANLZ de um áudio.
+//!
+//! Os formatos não têm documentação oficial. O que sabemos vem de engenharia reversa da
+//! comunidade (Deep Symmetry `crate-digger`, pyrekordbox, rbxport) e de conferência contra
+//! uma exportação real do Rekordbox 7.2; cada módulo diz o que foi conferido.
+
+pub mod analysis_path;
+pub mod anlz;
+pub mod cues;
+pub mod model;
+pub mod onelibrary;
+pub mod pdb;

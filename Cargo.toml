@@ -28,6 +28,7 @@ djpro-modules = { path = "crates/djpro-modules" }
 djpro-integrations = { path = "crates/djpro-integrations" }
 djpro-scan = { path = "crates/djpro-scan" }
 djpro-export = { path = "crates/djpro-export" }
+djpro-pendrive = { path = "crates/djpro-pendrive" }
 unicode-normalization = "0.1"
 quick-xml = "0.42"
 
@@ -45,6 +46,14 @@ rayon = "1"
 walkdir = "2"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
+# Criptografia para ler o banco do Rekordbox (SQLCipher 4) sem SQLCipher nativo: só RustCrypto.
+aes = "0.8"
+cbc = "0.1"
+hmac = "0.12"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha2 = "0.10"
+flate2 = "1"
+getrandom = "0.3"
 rusqlite_migration = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
