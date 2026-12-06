@@ -27,39 +27,39 @@ use djpro_pendrive::{
     waveform::WaveformBuilder,
 };
 
-fn faixa(id: u32, path: &Path) -> ComposeTrack {
+fn build_track(id: u32, path: &Path) -> ComposeTrack {
     let bytes = std::fs::read(path).expect("ler áudio");
     let mut builder: Option<WaveformBuilder> = None;
     let mut mono: Vec<f32> = Vec::new();
     let mut rate = 0;
-    djpro_audio::decode_interleaved(path, |block, canais, taxa| {
-        rate = taxa;
+    djpro_audio::decode_interleaved(path, |block, channels, sample_rate| {
+        rate = sample_rate;
         builder
-            .get_or_insert_with(|| WaveformBuilder::new(taxa).unwrap())
-            .push_interleaved(block, canais);
+            .get_or_insert_with(|| WaveformBuilder::new(sample_rate).unwrap())
+            .push_interleaved(block, channels);
         mono.extend(
             block
-                .chunks(canais)
-                .map(|f| f.iter().sum::<f32>() / canais as f32),
+                .chunks(channels)
+                .map(|f| f.iter().sum::<f32>() / channels as f32),
         );
     })
     .expect("decodificar");
     let waveforms = builder.expect("áudio vazio").finish().unwrap();
     let duration_ms = u32::try_from(mono.len() as u64 * 1000 / u64::from(rate)).unwrap();
-    let analise = bpm::analyze(&mono, rate, &BpmConfig::default()).expect("BPM");
-    let grid = BeatGrid::constant(analise.bpm, analise.first_beat_ms, duration_ms);
-    let nome = path.file_stem().and_then(|n| n.to_str()).unwrap_or("faixa");
+    let analysis = bpm::analyze(&mono, rate, &BpmConfig::default()).expect("BPM");
+    let grid = BeatGrid::constant(analysis.bpm, analysis.first_beat_ms, duration_ms);
+    let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or("faixa");
     println!(
-        "{nome}: {:.2} BPM, tempo 1 em {:.0} ms, {} batidas",
-        analise.bpm,
-        analise.first_beat_ms,
+        "{name}: {:.2} BPM, tempo 1 em {:.0} ms, {} batidas",
+        analysis.bpm,
+        analysis.first_beat_ms,
         grid.beats.len()
     );
     ComposeTrack {
         meta: ExportTrack {
             id,
-            title: nome.to_owned(),
-            tempo_x100: (analise.bpm * 100.0).round() as u32,
+            title: name.to_owned(),
+            tempo_x100: (analysis.bpm * 100.0).round() as u32,
             duration_secs: u16::try_from(duration_ms / 1000).unwrap_or(u16::MAX),
             sample_rate: rate,
             file_size: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
@@ -75,23 +75,23 @@ fn faixa(id: u32, path: &Path) -> ComposeTrack {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let saida = PathBuf::from(args.next().expect("pasta de saída"));
-    let audios: Vec<PathBuf> = args.map(PathBuf::from).collect();
-    assert!(!audios.is_empty(), "informe ao menos um áudio");
-    if saida.exists() {
+    let output = PathBuf::from(args.next().expect("pasta de saída"));
+    let audio_files: Vec<PathBuf> = args.map(PathBuf::from).collect();
+    assert!(!audio_files.is_empty(), "informe ao menos um áudio");
+    if output.exists() {
         assert!(
-            std::fs::read_dir(&saida).unwrap().next().is_none(),
+            std::fs::read_dir(&output).unwrap().next().is_none(),
             "a pasta de saída precisa estar vazia"
         );
     }
 
-    let tracks: Vec<ComposeTrack> = audios
+    let tracks: Vec<ComposeTrack> = audio_files
         .iter()
         .zip(1_u32..)
-        .map(|(p, id)| faixa(id, p))
+        .map(|(p, id)| build_track(id, p))
         .collect();
     let ids = tracks.iter().map(|t| t.meta.id).collect();
-    let composto = compose(&ComposeInput {
+    let composed = compose(&ComposeInput {
         device_name: "DJPRO".into(),
         created_date: "2026-12-06".into(),
         master_db_id: 1,
@@ -106,33 +106,33 @@ fn main() {
     })
     .expect("compor");
 
-    for f in &composto.files {
-        let destino = saida.join(&f.path);
-        std::fs::create_dir_all(destino.parent().unwrap()).unwrap();
-        std::fs::write(&destino, &f.bytes).unwrap();
+    for f in &composed.files {
+        let dest = output.join(&f.path);
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::write(&dest, &f.bytes).unwrap();
     }
-    for c in &composto.audio_copies {
-        let destino = saida.join(&c.to);
-        std::fs::create_dir_all(destino.parent().unwrap()).unwrap();
-        std::fs::copy(&c.from, &destino).unwrap();
+    for c in &composed.audio_copies {
+        let dest = output.join(&c.to);
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::copy(&c.from, &dest).unwrap();
     }
 
     // Lê de volta o que foi gravado.
-    let pdb = std::fs::read(saida.join("PIONEER/rekordbox/export.pdb")).unwrap();
-    let lido = djpro_pendrive::pdb::library::read_export_pdb(&pdb).unwrap();
+    let pdb = std::fs::read(output.join("PIONEER/rekordbox/export.pdb")).unwrap();
+    let read_back = djpro_pendrive::pdb::library::read_export_pdb(&pdb).unwrap();
     println!(
         "export.pdb: {} faixas, {} playlists",
-        lido.tracks.len(),
-        lido.playlists.len()
+        read_back.tracks.len(),
+        read_back.playlists.len()
     );
-    let one = std::fs::read(saida.join("PIONEER/rekordbox/exportLibrary.db")).unwrap();
-    let lido = djpro_pendrive::onelibrary::db::read_export_library(&one).unwrap();
-    println!("exportLibrary.db: {} faixas", lido.tracks.len());
-    for t in &lido.tracks {
-        let dat = std::fs::read(saida.join(t.analyze_path.trim_start_matches('/'))).unwrap();
+    let one = std::fs::read(output.join("PIONEER/rekordbox/exportLibrary.db")).unwrap();
+    let read_back = djpro_pendrive::onelibrary::db::read_export_library(&one).unwrap();
+    println!("exportLibrary.db: {} faixas", read_back.tracks.len());
+    for t in &read_back.tracks {
+        let dat = std::fs::read(output.join(t.analyze_path.trim_start_matches('/'))).unwrap();
         let anlz = AnlzFile::parse(&dat).unwrap();
         assert_eq!(anlz.audio_path().unwrap().as_deref(), Some(&*t.file_path));
-        assert!(saida.join(t.file_path.trim_start_matches('/')).is_file());
+        assert!(output.join(t.file_path.trim_start_matches('/')).is_file());
     }
-    println!("ANLZ e áudios conferidos em {}", saida.display());
+    println!("ANLZ e áudios conferidos em {}", output.display());
 }

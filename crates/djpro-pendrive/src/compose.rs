@@ -248,13 +248,13 @@ mod tests {
     use crate::cues::Cue;
     use crate::waveform::WaveformBuilder;
 
-    fn ondas() -> Waveforms {
+    fn waveforms() -> Waveforms {
         let mut b = WaveformBuilder::new(44100).unwrap();
         b.push(&vec![0.3; 44100 * 3]);
         b.finish().unwrap()
     }
 
-    fn faixa(id: u32, artist: &str, source: &str) -> ComposeTrack {
+    fn track(id: u32, artist: &str, source: &str) -> ComposeTrack {
         ComposeTrack {
             meta: ExportTrack {
                 id,
@@ -279,12 +279,12 @@ mod tests {
                     time_ms: 100,
                 }],
             },
-            waveforms: ondas(),
+            waveforms: waveforms(),
             mp3_samples: Some(44100 * 3),
         }
     }
 
-    fn entrada(tracks: Vec<ComposeTrack>) -> ComposeInput {
+    fn input_with(tracks: Vec<ComposeTrack>) -> ComposeInput {
         let ids = tracks.iter().map(|t| t.meta.id).collect();
         ComposeInput {
             device_name: "DJPRO".into(),
@@ -302,7 +302,7 @@ mod tests {
     }
 
     #[test]
-    fn nomes_seguros_para_fat() {
+    fn safe_names_for_fat() {
         assert_eq!(safe_component("AC/DC: Live?"), "AC_DC_ Live_");
         assert_eq!(safe_component("fim com ponto..."), "fim com ponto");
         assert_eq!(safe_component("CON"), "_CON");
@@ -316,18 +316,18 @@ mod tests {
     }
 
     #[test]
-    fn arquivo_longo_mantem_a_extensao() {
-        let nome = format!("{}.flac", "x".repeat(300));
-        let seguro = safe_file_name(&nome);
-        assert_eq!(seguro.rsplit('.').next(), Some("flac"));
-        assert_eq!(seguro.chars().count(), MAX_COMPONENT + 5);
+    fn long_file_name_keeps_extension() {
+        let name = format!("{}.flac", "x".repeat(300));
+        let safe = safe_file_name(&name);
+        assert_eq!(safe.rsplit('.').next(), Some("flac"));
+        assert_eq!(safe.chars().count(), MAX_COMPONENT + 5);
     }
 
     #[test]
-    fn compoe_caminhos_analises_e_bancos() {
-        let c = compose(&entrada(vec![
-            faixa(1, "Artista A", "C:/musicas/um.mp3"),
-            faixa(2, "", "C:/outra/dois.mp3"),
+    fn composes_paths_analyses_and_databases() {
+        let c = compose(&input_with(vec![
+            track(1, "Artista A", "C:/musicas/um.mp3"),
+            track(2, "", "C:/outra/dois.mp3"),
         ]))
         .unwrap();
         assert_eq!(
@@ -379,15 +379,15 @@ mod tests {
         }
         // Os bancos gerados leem de volta com os mesmos caminhos.
         let pdb = files(&c, "PIONEER/rekordbox/export.pdb");
-        let lido = crate::pdb::library::read_export_pdb(pdb)
+        let read_back = crate::pdb::library::read_export_pdb(pdb)
             .unwrap()
             .to_export_library();
-        assert_eq!(lido.tracks.len(), 2);
-        assert_eq!(lido.tracks[0].file_path, "/Contents/Artista A/um.mp3");
+        assert_eq!(read_back.tracks.len(), 2);
+        assert_eq!(read_back.tracks[0].file_path, "/Contents/Artista A/um.mp3");
         let one = files(&c, "PIONEER/rekordbox/exportLibrary.db");
-        let lido = crate::onelibrary::db::read_export_library(one).unwrap();
+        let read_back = crate::onelibrary::db::read_export_library(one).unwrap();
         assert_eq!(
-            lido.tracks[1].file_path,
+            read_back.tracks[1].file_path,
             "/Contents/Unknown Artist/dois.mp3"
         );
     }
@@ -397,17 +397,17 @@ mod tests {
     }
 
     #[test]
-    fn mesmo_nome_do_mesmo_artista_ganha_numero() {
-        let c = compose(&entrada(vec![
-            faixa(1, "A", "C:/x/faixa.mp3"),
-            faixa(2, "A", "C:/y/FAIXA.mp3"),
-            faixa(3, "A", "C:/z/faixa.mp3"),
+    fn same_name_same_artist_gets_number() {
+        let c = compose(&input_with(vec![
+            track(1, "A", "C:/x/faixa.mp3"),
+            track(2, "A", "C:/y/FAIXA.mp3"),
+            track(3, "A", "C:/z/faixa.mp3"),
         ]))
         .unwrap();
-        let destinos: Vec<&str> = c.audio_copies.iter().map(|a| a.to.as_str()).collect();
+        let destinations: Vec<&str> = c.audio_copies.iter().map(|a| a.to.as_str()).collect();
         // A terceira colide com a segunda sem diferenciar maiúsculas (como no FAT).
         assert_eq!(
-            destinos,
+            destinations,
             [
                 "Contents/A/faixa.mp3",
                 "Contents/A/FAIXA (2).mp3",
@@ -417,17 +417,17 @@ mod tests {
     }
 
     #[test]
-    fn faixa_sem_nome_de_arquivo_e_recusada() {
-        let r = compose(&entrada(vec![faixa(9, "A", "C:/")]));
+    fn track_without_file_name_is_rejected() {
+        let r = compose(&input_with(vec![track(9, "A", "C:/")]));
         assert_eq!(r.unwrap_err(), ComposeError::NoFileName(9));
     }
 
     #[test]
-    fn erro_de_banco_sobe() {
-        let mut entrada = entrada(vec![faixa(1, "A", "C:/x/a.mp3")]);
-        entrada.created_date = "ontem".into();
+    fn database_error_propagates() {
+        let mut input = input_with(vec![track(1, "A", "C:/x/a.mp3")]);
+        input.created_date = "ontem".into();
         assert!(matches!(
-            compose(&entrada).unwrap_err(),
+            compose(&input).unwrap_err(),
             ComposeError::Build(BuildError::BadDate)
         ));
     }
