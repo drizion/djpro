@@ -118,3 +118,6 @@ menu-smart-delete = Excluir lista
 menu-folder-show = Mostrar as faixas da pasta
 menu-folder-reveal = Abrir no gerenciador de arquivos
 menu-folder-remove = Remover da biblioteca…
+
+settings-analysis-auto = Analisar o som automaticamente ao adicionar músicas
+settings-analysis-hint = Mantém as faixas novas analisadas em segundo plano, para achar músicas parecidas, a mesma música em outros formatos e melhorar as sugestões de gênero.

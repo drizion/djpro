@@ -48,8 +48,14 @@ pub(crate) fn signature_status(state: State<'_, AppState>) -> IpcResult<Signatur
 }
 
 /// Inicia o cálculo das assinaturas pendentes. Retorna na hora; o resultado chega por evento.
+/// `sources` limita a análise a algumas pastas da biblioteca (ids de `folders_list`); sem ele,
+/// analisa todas.
 #[tauri::command]
-pub(crate) fn signature_start(app: AppHandle, state: State<'_, AppState>) -> IpcResult<()> {
+pub(crate) fn signature_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    sources: Option<Vec<i64>>,
+) -> IpcResult<()> {
     let ws = lock(&state).clone().ok_or_else(IpcError::no_workspace)?;
     let cancel = {
         let mut running = guard(&state.signature);
@@ -64,7 +70,7 @@ pub(crate) fn signature_start(app: AppHandle, state: State<'_, AppState>) -> Ipc
     std::thread::Builder::new()
         .name("signature".into())
         .spawn(move || {
-            let result = run(&ws.cache_dir(), &app, &cancel);
+            let result = run(&ws.cache_dir(), &app, &cancel, sources.as_deref());
             *guard(&app.state::<AppState>().signature) = None;
             let emitted = match result {
                 Ok(done) => app.emit("signature://done", done),
@@ -116,9 +122,10 @@ fn run(
     cache_dir: &std::path::Path,
     app: &AppHandle,
     cancel: &CancelToken,
+    sources: Option<&[i64]>,
 ) -> IpcResult<SignatureDone> {
     let conn = djpro_db::open(cache_dir)?;
-    let pending = signature::pending(&conn, SIGNATURE_VERSION, TIMBRE_VERSION)?;
+    let pending = signature::pending_in(&conn, SIGNATURE_VERSION, TIMBRE_VERSION, sources)?;
     let total = pending.len() as u64;
     let (tx, rx) = mpsc::channel();
     let (mut computed, mut failed, mut seen) = (0u64, 0u64, 0u64);

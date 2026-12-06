@@ -1,32 +1,22 @@
 <!-- Painel "Parecidas" do inspetor (spec §7.6, similaridade básica): as 10 faixas que mais se
-     parecem com as selecionadas, com o porquê (timbre, BPM, tom). Os pesos ficam guardados. -->
+     parecem com as selecionadas, com o porquê (timbre, BPM, tom). Os pesos ficam guardados.
+     Sem análise do som, convida a abrir a janela "Parecidas", que explica e oferece analisar. -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import SimilarList from './SimilarList.svelte';
   import Icon from '../ui/Icon.svelte';
   import { t, tError } from '../../i18n';
-  import { ipc, isIpcError, onSignatureEvents, type SimilarResult, type SimilarWeights, type TrackRow } from '../../ipc';
-  import { selectRow } from '../../stores/library.svelte';
+  import { ipc, isIpcError, type SimilarResult, type SimilarWeights, type TrackRow } from '../../ipc';
+  import { loadWeights, saveWeights } from '../../similar';
+  import { analysis } from '../../stores/analysis.svelte';
+  import { dialogs } from '../../stores/dialogs.svelte';
   import { toast } from '../../stores/toast.svelte';
 
   let { rows }: { rows: TrackRow[] } = $props();
-
-  const STORE = 'djpro.similarWeights';
-  const DEFAULT: SimilarWeights = { timbre: 1, bpm: 0.5, key: 0.3 };
-
-  function loadWeights(): SimilarWeights {
-    try {
-      const w = JSON.parse(localStorage.getItem(STORE) ?? 'null') as Partial<SimilarWeights> | null;
-      return { ...DEFAULT, ...(w ?? {}) };
-    } catch {
-      return { ...DEFAULT };
-    }
-  }
 
   let weights = $state<SimilarWeights>(loadWeights());
   let showWeights = $state(false);
   let result = $state<SimilarResult | null>(null);
   let loading = $state(false);
-  let analyzing = $state<{ done: number; total: number } | null>(null);
   let generation = 0;
 
   /** As primeiras 20 selecionadas servem de referência (o centro delas). */
@@ -54,10 +44,12 @@
     }
   }
 
-  // Recalcula quando muda a seleção (com um pequeno atraso, para não pesquisar a cada seta).
+  // Recalcula quando muda a seleção (com um pequeno atraso, para não pesquisar a cada seta) e
+  // quando uma análise do som termina.
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     void key;
+    void analysis.finished;
     clearTimeout(timer);
     timer = setTimeout(() => void load(), 150);
     return () => clearTimeout(timer);
@@ -65,49 +57,12 @@
 
   function setWeight(k: keyof SimilarWeights, v: number): void {
     weights = { ...weights, [k]: v };
-    localStorage.setItem(STORE, JSON.stringify(weights));
+    saveWeights(weights);
     void load();
   }
 
-  async function analyze(): Promise<void> {
-    analyzing = { done: 0, total: 0 };
-    try {
-      await ipc.signatureStart();
-    } catch (e) {
-      analyzing = null;
-      toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
-    }
-  }
-
-  onMount(() => {
-    let off: (() => void) | undefined;
-    void onSignatureEvents({
-      progress: (p) => (analyzing = { done: p.done, total: p.total ?? 0 }),
-      done: () => {
-        analyzing = null;
-        void load();
-      },
-      failed: (e) => {
-        analyzing = null;
-        toast(tError(e.code), 'error');
-      },
-    }).then((u) => (off = u));
-    return () => off?.();
-  });
-
-  const pct = (x: number): number => Math.round(x * 100);
   /** Tom da referência (a primeira selecionada) para explicar a relação. */
   const refKey = $derived(rows[0]?.key ?? null);
-
-  function why(item: SimilarResult['items'][number]): string[] {
-    const parts = [t('sim-timbre', { pct: pct(item.timbre) })];
-    if (item.row.bpm != null) parts.push(t('sim-bpm', { bpm: item.row.bpm.toFixed(0) }));
-    const k = item.row.key ?? '';
-    if (item.key === 'same') parts.push(t('sim-key-same', { key: k }));
-    else if (item.key === 'compatible') parts.push(t('sim-key-compatible', { from: refKey ?? '', to: k }));
-    else if (item.key === 'clash') parts.push(t('sim-key-clash', { key: k }));
-    return parts;
-  }
 
   const sliders: { k: keyof SimilarWeights; label: string }[] = [
     { k: 'timbre', label: 'sim-weight-timbre' },
@@ -147,30 +102,19 @@
   {#if result && !result.analyzed}
     <div class="analyze">
       <p>{t('sim-not-analyzed')}</p>
-      {#if analyzing}
-        <p class="muted num">{t('dup-sig-progress', analyzing)}</p>
-        {#if analyzing.total}<progress max={analyzing.total} value={analyzing.done}></progress>{/if}
+      {#if analysis.progress}
+        <p class="muted num">
+          {analysis.progress.total ? t('dup-sig-progress', analysis.progress) : t('dup-sig-running')}
+        </p>
+        {#if analysis.progress.total}<progress max={analysis.progress.total} value={analysis.progress.done}></progress>{/if}
       {:else}
-        <button class="link" onclick={analyze}><Icon name="waveform" size={13} /> {t('dup-sig-start')}</button>
+        <button class="link" onclick={() => (dialogs.similar = rows)}><Icon name="waveform" size={13} /> {t('sim-setup-open')}</button>
       {/if}
     </div>
   {:else if result && !result.items.length}
     <p class="muted">{t('sim-empty')}</p>
   {:else if result}
-    <ol>
-      {#each result.items as item (item.row.id)}
-        <li>
-          <button title={item.row.rel_path} onclick={() => selectRow(item.row)}>
-            <span class="score num" style:--p="{pct(item.score)}%"><b>{pct(item.score)}</b></span>
-            <span class="text">
-              <strong>{item.row.title ?? item.row.rel_path.split('/').pop()}</strong>
-              {#if item.row.artist}<span class="artist">{item.row.artist}</span>{/if}
-              <span class="why">{why(item).join(' · ')}</span>
-            </span>
-          </button>
-        </li>
-      {/each}
-    </ol>
+    <SimilarList {result} {refKey} />
     {#if result.with_timbre < result.total}
       <p class="muted small">{t('sim-coverage', { done: result.with_timbre, total: result.total })}</p>
     {/if}
@@ -230,71 +174,6 @@
   .weights input {
     accent-color: var(--accent);
   }
-  ol {
-    display: grid;
-    gap: 2px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  li button {
-    display: flex;
-    gap: 10px;
-    align-items: flex-start;
-    width: 100%;
-    padding: 6px 6px;
-    background: none;
-    border: 0;
-    border-radius: var(--radius-md);
-    color: var(--text);
-    text-align: left;
-    cursor: pointer;
-  }
-  li button:hover {
-    background: var(--surface-2);
-  }
-  .score {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    background: conic-gradient(var(--accent) var(--p), var(--surface-3) 0);
-    color: var(--text);
-    font-size: 10.5px;
-    font-weight: 700;
-    position: relative;
-  }
-  .score::before {
-    content: '';
-    position: absolute;
-    inset: 3px;
-    border-radius: 50%;
-    background: var(--surface-1);
-  }
-  .score b {
-    position: relative;
-  }
-  .text {
-    display: grid;
-    min-width: 0;
-    font-size: 12px;
-  }
-  .text strong,
-  .artist,
-  .why {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .artist {
-    color: var(--text-muted);
-  }
-  .why {
-    color: var(--text-dim);
-    font-size: 11px;
-  }
   .analyze {
     display: grid;
     gap: 6px;
@@ -321,5 +200,10 @@
     color: var(--accent);
     font-size: 12px;
     cursor: pointer;
+  }
+  progress {
+    width: 100%;
+    height: 6px;
+    accent-color: var(--accent);
   }
 </style>

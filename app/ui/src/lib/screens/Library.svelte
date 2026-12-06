@@ -8,6 +8,7 @@
   import FilenameDialog from '../components/library/FilenameDialog.svelte';
   import GenresDialog from '../components/library/GenresDialog.svelte';
   import HistoryDialog from '../components/library/HistoryDialog.svelte';
+  import SimilarDialog from '../components/library/SimilarDialog.svelte';
   import Inspector from '../components/library/Inspector.svelte';
   import Sidebar from '../components/library/Sidebar.svelte';
   import TrackTable from '../components/library/TrackTable.svelte';
@@ -18,6 +19,7 @@
   import { fmt, t } from '../i18n';
   import { ipc, onArtworkDone, onBpmEvents, onEnergyEvents, onKeyEvents, type SourceStatus } from '../ipc';
   import { go } from '../stores/router.svelte';
+  import { maybeAutoAnalyze } from '../stores/analysis.svelte';
   import type { TrackRow } from '../ipc';
   import {
     DIVIDER,
@@ -83,6 +85,7 @@
   onMount(() => {
     void initLibrary();
     maybeStartTour();
+    void maybeAutoAnalyze();
     void ipc
       .relocateSources()
       .then((s) => (sources = s))
@@ -123,7 +126,7 @@
   /** Atalhos da biblioteca (spec §10.2). Dentro de campos de texto, o navegador cuida. */
   function onkeydown(e: KeyboardEvent): void {
     const mod = e.ctrlKey || e.metaKey;
-    if (inField(e) || dialogs.history || filenameOpen || dialogs.genres) return;
+    if (inField(e) || dialogs.history || filenameOpen || dialogs.genres || dialogs.similar) return;
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       void (e.shiftKey ? redo() : undo());
@@ -317,6 +320,10 @@
 
 {#if dialogs.history}
   <HistoryDialog row={dialogs.history} onclose={() => (dialogs.history = null)} />
+{/if}
+
+{#if dialogs.similar}
+  <SimilarDialog rows={dialogs.similar} onclose={() => (dialogs.similar = null)} />
 {/if}
 
 <style>
