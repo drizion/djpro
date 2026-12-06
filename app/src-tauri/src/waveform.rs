@@ -68,8 +68,11 @@ pub(crate) fn track_audio_path(
     let file = state
         .with_db(|c| query::track_file(c, id))?
         .ok_or_else(|| IpcError::not_found("faixa sem arquivo"))?;
+    // A pasta de músicas pode estar guardada como `..\musicas` (relativa ao `.djpro`); o protocolo
+    // `asset:` recusa qualquer `..`, então o caminho vai limpo para a interface.
+    let path = djpro_core::workspace::clean_path(&file.path);
     app.asset_protocol_scope()
-        .allow_file(&file.path)
+        .allow_file(&path)
         .map_err(|e| IpcError::internal(&e.to_string()))?;
-    Ok(file.path.to_string_lossy().into_owned())
+    Ok(path.to_string_lossy().into_owned())
 }
