@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Miniatura para redes sociais (1200x630)</title>
+<!-- Modelo da imagem docs/site/og-image.png. Gerada por scripts/gerar-imagens-do-site.mjs.
+     Fica nos 1200x630 que Facebook, WhatsApp, LinkedIn, Telegram e Discord esperam e dentro
+     dos 300 KB que o WhatsApp aceita. O conteúdo importante fica longe das bordas, porque o
+     X corta um pouco no alto e embaixo e o WhatsApp corta nas laterais em prévias pequenas. -->
+<style>
+  @font-face { font-family: 'Inter Tight'; font-weight: 400 700; src: url(../../docs/site/fonts/inter-tight-latin-var.woff2) format('woff2'); }
+  @font-face { font-family: 'JetBrains Mono'; font-weight: 400 500; src: url(../../docs/site/fonts/jetbrains-mono-latin-var.woff2) format('woff2'); }
+  :root { --bg: #0E0F12; --surface: #16181D; --border: #2A2E37; --text: #E7E9EE; --muted: #9AA0B0; --accent: #FF6A1A; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; background: var(--bg); }
+  body { position: relative; font-family: 'Inter Tight', system-ui, sans-serif; color: var(--text); }
+  /* brilho discreto atrás da waveform, sem gradiente chamativo */
+  .glow { position: absolute; left: 0; right: 0; top: 380px; height: 250px; background: radial-gradient(60% 100% at 50% 100%, rgba(255,106,26,0.14), rgba(255,106,26,0) 70%); }
+  .brand { position: absolute; left: 72px; top: 52px; display: flex; align-items: center; gap: 16px; font-size: 34px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand svg { width: 48px; height: 48px; display: block; }
+  .tag { position: absolute; right: 72px; top: 58px; font-family: 'JetBrains Mono', monospace; font-size: 20px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); border: 1.5px solid var(--border); background: var(--surface); border-radius: 999px; padding: 8px 18px; }
+  h1 { position: absolute; left: 72px; top: 132px; width: 1000px; font-size: 92px; line-height: 1; letter-spacing: -0.035em; font-weight: 700; }
+  h1 em { font-style: normal; color: var(--accent); }
+  p.sub { position: absolute; left: 72px; top: 350px; width: 1056px; font-size: 30px; line-height: 1.35; color: var(--muted); white-space: nowrap; }
+  #wave { position: absolute; left: 72px; top: 428px; width: 1056px; height: 112px; }
+  .foot { position: absolute; left: 72px; right: 72px; top: 556px; display: flex; justify-content: space-between; align-items: center; font-family: 'JetBrains Mono', monospace; font-size: 22px; }
+  .foot .os { color: var(--text); letter-spacing: 0.02em; }
+  .foot .os i { font-style: normal; color: var(--accent); padding: 0 10px; }
+  .foot .url { color: var(--accent); font-weight: 500; }
+</style>
+</head>
+<body>
+  <div class="glow"></div>
+  <div class="brand">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5.5" fill="#FF6A1A"/><g fill="#0E0F12"><rect x="5" y="9" width="2" height="6" rx="1"/><rect x="9" y="6" width="2" height="12" rx="1"/><rect x="13" y="4" width="2" height="16" rx="1"/><rect x="17" y="8" width="2" height="8" rx="1"/></g></svg>
+    <span>DJPro</span>
+  </div>
+  <div class="tag">Software livre</div>
+  <h1>Sua biblioteca de DJ <em>pronta</em> para o set.</h1>
+  <p class="sub">BPM, tom e energia automáticos. Triagem pelo teclado. Pronto para o XDJ.</p>
+  <svg id="wave" viewBox="0 0 1056 112" aria-hidden="true"></svg>
+  <div class="foot">
+    <div class="os">Windows<i>·</i>macOS<i>·</i>Linux</div>
+    <div class="url">djpro.drizion.com</div>
+  </div>
+<script>
+  // Waveform em três bandas (graves, médios, agudos), as mesmas cores do app. Determinística:
+  // a imagem sai igual em toda execução.
+  const svg = document.getElementById('wave');
+  const N = 88, W = 1056, H = 112, step = W / N, bar = step - 5;
+  const rnd = (i) => { const x = Math.sin(i * 12.9898) * 43758.5453; return x - Math.floor(x); };
+  let out = '';
+  for (let i = 0; i < N; i++) {
+    const phrase = 0.55 + 0.45 * Math.sin(i * 0.21) * Math.cos(i * 0.07 + 1);
+    const hit = i % 4 === 0 ? 1 : 0.62 + 0.3 * rnd(i);
+    const amp = Math.max(0.16, Math.min(1, phrase * hit + 0.12 * rnd(i + 99)));
+    const h = amp * H;
+    const x = i * step + 2.5;
+    const layer = (frac, color, op) => {
+      const lh = Math.max(4, h * frac);
+      out += `<rect x="${x.toFixed(1)}" y="${((H - lh) / 2).toFixed(1)}" width="${bar.toFixed(1)}" height="${lh.toFixed(1)}" rx="${(bar / 2).toFixed(1)}" fill="${color}" opacity="${op}"/>`;
+    };
+    layer(1.0, '#2E7CF6', 0.95);
+    layer(0.66, '#F2A93B', 0.95);
+    layer(0.32, '#F4F4F4', 0.95);
+  }
+  // cabeça de reprodução em laranja
+  const px = 470;
+  out += `<rect x="${px}" y="-4" width="3" height="${H + 8}" rx="1.5" fill="#FF6A1A"/>`;
+  svg.innerHTML = out;
+</script>
+</body>
+</html>

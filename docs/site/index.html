@@ -3,13 +3,128 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Baixar o DJPro</title>
-<meta name="description" content="DJPro: gerenciador de biblioteca de músicas para DJs. Baixe para Windows, macOS e Linux.">
+<title>DJPro | Gerenciador de biblioteca de músicas para DJs</title>
+<meta name="description" content="Organize sua biblioteca de DJ: BPM, tom e energia automáticos, triagem pelo teclado e pendrive pronto para o XDJ. Software livre para Windows, macOS e Linux.">
+<link rel="canonical" href="https://djpro.drizion.com/">
+<link rel="alternate" hreflang="pt-BR" href="https://djpro.drizion.com/">
+<link rel="alternate" hreflang="x-default" href="https://djpro.drizion.com/">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 <meta name="theme-color" content="#0E0F12">
-<link rel="icon" href="../media/logo.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<meta name="color-scheme" content="dark">
+<meta name="application-name" content="DJPro">
+<meta name="apple-mobile-web-app-title" content="DJPro">
+<meta name="format-detection" content="telephone=no">
+<meta name="author" content="drizion">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DJPro">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:url" content="https://djpro.drizion.com/">
+<meta property="og:title" content="DJPro | Sua biblioteca de músicas pronta para o set">
+<meta property="og:description" content="BPM, tom e energia automáticos, triagem pelo teclado e pendrive pronto para o XDJ. Software livre para Windows, macOS e Linux.">
+<meta property="og:image" content="https://djpro.drizion.com/og-image.png">
+<meta property="og:image:secure_url" content="https://djpro.drizion.com/og-image.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="DJPro: sua biblioteca de DJ pronta para o set. BPM, tom e energia automáticos. Windows, macOS e Linux.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="DJPro | Sua biblioteca de músicas pronta para o set">
+<meta name="twitter:description" content="BPM, tom e energia automáticos, triagem pelo teclado e pendrive pronto para o XDJ. Software livre para Windows, macOS e Linux.">
+<meta name="twitter:image" content="https://djpro.drizion.com/og-image.png">
+<meta name="twitter:image:alt" content="DJPro: sua biblioteca de DJ pronta para o set. BPM, tom e energia automáticos. Windows, macOS e Linux.">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/inter-tight-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+<script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://djpro.drizion.com/#site",
+      "url": "https://djpro.drizion.com/",
+      "name": "DJPro",
+      "inLanguage": "pt-BR"
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://djpro.drizion.com/#pagina",
+      "url": "https://djpro.drizion.com/",
+      "name": "DJPro | Gerenciador de biblioteca de músicas para DJs",
+      "description": "Organize sua biblioteca de DJ: BPM, tom e energia automáticos, triagem pelo teclado e pendrive pronto para o XDJ. Software livre para Windows, macOS e Linux.",
+      "inLanguage": "pt-BR",
+      "isPartOf": { "@id": "https://djpro.drizion.com/#site" },
+      "about": { "@id": "https://djpro.drizion.com/#app" },
+      "primaryImageOfPage": { "@type": "ImageObject", "url": "https://djpro.drizion.com/og-image.png", "width": 1200, "height": 630 }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://djpro.drizion.com/#app",
+      "name": "DJPro",
+      "description": "Gerenciador de biblioteca de músicas para DJs: detecta BPM, tom e energia, classifica faixa por faixa pelo teclado, converte para o formato do XDJ e exporta para o pendrive.",
+      "url": "https://djpro.drizion.com/",
+      "applicationCategory": "MultimediaApplication",
+      "operatingSystem": "Windows 10, Windows 11, macOS 12+, Linux",
+      "inLanguage": "pt-BR",
+      "isAccessibleForFree": true,
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "downloadUrl": "https://github.com/drizion/djpro/releases",
+      "codeRepository": "https://github.com/drizion/djpro",
+      "image": "https://djpro.drizion.com/og-image.png",
+      "screenshot": [
+        "https://djpro.drizion.com/media/02-biblioteca.png",
+        "https://djpro.drizion.com/media/04-garimpo.png",
+        "https://djpro.drizion.com/media/06-exportacao.png"
+      ],
+      "featureList": [
+        "BPM, tom em Camelot e energia automáticos",
+        "Garimpo: triagem de uma faixa por vez, quase só pelo teclado",
+        "Hot cues, cues de memória e loops na waveform",
+        "Busca de DJ com sintaxe, como bpm:124-128 genero:house nota>=3",
+        "Detecção de duplicatas e sugestão de faixas parecidas",
+        "Conversão para MP3 320 compatível com XDJ e exportação para pendrive"
+      ],
+      "author": { "@type": "Person", "name": "drizion", "url": "https://github.com/drizion" },
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "BRL", "availability": "https://schema.org/InStock" }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://djpro.drizion.com/#perguntas",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "O DJPro é gratuito?",
+          "acceptedAnswer": { "@type": "Answer", "text": "O download é gratuito. O DJPro é software livre, sob a GNU GPL v3 ou posterior: você pode usar, estudar, modificar e distribuir, desde que qualquer versão distribuída continue sob a mesma licença e com o código-fonte aberto." }
+        },
+        {
+          "@type": "Question",
+          "name": "O DJPro apaga ou altera meus arquivos?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Nada é apagado às escuras. Toda alteração fica no histórico e pode ser desfeita, e excluir manda o arquivo para a lixeira do sistema." }
+        },
+        {
+          "@type": "Question",
+          "name": "O DJPro funciona com o Rekordbox e com o XDJ?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Para o XDJ, o DJPro converte as faixas para MP3 320 compatível e exporta para o pendrive nas pastas e nomes que você desenhar, copiando só o que mudou. A sincronização guiada com o Rekordbox está em desenvolvimento e aparece como “Em breve”; o DJPro nunca escreve nos arquivos do Rekordbox." }
+        },
+        {
+          "@type": "Question",
+          "name": "Quais sistemas são compatíveis?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Windows 10 e 11 (64 bits e ARM), macOS 12 ou mais novo (Apple Silicon e Intel) e Linux (AppImage, .deb e .rpm)." }
+        },
+        {
+          "@type": "Question",
+          "name": "O DJPro se atualiza sozinho?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Sim. O app avisa de versões novas e se atualiza pelas Releases do GitHub. Instalações por .deb ou .rpm são atualizadas pelo gerenciador de pacotes do sistema." }
+        }
+      ]
+    }
+  ]
+}</script>
+<style>
+  @font-face { font-family: 'Inter Tight'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(fonts/inter-tight-latin-var.woff2) format('woff2'); }
+  @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400 500; font-display: swap; src: url(fonts/jetbrains-mono-latin-var.woff2) format('woff2'); }
+</style>
 <style>
   /* Mesmas cores do tema "Estúdio Escuro" do app (app/ui/src/lib/themes/builtin.ts). */
   :root {
@@ -110,6 +225,17 @@
   .steps .d { font-size: 15px; line-height: 1.5; color: var(--text-muted); }
   .card b { color: var(--text); font-weight: 600; }
 
+  /* Perguntas frequentes */
+  .faq { display: flex; flex-direction: column; border-top: 1px solid var(--border); max-width: 860px; }
+  .faq details { border-bottom: 1px solid var(--border); }
+  .faq summary { list-style: none; cursor: pointer; padding: 22px 4px; font-size: 19px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: '+'; font-family: var(--font-mono); font-size: 22px; color: var(--accent); flex: none; }
+  .faq details[open] summary::after { content: '–'; }
+  .faq summary:hover { color: var(--accent-hover); }
+  .faq summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .faq details p { padding: 0 4px 24px; font-size: 16px; line-height: 1.6; color: var(--text-muted); max-width: 720px; }
+
   /* Confiança e rodapé */
   .trust { margin-top: 120px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 44px; display: flex; flex-wrap: wrap; gap: 40px; }
   .trust > div { flex: 1 1 300px; display: flex; flex-direction: column; gap: 10px; }
@@ -148,7 +274,7 @@
 <main>
   <section class="wrap hero">
     <div class="pill">Versão <span data-versao>0.1.6</span> · pré-lançamento</div>
-    <h1>Sua biblioteca pronta para o set.</h1>
+    <h1>Sua biblioteca de DJ pronta para o set.</h1>
     <p class="sub">Escaneie suas pastas, descubra BPM, tom e energia, classifique faixa por faixa quase só com o teclado e leve tudo para o pendrive. Do download ao XDJ, sem planilha e sem dor de cabeça.</p>
     <div class="cta">
       <a class="btn" id="hero-baixar" href="https://github.com/drizion/djpro/releases">
@@ -161,7 +287,7 @@
   </section>
 
   <div class="wrap" style="padding-top:40px">
-    <div class="shot"><img src="../media/02-biblioteca.png" alt="Biblioteca do DJPro com tabela de faixas, gêneros e pastas" width="1600" height="1000"></div>
+    <div class="shot"><img src="../media/02-biblioteca.png" alt="Biblioteca do DJPro com tabela de faixas, gêneros e pastas" width="1600" height="1125" fetchpriority="high"></div>
   </div>
 
   <section class="wrap section" id="recursos">
@@ -179,11 +305,11 @@
     </div>
     <div class="shots" style="padding-top:0">
       <figure>
-        <div class="shot sm"><img src="../media/04-garimpo.png" alt="Modo Garimpo com waveform, nota, gênero e BPM" loading="lazy" width="1600" height="1000"></div>
+        <div class="shot sm"><img src="../media/04-garimpo.png" alt="Modo Garimpo com waveform, nota, gênero e BPM" loading="lazy" decoding="async" width="1600" height="1125"></div>
         <figcaption><b>Garimpo.</b> Waveform com grade, hot cues, nota e gênero pelo teclado.</figcaption>
       </figure>
       <figure>
-        <div class="shot sm"><img src="../media/06-exportacao.png" alt="Exportação com construtor de pastas e prévia ao vivo" loading="lazy" width="1600" height="1000"></div>
+        <div class="shot sm"><img src="../media/06-exportacao.png" alt="Exportação com construtor de pastas e prévia ao vivo" loading="lazy" decoding="async" width="1600" height="1125"></div>
         <figcaption><b>Exportação sob medida.</b> Monte a estrutura de pastas e o nome do arquivo e veja a prévia ao vivo.</figcaption>
       </figure>
     </div>
@@ -246,6 +372,35 @@
       <div><div class="n">1</div><div class="t">Instale</div><div class="d">No Windows a instalação é por usuário e não pede administrador.</div></div>
       <div><div class="n">2</div><div class="t">Crie uma área de trabalho</div><div class="d">Ao abrir o DJPro pela primeira vez, um assistente cria o arquivo .djpro da sua biblioteca.</div></div>
       <div><div class="n">3</div><div class="t">Escolha suas pastas</div><div class="d">Em minutos você tem a biblioteca analisada.</div></div>
+    </div>
+  </section>
+
+  <section class="wrap section" id="perguntas">
+    <div class="head">
+      <div class="eyebrow">Perguntas frequentes</div>
+      <h2>O que quem toca costuma perguntar.</h2>
+    </div>
+    <div class="faq">
+      <details>
+        <summary>O DJPro é gratuito?</summary>
+        <p>O download é gratuito. O DJPro é software livre, sob a GNU GPL v3 ou posterior: você pode usar, estudar, modificar e distribuir, desde que qualquer versão distribuída continue sob a mesma licença e com o código-fonte aberto.</p>
+      </details>
+      <details>
+        <summary>O DJPro apaga ou altera meus arquivos?</summary>
+        <p>Nada é apagado às escuras. Toda alteração fica no histórico e pode ser desfeita, e excluir manda o arquivo para a lixeira do sistema.</p>
+      </details>
+      <details>
+        <summary>O DJPro funciona com o Rekordbox e com o XDJ?</summary>
+        <p>Para o XDJ, o DJPro converte as faixas para MP3 320 compatível e exporta para o pendrive nas pastas e nomes que você desenhar, copiando só o que mudou. A sincronização guiada com o Rekordbox está em desenvolvimento e aparece como “Em breve”; o DJPro nunca escreve nos arquivos do Rekordbox.</p>
+      </details>
+      <details>
+        <summary>Quais sistemas são compatíveis?</summary>
+        <p>Windows 10 e 11 (64 bits e ARM), macOS 12 ou mais novo (Apple Silicon e Intel) e Linux (AppImage, .deb e .rpm).</p>
+      </details>
+      <details>
+        <summary>O DJPro se atualiza sozinho?</summary>
+        <p>Sim. O app avisa de versões novas e se atualiza pelas Releases do GitHub. Instalações por .deb ou .rpm são atualizadas pelo gerenciador de pacotes do sistema.</p>
+      </details>
     </div>
   </section>
 

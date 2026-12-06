@@ -1,6 +1,6 @@
 name: Site
 
-# Publica a página de download (docs/site) no GitHub Pages.
+# Confere e publica a página de download (docs/site) no GitHub Pages.
 # Requer, uma vez: Settings → Pages → Source: "GitHub Actions".
 on:
   push:
@@ -8,21 +8,42 @@ on:
     paths:
       - docs/site/**
       - docs/media/**
+      - scripts/verificar-site.test.mjs
+      - .github/workflows/site.yml
+  pull_request:
+    paths:
+      - docs/site/**
+      - docs/media/**
+      - scripts/verificar-site.test.mjs
       - .github/workflows/site.yml
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
-  publicar:
+  verificar:
+    name: Conferir SEO e miniaturas
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test scripts/verificar-site.test.mjs
+
+  publicar:
+    name: Publicar no Pages
+    needs: verificar
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -33,6 +54,7 @@ jobs:
       - name: Montar o site
         run: |
           mkdir -p _site/media
+          cp -r docs/site/. _site/
           sed 's#\.\./media/#media/#g' docs/site/index.html > _site/index.html
           cp docs/media/*.png _site/media/
       - uses: actions/configure-pages@v5
