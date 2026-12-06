@@ -127,9 +127,12 @@ jobs:
         with:
           targets: ${{ matrix.rust_targets || matrix.target }}
 
+      # Só lê o cache: quem o grava é o workflow "Aquecer cache da release", na `main`. Um cache
+      # salvo aqui ficaria preso à ref do tag e nenhuma outra versão o reaproveitaria.
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.target }}
+          save-if: false
 
       - name: Dependências do Tauri (Linux)
         if: runner.os == 'Linux'
