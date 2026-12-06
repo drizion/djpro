@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn track_without_file_name_is_rejected() {
-        let r = compose(&input_with(vec![track(9, "A", "C:/")]));
+        let r = compose(&input_with(vec![track(9, "A", "/")]));
         assert_eq!(r.unwrap_err(), ComposeError::NoFileName(9));
     }
 
