@@ -185,10 +185,30 @@ fn before_send(
         return None;
     }
 
+    clean_event(&mut event);
+    Some(event)
+}
+
+/// Tira do evento tudo o que identifica o DJ, a máquina ou a biblioteca. Mexe em **todos** os
+/// campos do evento que aceitam texto livre: a camada do `tracing` e o SDK preenchem threads,
+/// módulos e imagens de depuração além da exceção, e ali ficam caminhos como
+/// `C:\Users\<usuário>\AppData\...\djpro-app.exe`.
+fn clean_event(event: &mut sentry::protocol::Event<'static>) {
+    use sentry::protocol::{Context, DebugImage};
+
     event.user = None;
     event.server_name = None;
-    if let Some(m) = event.message.as_mut() {
-        *m = scrub(m);
+    event.request = None;
+    event.breadcrumbs.values.clear();
+    for text in [
+        &mut event.message,
+        &mut event.culprit,
+        &mut event.transaction,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        *text = scrub(text);
     }
     if let Some(l) = event.logentry.as_mut() {
         l.message = scrub(&l.message);
@@ -202,23 +222,51 @@ fn before_send(
         if let Some(v) = ex.value.as_mut() {
             *v = scrub(v);
         }
-        if let Some(st) = ex.stacktrace.as_mut() {
-            for f in &mut st.frames {
-                // Sem o caminho da máquina de quem compilou nem dos arquivos do usuário.
-                f.abs_path = None;
-                f.pre_context.clear();
-                f.post_context.clear();
-                f.context_line = None;
-                f.vars.clear();
-            }
+        if let Some(m) = ex.module.as_mut() {
+            *m = scrub(m);
         }
+        if let Some(mech) = ex.mechanism.as_mut() {
+            if let Some(d) = mech.description.as_mut() {
+                *d = scrub(d);
+            }
+            mech.data.values_mut().for_each(scrub_value);
+        }
+        scrub_stacktrace(ex.stacktrace.as_mut());
+        scrub_stacktrace(ex.raw_stacktrace.as_mut());
+    }
+    scrub_stacktrace(event.stacktrace.as_mut());
+    for th in &mut event.threads.values {
+        if let Some(n) = th.name.as_mut() {
+            *n = scrub(n);
+        }
+        scrub_stacktrace(th.stacktrace.as_mut());
+        scrub_stacktrace(th.raw_stacktrace.as_mut());
+    }
+    // Bibliotecas carregadas (para simbolizar): só o nome do arquivo, sem a pasta do usuário.
+    for image in &mut event.debug_meta.to_mut().images {
+        match image {
+            DebugImage::Apple(i) => i.name = file_name_only(&i.name),
+            DebugImage::Symbolic(i) => {
+                i.name = file_name_only(&i.name);
+                i.debug_file = i.debug_file.take().map(|f| file_name_only(&f));
+            }
+            DebugImage::Wasm(i) => {
+                i.name = file_name_only(&i.name);
+                i.code_file = file_name_only(&i.code_file);
+                i.debug_file = i.debug_file.take().map(|f| file_name_only(&f));
+            }
+            DebugImage::Proguard(_) => {}
+        }
+    }
+    for v in event.modules.values_mut() {
+        *v = scrub(v);
     }
     // Nome do dispositivo e do usuário do SO não saem.
     event.contexts.remove("device");
     // Os campos do `tracing` (ex.: `file = ...`) viram contexto, extras e etiquetas: tudo passa
     // pelo filtro de caminhos.
     for ctx in event.contexts.values_mut() {
-        if let sentry::protocol::Context::Other(map) = ctx {
+        if let Context::Other(map) = ctx {
             for v in map.values_mut() {
                 scrub_value(v);
             }
@@ -230,7 +278,34 @@ fn before_send(
     for v in event.tags.values_mut() {
         *v = scrub(v);
     }
-    Some(event)
+}
+
+/// Só o nome do arquivo, sem a pasta (`C:\Users\ana\AppData\...\djpro-app.exe` → `djpro-app.exe`).
+fn file_name_only(path: &str) -> String {
+    scrub(path.rsplit(['\\', '/']).next().unwrap_or(path))
+}
+
+/// Limpa os frames de uma pilha: sem caminho completo, código-fonte nem variáveis; o pacote e o
+/// arquivo ficam só com o nome.
+fn scrub_stacktrace(stacktrace: Option<&mut sentry::protocol::Stacktrace>) {
+    let Some(st) = stacktrace else { return };
+    for f in &mut st.frames {
+        // Sem o caminho da máquina de quem compilou nem dos arquivos do usuário.
+        f.abs_path = None;
+        f.pre_context.clear();
+        f.post_context.clear();
+        f.context_line = None;
+        f.vars.clear();
+        for text in [&mut f.package, &mut f.filename].into_iter().flatten() {
+            *text = file_name_only(text);
+        }
+        for text in [&mut f.function, &mut f.symbol, &mut f.module]
+            .into_iter()
+            .flatten()
+        {
+            *text = scrub(text);
+        }
+    }
 }
 
 /// Aplica [`scrub`] a todo texto dentro de um valor JSON.
@@ -244,14 +319,93 @@ fn scrub_value(v: &mut sentry::protocol::Value) {
     }
 }
 
+/// Extensões que costumam fechar um caminho de arquivo (música, capa, biblioteca, listas).
+const EXTENSIONS: [&str; 26] = [
+    ".mp3", ".wav", ".flac", ".aiff", ".aif", ".m4a", ".m4b", ".mp4", ".ogg", ".opus", ".aac",
+    ".wma", ".alac", ".ape", ".wv", ".jpg", ".jpeg", ".png", ".m3u", ".m3u8", ".xml", ".nml",
+    ".json", ".djpro", ".db", ".sqlite",
+];
+
+/// O texto termina numa extensão conhecida?
+fn ends_with_extension(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    EXTENSIONS.iter().any(|e| lower.ends_with(e))
+}
+
+/// Há, na mesma linha, uma extensão conhecida mais adiante? Se há, um espaço depois de `,`, `)` ou
+/// `.` ainda é parte do nome do arquivo ("Artista, Outro - Faixa (DJ X).mp3").
+fn extension_ahead(rest: &[char]) -> bool {
+    let line: String = rest
+        .iter()
+        .take_while(|c| !matches!(c, '\n' | '\r' | '"'))
+        .collect::<String>()
+        .to_lowercase();
+    EXTENSIONS.iter().any(|e| {
+        line.match_indices(e).any(|(pos, _)| {
+            line[pos + e.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_alphanumeric())
+        })
+    })
+}
+
+/// Fim (exclusivo) de um caminho que começa logo depois de uma aspa de abertura, se a de
+/// fechamento existe na mesma linha. Dentro das aspas vale tudo: nome de arquivo tem vírgula,
+/// parêntese e apóstrofo. A aspa simples ou crase só fecha se não for seguida de letra ou número
+/// (senão é o apóstrofo de "MC's").
+fn quoted_end(chars: &[char], start: usize, quote: char) -> Option<usize> {
+    for (j, &c) in chars.iter().enumerate().skip(start) {
+        if matches!(c, '\n' | '\r') {
+            return None;
+        }
+        if c == quote {
+            let strict = quote == '"';
+            if strict || chars.get(j + 1).is_none_or(|n| !n.is_alphanumeric()) {
+                return Some(j);
+            }
+        }
+    }
+    None
+}
+
+/// Fim (exclusivo) de um caminho sem aspas. Na dúvida, o caminho é mais longo: é melhor esconder
+/// uma palavra a mais do que deixar sobrar um pedaço de nome de música.
+fn unquoted_end(chars: &[char], start: usize) -> usize {
+    let mut j = start;
+    while j < chars.len() {
+        let c = chars[j];
+        let apostrophe_in_name = c == '\'' && chars.get(j + 1).is_some_and(|n| n.is_alphanumeric());
+        if matches!(c, '"' | '\n' | '\r' | '<' | '>' | '|' | '`')
+            || (c == '\'' && !apostrophe_in_name)
+        {
+            break;
+        }
+        if c.is_whitespace() {
+            let so_far: String = chars[start..j].iter().collect();
+            if so_far.ends_with(':') {
+                // Os dois pontos já são da mensagem que vem depois do caminho.
+                return j - 1;
+            }
+            if ends_with_extension(&so_far) {
+                break;
+            }
+            if so_far.ends_with([',', ';', ')', '.']) && !extension_ahead(&chars[j..]) {
+                break;
+            }
+        }
+        j += 1;
+    }
+    j
+}
+
 /// Troca caminhos de arquivo por `<caminho>`.
 ///
-/// Reconhece `C:\…`, `C:/…`, `\\servidor\…` e `/pasta/…` (com ao menos dois níveis). O caminho
-/// termina em aspas, quebra de linha ou, se já acabou numa extensão conhecida, no espaço.
+/// Reconhece `C:\…`, `C:/…`, `\\servidor\…` e `/pasta/…` (com ao menos dois níveis). Entre aspas, o
+/// caminho vai até a aspa que fecha, seja qual for o nome do arquivo. Sem aspas, termina numa
+/// extensão conhecida, em `:` ou onde o texto muda de assunto; vírgula, parêntese e ponto no meio
+/// do nome não o encerram enquanto houver uma extensão logo adiante.
 pub(crate) fn scrub(text: &str) -> String {
-    const EXTENSIONS: [&str; 10] = [
-        ".mp3", ".wav", ".flac", ".aiff", ".aif", ".m4a", ".ogg", ".djpro", ".db", ".sqlite",
-    ];
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
@@ -271,24 +425,14 @@ pub(crate) fn scrub(text: &str) -> String {
                 .take_while(|c| !c.is_whitespace())
                 .any(|&c| c == '/');
         if windows_drive || unc || unix {
-            let mut j = i;
-            while j < chars.len() {
-                let c = chars[j];
-                if matches!(c, '"' | '\'' | '\n' | '\r' | '<' | '>' | '|' | '`') {
-                    break;
-                }
-                if c.is_whitespace() {
-                    let so_far: String = chars[i..j].iter().collect::<String>().to_lowercase();
-                    if EXTENSIONS.iter().any(|e| so_far.ends_with(e))
-                        || so_far.ends_with([':', ',', ';', ')'])
-                    {
-                        break;
-                    }
-                }
-                j += 1;
+            let end = if matches!(prev, '"' | '\'' | '`') {
+                quoted_end(&chars, i, prev)
+            } else {
+                None
             }
+            .unwrap_or_else(|| unquoted_end(&chars, i));
             out.push_str("<caminho>");
-            i = j;
+            i = end.max(i + 1);
         } else {
             out.push(chars[i]);
             i += 1;
@@ -392,6 +536,135 @@ mod tests {
             out.tags.get("arquivo").map(String::as_str),
             Some("<caminho>")
         );
+    }
+
+    // Os nomes abaixo são inventados; o formato imita o que o Tauri e o app registram.
+
+    #[test]
+    fn scrub_quoted_path_goes_to_the_closing_quote() {
+        // Vírgula, parêntese e ponto no nome do arquivo não encerram o caminho.
+        assert_eq!(
+            scrub(
+                r#"asset protocol path "C:\Users\ana\Musicas\Banda A, Banda B - Faixa (Mix).mp3" is not valid: x"#
+            ),
+            r#"asset protocol path "<caminho>" is not valid: x"#
+        );
+        // Apóstrofo no nome ("MC's") não encerra o caminho.
+        assert_eq!(
+            scrub(r#"erro "C:\Users\ana\Musicas\MC's Dupla - Faixa Nova.mp3" aqui"#),
+            r#"erro "<caminho>" aqui"#
+        );
+        assert_eq!(
+            scrub(r#"erro "/home/ana/musicas/Banda A, Banda B - Faixa (Mix).mp3" aqui"#),
+            r#"erro "<caminho>" aqui"#
+        );
+    }
+
+    #[test]
+    fn scrub_single_quoted_path_ignores_apostrophes_in_the_name() {
+        assert_eq!(
+            scrub(r"falhou em 'C:\Users\ana\Musicas\MC's Dupla, Banda B.mp3' depois"),
+            "falhou em '<caminho>' depois"
+        );
+        assert_eq!(
+            scrub(r"falhou em 'C:\Users\ana\Musicas\Faixa.mp3'"),
+            "falhou em '<caminho>'"
+        );
+    }
+
+    #[test]
+    fn scrub_unquoted_path_keeps_names_with_commas_and_parentheses() {
+        assert_eq!(
+            scrub(r"falha em C:\Users\ana\Musicas\Banda A, Banda B - Faixa (Mix).mp3 ao ler"),
+            "falha em <caminho> ao ler"
+        );
+        // O valor inteiro de um campo é só o caminho.
+        assert_eq!(
+            scrub(r"C:\Users\ana\Musicas\Banda A, Banda B - Faixa (Mix).mp3"),
+            "<caminho>"
+        );
+        assert_eq!(
+            scrub(r"ler C:\Users\ana\Musicas\MC's Dupla - Faixa.wav agora"),
+            "ler <caminho> agora"
+        );
+        // Dois pontos depois do caminho encerram: é a mensagem de erro que vem em seguida.
+        assert_eq!(
+            scrub(r"C:\Users\ana\Musicas\Faixa.mp3: arquivo não encontrado"),
+            "<caminho>: arquivo não encontrado"
+        );
+    }
+
+    #[test]
+    fn same_error_for_different_tracks_collapses_to_one_message() {
+        let a = scrub(r#"path "C:\Users\ana\Musicas\Banda A, Faixa Um (Mix).mp3" is not valid"#);
+        let b = scrub(r#"path "C:\Users\ana\Musicas\MC's Dupla - Faixa Dois.mp3" is not valid"#);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn clean_event_hides_user_name_in_threads_and_images() {
+        use sentry::protocol::{
+            DebugImage, Event, Frame, Stacktrace, SymbolicDebugImage, Thread, Values,
+        };
+        let exe = r"C:\Users\ana\AppData\Local\DJPro\djpro-app.exe";
+        let frame = |package: &str| Frame {
+            package: Some(package.into()),
+            filename: Some(r"C:\Users\ana\.cargo\registry\src\x\lib.rs".into()),
+            abs_path: Some(r"C:\Users\ana\.cargo\registry\src\x\lib.rs".into()),
+            function: Some("djpro::scan::run".into()),
+            ..Frame::default()
+        };
+        let stack = || Stacktrace {
+            frames: vec![frame(exe), frame(r"C:\Windows\SYSTEM32\ntdll.dll")],
+            ..Stacktrace::default()
+        };
+        let mut event = Event {
+            threads: Values::from(vec![Thread {
+                name: Some("tokio-rt-worker".into()),
+                stacktrace: Some(stack()),
+                raw_stacktrace: Some(stack()),
+                ..Thread::default()
+            }]),
+            stacktrace: Some(stack()),
+            culprit: Some(r"em C:\Users\ana\Musicas\a.mp3".into()),
+            ..Event::default()
+        };
+        event
+            .debug_meta
+            .to_mut()
+            .images
+            .push(DebugImage::Symbolic(SymbolicDebugImage {
+                name: exe.into(),
+                arch: None,
+                image_addr: 0.into(),
+                image_size: 0,
+                image_vmaddr: 0.into(),
+                id: sentry::types::DebugId::default(),
+                code_id: None,
+                debug_file: Some(r"C:\Users\ana\build\djpro_app.pdb".into()),
+            }));
+        event.modules.insert("djpro".into(), exe.into());
+
+        clean_event(&mut event);
+
+        let json = serde_json::to_string(&event).expect("serializa");
+        for resto in ["Users", "AppData", ".cargo", "Musicas"] {
+            assert!(!json.contains(resto), "sobrou {resto}: {json}");
+        }
+        let frames = &event.threads.values[0]
+            .stacktrace
+            .as_ref()
+            .expect("pilha da thread")
+            .frames;
+        assert_eq!(frames[0].package.as_deref(), Some("djpro-app.exe"));
+        assert_eq!(frames[1].package.as_deref(), Some("ntdll.dll"));
+        assert_eq!(frames[0].filename.as_deref(), Some("lib.rs"));
+        assert_eq!(frames[0].function.as_deref(), Some("djpro::scan::run"));
+        assert_eq!(event.culprit.as_deref(), Some("em <caminho>"));
+        let Some(DebugImage::Symbolic(img)) = event.debug_meta.images.first() else {
+            panic!("imagem sumiu");
+        };
+        assert_eq!(img.name, "djpro-app.exe");
     }
 
     #[test]
