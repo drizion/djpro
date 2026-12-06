@@ -118,3 +118,22 @@ O que o app envia e como o DJ liga ou desliga está em `docs/PRIVACIDADE.md` (se
   são baixadas pelo próprio DJPro).
 - A atualização não é testada ponta a ponta no CI: confira com duas versões reais (instale a
   `0.1.x` mais recente e publique a seguinte) antes de anunciar.
+
+## 5. Página de download (djpro.drizion.com)
+
+A página fica em `docs/site` e é publicada no GitHub Pages pelo workflow **Site** (`.github/workflows/site.yml`)
+sempre que `docs/site` ou `docs/media` mudam na `main`. Ela lê a versão mais recente das Releases sozinha, então
+**lançar uma versão não exige editar a página**.
+
+- **Conferência**: `node --test scripts/verificar-site.test.mjs` (título, descrição, canônica, Open Graph, X,
+  JSON-LD, robots, sitemap, ícones e o limite de 300 KB da miniatura). Roda no CI de todo PR que mexe no site.
+- **Imagens** (miniatura `og-image.png`, ícones e `favicon.ico`): `node scripts/gerar-imagens-do-site.mjs`.
+  O texto da miniatura fica em `scripts/site/og.html`. Precisa de Chrome, Edge ou Chromium instalado
+  (ou `CHROME_PATH` apontando para ele).
+- **Fontes** (Inter Tight e JetBrains Mono, licença OFL) são servidas pelo próprio site em `docs/site/fonts`.
+- **Depois de mudar a miniatura**, as redes guardam a imagem antiga em cache. Para forçar a atualização, use o
+  [Depurador de Compartilhamento do Facebook](https://developers.facebook.com/tools/debug/) ("Coletar novamente"),
+  que também vale para Instagram e WhatsApp, e o [LinkedIn Post Inspector](https://www.linkedin.com/post-inspector/).
+  O X atualiza sozinho em poucas horas.
+- **Google e Bing**: cadastre `https://djpro.drizion.com/` no Search Console e no Bing Webmaster Tools e envie
+  `https://djpro.drizion.com/sitemap.xml`.
