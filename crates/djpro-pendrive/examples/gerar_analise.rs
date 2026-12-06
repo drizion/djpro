@@ -17,10 +17,10 @@ fn main() {
     let saida = args.next().expect("pasta de saída");
 
     let mut builder: Option<WaveformBuilder> = None;
-    let rate = djpro_audio::decode_mono(Path::new(&audio), |block, rate| {
+    let rate = djpro_audio::decode_interleaved(Path::new(&audio), |block, canais, rate| {
         builder
             .get_or_insert_with(|| WaveformBuilder::new(rate).unwrap())
-            .push(block);
+            .push_interleaved(block, canais);
     })
     .expect("decodificar");
     let ondas = builder.expect("áudio vazio").finish().unwrap();
@@ -41,6 +41,8 @@ fn main() {
         grid: &grade,
         cues: &[],
         waveforms: &ondas,
+        mp3_samples: djpro_pendrive::mp3::scan(&std::fs::read(&audio).unwrap())
+            .map(|i| i.total_samples()),
     });
     std::fs::create_dir_all(&saida).unwrap();
     for (nome, f) in [

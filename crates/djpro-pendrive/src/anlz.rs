@@ -153,6 +153,45 @@ impl BeatGrid {
         })
     }
 
+    /// Grade de andamento fixo, como a que o Rekordbox grava para quase todas as faixas.
+    ///
+    /// `downbeat_ms` é um tempo 1 (qualquer um: a grade se estende para trás e para a frente a
+    /// partir dele). Começa na primeira batida a partir de 0 ms (nas 1612 grades de andamento fixo
+    /// da exportação real a primeira batida cai sempre dentro do primeiro período) e vai até a
+    /// última batida que não passa de `duration_ms`. Os instantes saem do BPM exato, arredondados
+    /// para o milissegundo; o BPM gravado em cada batida tem só duas casas (`bpm × 100`), e por isso
+    /// uma conta feita só com ele desvia ~2 ms ao fim de 200 batidas.
+    #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "BPM limitado a 20–300 e instantes a partir de 0: as conversões cabem"
+    )]
+    pub fn constant(bpm: f64, downbeat_ms: f64, duration_ms: u32) -> Self {
+        if !(bpm.is_finite() && (20.0..=300.0).contains(&bpm)) {
+            return Self::default();
+        }
+        let tempo_x100 = (bpm * 100.0).round() as u16;
+        let period = 60_000.0 / bpm;
+        let first = ((-0.5 - downbeat_ms) / period).ceil();
+        let last = ((f64::from(duration_ms) - downbeat_ms) / period).floor();
+        let mut beats = Vec::new();
+        let mut k = first;
+        while k <= last {
+            // `k` é inteiro de valor pequeno; a conversão não perde nada.
+            beats.push(Beat {
+                number: (k as i64).rem_euclid(4) as u16 + 1,
+                tempo_x100,
+                time_ms: (downbeat_ms + k * period).round().max(0.0) as u32,
+            });
+            k += 1.0;
+        }
+        Self {
+            offset_ms: 0,
+            beats,
+        }
+    }
+
     /// Monta a seção `PQTZ`.
     #[must_use]
     pub fn to_section(&self) -> Section {
@@ -320,6 +359,19 @@ mod tests {
                 },
             ],
         }
+    }
+
+    #[test]
+    fn grade_constante_numera_a_partir_do_tempo_um() {
+        // 120 BPM = 500 ms por batida. O tempo 1 está em 1250 ms; duas batidas antes, em 250 ms,
+        // fica a primeira a partir de 0 e, contando para trás, é a de número 3.
+        let g = BeatGrid::constant(120.0, 1250.0, 3000);
+        let tempos: Vec<u32> = g.beats.iter().map(|b| b.time_ms).collect();
+        let numeros: Vec<u16> = g.beats.iter().map(|b| b.number).collect();
+        assert_eq!(tempos, [250, 750, 1250, 1750, 2250, 2750]);
+        assert_eq!(numeros, [3, 4, 1, 2, 3, 4]);
+        assert!(g.beats.iter().all(|b| b.tempo_x100 == 12000));
+        assert_eq!(BeatGrid::constant(0.0, 0.0, 1000), BeatGrid::default());
     }
 
     #[test]

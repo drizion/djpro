@@ -50,13 +50,24 @@ arquivos da exportação real.
     linhas do banco do Rekordbox (nem por slot, nem por tempo): o DJPro mantém a ordem recebida.
   - Fora do que o DJPro gera: `PQT2` (ausente em parte dos arquivos reais), `PSSI` (frases), `PVB2`,
     `PVDI`. `PVBR` sai zerada (tabela de busca de MP3 VBR; como o Rekordbox grava sem quadros VBR).
-- Ondas (`waveform`): **formato Real, valores aproximados**. Cabeçalhos, nº de entradas
-  (`ceil(quadros × 150 / taxa)`), tamanhos e faixas de valores (altura 2–25 no `PWAV`, 1–15 no
-  `PWV2`, cor 0–5 no `PWAV`, 5 bits de altura no `PWV3`/`PWV5`) conferidos nos arquivos reais. Os
-  valores vêm de um cálculo próprio (bandas por filtros biquad, altura quadrática relativa ao bloco
-  mais alto, como descrito nas notas do `rbxport`) e **não** reproduzem o Rekordbox número por
-  número: não há áudio na cópia do pendrive para comparar. O mapeamento da cor do `PWAV` (0–5) e a
-  escala do `PWV7`/`PWV6`/`PWVC` são **Desconhecido** (escolha razoável; ninguém olhou num CDJ).
+- Ondas (`waveform`): **Real, 99,5–100 % iguais ao Rekordbox byte a byte** em 8 faixas MP3 do
+  mesmo áudio (pasta BERIMBAU de um pendrive real, comparadas com o ANLZ que o Rekordbox gravou):
+  `PWV3` (altura 99,9–100 %, cor 99,9–100 %), `PWV5` 99,7–99,9 %, `PWV4` 99,8–99,9 %, `PWV6`/`PWV7`
+  99,6–100 %, `PWAV` 99,5–100 %, `PWV2` 100 % e `PWVC` idêntico. O cálculo segue o `WaveCreator`
+  (um pico por milissegundo e por banda, filtros biquad, pontos postos por acumulador) e o
+  `LoudViewMaker` (prévias azuis), conforme descritos e reproduzidos pelo `rbxport` (GPL-2.0+; o
+  módulo `waveform/blue_overview.rs` é um porte dele). A diferença que sobra é arredondamento de
+  ponto flutuante. Número de entradas: `ceil(quadros × 150 / taxa)`; alinhamento exato (sem
+  deslocamento) usando o decodificador do `djpro-audio`. Só foi comparado com MP3 de 44,1 kHz; FLAC,
+  WAV e outras taxas seguem a mesma regra, mas não foram conferidos.
+- Grade de andamento fixo (`BeatGrid::constant`): **Real**. Reproduz 1588 grades reais de
+  andamento fixo (instantes a ±2 ms, mesma numeração 1–4, mesma contagem salvo uma batida na
+  ponta em 3 delas). O BPM gravado tem só duas casas; os instantes saem do BPM exato. A primeira
+  batida é a primeira a partir de 0 ms. A detecção de BPM do DJPro (130,00) bate com a do
+  Rekordbox e o tempo 1 fica a 13–20 ms do dele nas faixas testadas.
+- `PVBR`: **Real** para MP3 de taxa constante: zeros e, na última palavra, o total de amostras
+  (`quadros × 1152`, sem o quadro `Info`); confere nas 8 faixas (`mp3::scan`). Para FLAC/WAV é tudo
+  zero. MP3 de taxa variável tem posições de busca cujo formato **não foi decifrado**.
 
 ## `export.pdb` (`pdb`)
 

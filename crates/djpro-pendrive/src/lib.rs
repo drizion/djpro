@@ -20,6 +20,7 @@ pub mod analysis_path;
 pub mod anlz;
 pub mod cues;
 pub mod model;
+pub mod mp3;
 pub mod onelibrary;
 pub mod pdb;
 pub mod waveform;

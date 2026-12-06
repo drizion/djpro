@@ -9,8 +9,8 @@
 //!
 //! Ficam de fora o que o Rekordbox gera e o DJPro ainda não: `PQT2` (cópia da grade com mais
 //! precisão; 36 de 400 arquivos de referência do `rbxport` também não a têm), `PSSI` (frases),
-//! `PVB2` e `PVDI`. A tabela de busca de MP3 VBR (`PVBR`) sai zerada, como o Rekordbox grava
-//! para uma faixa sem quadros VBR a indexar.
+//! `PVB2` e `PVDI`. A tabela `PVBR` leva só o total de amostras de um MP3 de taxa constante; as
+//! posições de busca de MP3 de taxa variável ainda não foram decifradas.
 
 use crate::anlz::{AnlzFile, BeatGrid, Section};
 use crate::cues::{Cue, ExtendedCueList, LegacyCueList, ListKind};
@@ -25,6 +25,9 @@ pub struct TrackAnalysis<'a> {
     /// Hot cues (`slot` 1 a 16) e cues de memória (`slot` 0), em qualquer ordem.
     pub cues: &'a [Cue],
     pub waveforms: &'a Waveforms,
+    /// Total de amostras de um MP3 de taxa constante (`mp3::scan(..).total_samples()`); vai na
+    /// última palavra do `PVBR`. `None` para MP3 de taxa variável e para outros formatos.
+    pub mp3_samples: Option<u32>,
 }
 
 /// Os três arquivos já montados.
@@ -62,7 +65,7 @@ impl AnalysisFiles {
 
         let dat = file(vec![
             Section::ppth(track.audio_path),
-            zero_vbr_table(),
+            vbr_table(track.mp3_samples),
             track.grid.to_section(),
             pwav,
             pwv2,
@@ -105,12 +108,17 @@ fn split_cues(cues: &[Cue]) -> (Vec<Cue>, Vec<Cue>) {
     (hot, memory)
 }
 
-/// `PVBR` sem índice: uma palavra zero no cabeçalho e 401 palavras zero na carga.
-fn zero_vbr_table() -> Section {
+/// `PVBR`: uma palavra zero no cabeçalho e 401 palavras na carga. Os arquivos reais têm tudo zero,
+/// menos a última palavra de um MP3 de taxa constante, que traz o total de amostras.
+fn vbr_table(mp3_samples: Option<u32>) -> Section {
+    let mut payload = vec![0; 1604];
+    if let Some(samples) = mp3_samples {
+        payload[1600..].copy_from_slice(&samples.to_be_bytes());
+    }
     Section {
         fourcc: *b"PVBR",
         header_extra: vec![0; 4],
-        payload: vec![0; 1604],
+        payload,
     }
 }
 
@@ -161,6 +169,7 @@ mod tests {
             grid: &g,
             cues: &[],
             waveforms: &w,
+            mp3_samples: None,
         });
         assert_eq!(
             nomes(&a.dat),
@@ -196,6 +205,7 @@ mod tests {
             grid: &g,
             cues: &cues,
             waveforms: &w,
+            mp3_samples: None,
         });
         for f in [&a.dat, &a.ext, &a.ex2] {
             let bytes = f.build();
