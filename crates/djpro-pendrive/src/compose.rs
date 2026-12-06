@@ -1,0 +1,434 @@
+//! Compõe a pasta de um Pendrive DJPro: caminhos dos áudios, arquivos de análise e os dois bancos.
+//!
+//! Continua sem tocar em disco: devolve **o que gravar** ([`ComposedFile`]) e **o que copiar**
+//! ([`AudioCopy`]); quem chama (que decide qual pasta pode ser escrita, faz o backup e registra no
+//! histórico, spec §14.2.8) executa. Os caminhos são relativos à raiz do volume, sem barra inicial,
+//! já seguros para FAT32/exFAT.
+//!
+//! O que é gerado:
+//!
+//! - `PIONEER/rekordbox/export.pdb` e `PIONEER/rekordbox/exportLibrary.db` (os dois formatos juntos);
+//! - `PIONEER/USBANLZ/P###/XXXXXXXX/ANLZ0000.DAT|EXT|2EX` de cada faixa (`ANLZ0001` quando duas
+//!   faixas caem na mesma pasta);
+//! - a lista de cópias de áudio para `Contents/<Artista>/<arquivo>`.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use crate::analysis::{AnalysisFiles, TrackAnalysis};
+use crate::analysis_path::analysis_dir;
+use crate::anlz::BeatGrid;
+use crate::model::{BuildError, ExportLibrary, ExportPlaylist, ExportTrack};
+use crate::onelibrary::db::build_export_library;
+use crate::pdb::library::build_export_pdb;
+use crate::waveform::Waveforms;
+
+/// Raiz dos arquivos do player no volume.
+const ROOT: &str = "PIONEER";
+/// Pasta dos áudios copiados.
+const CONTENTS: &str = "Contents";
+/// Pasta do artista quando a faixa não tem artista.
+const UNKNOWN_ARTIST: &str = "Unknown Artist";
+/// Limite de um componente de caminho (FAT32/exFAT guardam até 255 unidades UTF-16).
+const MAX_COMPONENT: usize = 120;
+
+/// Uma faixa e tudo que a análise dela precisa.
+#[derive(Debug, Clone)]
+pub struct ComposeTrack {
+    /// Metadados. `file_path` e `analyze_path` são **preenchidos** pelo compositor (o valor
+    /// recebido é ignorado); `file_size` vem de quem chama.
+    pub meta: ExportTrack,
+    /// Onde o áudio está hoje (só para a lista de cópias; nada é lido aqui).
+    pub source: PathBuf,
+    pub grid: BeatGrid,
+    pub waveforms: Waveforms,
+    /// Total de amostras de um MP3 de taxa constante (veja [`crate::mp3`]).
+    pub mp3_samples: Option<u32>,
+}
+
+/// Tudo que descreve o pendrive a compor.
+#[derive(Debug, Clone)]
+pub struct ComposeInput {
+    pub device_name: String,
+    /// `AAAA-MM-DD`.
+    pub created_date: String,
+    pub master_db_id: u32,
+    pub tracks: Vec<ComposeTrack>,
+    pub playlists: Vec<ExportPlaylist>,
+}
+
+/// Um arquivo a gravar, com os bytes prontos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComposedFile {
+    /// Relativo à raiz do volume, com `/`, sem barra inicial.
+    pub path: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Um áudio a copiar para o pendrive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioCopy {
+    pub from: PathBuf,
+    /// Relativo à raiz do volume, com `/`, sem barra inicial.
+    pub to: String,
+}
+
+/// O resultado da composição.
+#[derive(Debug, Clone)]
+pub struct Composed {
+    pub files: Vec<ComposedFile>,
+    pub audio_copies: Vec<AudioCopy>,
+    /// A biblioteca já com os caminhos finais, como foi gravada nos dois bancos.
+    pub library: ExportLibrary,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ComposeError {
+    #[error("a faixa {0} não tem nome de arquivo de áudio")]
+    NoFileName(u32),
+    #[error(transparent)]
+    Build(#[from] BuildError),
+}
+
+/// Compõe a pasta do pendrive.
+///
+/// # Errors
+///
+/// Se uma faixa não tem nome de arquivo ou se os bancos não puderem ser montados (ids repetidos,
+/// playlist citando faixa inexistente, data mal formada, tom desconhecido…).
+pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
+    let mut taken_audio = BTreeSet::new();
+    let mut taken_dirs: BTreeSet<String> = BTreeSet::new();
+    let mut tracks = Vec::with_capacity(input.tracks.len());
+    let mut files = Vec::new();
+    let mut audio_copies = Vec::new();
+
+    for t in &input.tracks {
+        let audio_path = audio_path(&t.meta, &t.source, &mut taken_audio)?;
+        let dir = analysis_dir(ROOT, &audio_path);
+        // Duas faixas na mesma pasta: a segunda usa `ANLZ0001`.
+        let stem = if taken_dirs.insert(dir.clone()) {
+            "ANLZ0000"
+        } else {
+            "ANLZ0001"
+        };
+        let analyze_path = format!("{dir}/{stem}.DAT");
+
+        let analysis = AnalysisFiles::build(&TrackAnalysis {
+            audio_path: &audio_path,
+            grid: &t.grid,
+            cues: &t.meta.cues,
+            waveforms: &t.waveforms,
+            mp3_samples: t.mp3_samples,
+        });
+        for (ext, file) in [
+            ("DAT", &analysis.dat),
+            ("EXT", &analysis.ext),
+            ("2EX", &analysis.ex2),
+        ] {
+            files.push(ComposedFile {
+                path: format!("{}/{stem}.{ext}", dir.trim_start_matches('/')),
+                bytes: file.build(),
+            });
+        }
+        audio_copies.push(AudioCopy {
+            from: t.source.clone(),
+            to: audio_path.trim_start_matches('/').to_owned(),
+        });
+        let mut meta = t.meta.clone();
+        meta.file_path = audio_path;
+        meta.analyze_path = analyze_path;
+        tracks.push(meta);
+    }
+
+    let library = ExportLibrary {
+        device_name: input.device_name.clone(),
+        created_date: input.created_date.clone(),
+        master_db_id: input.master_db_id,
+        tracks,
+        playlists: input.playlists.clone(),
+    };
+    files.push(ComposedFile {
+        path: format!("{ROOT}/rekordbox/export.pdb"),
+        bytes: build_export_pdb(&library)?,
+    });
+    files.push(ComposedFile {
+        path: format!("{ROOT}/rekordbox/exportLibrary.db"),
+        bytes: build_export_library(&library)?,
+    });
+    Ok(Composed {
+        files,
+        audio_copies,
+        library,
+    })
+}
+
+/// `/Contents/<Artista>/<arquivo>`, sem colidir (nem em maiúsculas/minúsculas, como no FAT) com
+/// outro já escolhido.
+fn audio_path(
+    meta: &ExportTrack,
+    source: &std::path::Path,
+    taken: &mut BTreeSet<String>,
+) -> Result<String, ComposeError> {
+    let name = source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(ComposeError::NoFileName(meta.id))?;
+    let artist = if meta.artist.trim().is_empty() {
+        UNKNOWN_ARTIST.to_owned()
+    } else {
+        safe_component(&meta.artist)
+    };
+    let file = safe_file_name(name);
+    let (stem, ext) = match file.rfind('.') {
+        Some(i) if i > 0 => (&file[..i], &file[i..]),
+        _ => (file.as_str(), ""),
+    };
+    let mut candidate = format!("/{CONTENTS}/{artist}/{file}");
+    let mut n = 2;
+    while !taken.insert(candidate.to_lowercase()) {
+        candidate = format!("/{CONTENTS}/{artist}/{stem} ({n}){ext}");
+        n += 1;
+    }
+    Ok(candidate)
+}
+
+/// Nomes que o Windows reserva (em qualquer extensão).
+const RESERVED: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+/// Um componente de caminho seguro: sem caracteres proibidos, sem ponto ou espaço no fim, sem nome
+/// reservado, curto o bastante.
+fn safe_component(text: &str) -> String {
+    let cleaned: String = text
+        .chars()
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let limited: String = cleaned.trim().chars().take(MAX_COMPONENT).collect();
+    let mut out = limited.trim_end_matches(['.', ' ']).to_owned();
+    if out.is_empty() {
+        "_".clone_into(&mut out);
+    }
+    let base = out.split('.').next().unwrap_or("").to_uppercase();
+    if RESERVED.contains(&base.as_str()) {
+        out.insert(0, '_');
+    }
+    out
+}
+
+/// Nome de arquivo seguro, preservando a extensão quando o corte do tamanho a alcançaria.
+fn safe_file_name(name: &str) -> String {
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 && name.len() - i <= 8 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    let ext = safe_component(ext).trim_start_matches('_').to_owned();
+    let stem = safe_component(stem);
+    if ext.is_empty() {
+        stem
+    } else {
+        let stem: String = stem.chars().take(MAX_COMPONENT).collect();
+        format!("{stem}{ext}")
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::anlz::Beat;
+    use crate::cues::Cue;
+    use crate::waveform::WaveformBuilder;
+
+    fn ondas() -> Waveforms {
+        let mut b = WaveformBuilder::new(44100).unwrap();
+        b.push(&vec![0.3; 44100 * 3]);
+        b.finish().unwrap()
+    }
+
+    fn faixa(id: u32, artist: &str, source: &str) -> ComposeTrack {
+        ComposeTrack {
+            meta: ExportTrack {
+                id,
+                title: format!("Faixa {id}"),
+                artist: artist.into(),
+                tempo_x100: 13000,
+                duration_secs: 3,
+                sample_rate: 44100,
+                cues: vec![Cue {
+                    slot: 1,
+                    start_ms: 500,
+                    ..Cue::default()
+                }],
+                ..ExportTrack::default()
+            },
+            source: PathBuf::from(source),
+            grid: BeatGrid {
+                offset_ms: 0,
+                beats: vec![Beat {
+                    number: 1,
+                    tempo_x100: 13000,
+                    time_ms: 100,
+                }],
+            },
+            waveforms: ondas(),
+            mp3_samples: Some(44100 * 3),
+        }
+    }
+
+    fn entrada(tracks: Vec<ComposeTrack>) -> ComposeInput {
+        let ids = tracks.iter().map(|t| t.meta.id).collect();
+        ComposeInput {
+            device_name: "DJPRO".into(),
+            created_date: "2026-12-06".into(),
+            master_db_id: 7,
+            tracks,
+            playlists: vec![ExportPlaylist {
+                id: 1,
+                parent_id: 0,
+                name: "Lista".into(),
+                is_folder: false,
+                track_ids: ids,
+            }],
+        }
+    }
+
+    #[test]
+    fn nomes_seguros_para_fat() {
+        assert_eq!(safe_component("AC/DC: Live?"), "AC_DC_ Live_");
+        assert_eq!(safe_component("fim com ponto..."), "fim com ponto");
+        assert_eq!(safe_component("CON"), "_CON");
+        assert_eq!(safe_component("aux.txt"), "_aux.txt");
+        assert_eq!(safe_component("  "), "_");
+        assert_eq!(
+            safe_component(&"é".repeat(300)).chars().count(),
+            MAX_COMPONENT
+        );
+        assert_eq!(safe_file_name("a:b.mp3"), "a_b.mp3");
+    }
+
+    #[test]
+    fn arquivo_longo_mantem_a_extensao() {
+        let nome = format!("{}.flac", "x".repeat(300));
+        let seguro = safe_file_name(&nome);
+        assert_eq!(seguro.rsplit('.').next(), Some("flac"));
+        assert_eq!(seguro.chars().count(), MAX_COMPONENT + 5);
+    }
+
+    #[test]
+    fn compoe_caminhos_analises_e_bancos() {
+        let c = compose(&entrada(vec![
+            faixa(1, "Artista A", "C:/musicas/um.mp3"),
+            faixa(2, "", "C:/outra/dois.mp3"),
+        ]))
+        .unwrap();
+        assert_eq!(
+            c.audio_copies,
+            [
+                AudioCopy {
+                    from: PathBuf::from("C:/musicas/um.mp3"),
+                    to: "Contents/Artista A/um.mp3".into()
+                },
+                AudioCopy {
+                    from: PathBuf::from("C:/outra/dois.mp3"),
+                    to: "Contents/Unknown Artist/dois.mp3".into()
+                },
+            ]
+        );
+        let paths: Vec<&str> = c.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(paths.contains(&"PIONEER/rekordbox/export.pdb"));
+        assert!(paths.contains(&"PIONEER/rekordbox/exportLibrary.db"));
+        assert_eq!(
+            paths
+                .iter()
+                .filter(|p| p.rsplit('.').next() == Some("DAT"))
+                .count(),
+            2
+        );
+        assert_eq!(
+            paths
+                .iter()
+                .filter(|p| p.rsplit('.').next() == Some("EXT"))
+                .count(),
+            2
+        );
+        assert_eq!(
+            paths
+                .iter()
+                .filter(|p| p.rsplit('.').next() == Some("2EX"))
+                .count(),
+            2
+        );
+
+        // O caminho da análise gravado no banco é o do arquivo gerado.
+        for t in &c.library.tracks {
+            let p = t.analyze_path.trim_start_matches('/');
+            assert!(paths.contains(&p), "{p}");
+            assert_eq!(
+                t.analyze_path,
+                format!("{}/ANLZ0000.DAT", analysis_dir("PIONEER", &t.file_path))
+            );
+        }
+        // Os bancos gerados leem de volta com os mesmos caminhos.
+        let pdb = files(&c, "PIONEER/rekordbox/export.pdb");
+        let lido = crate::pdb::library::read_export_pdb(pdb)
+            .unwrap()
+            .to_export_library();
+        assert_eq!(lido.tracks.len(), 2);
+        assert_eq!(lido.tracks[0].file_path, "/Contents/Artista A/um.mp3");
+        let one = files(&c, "PIONEER/rekordbox/exportLibrary.db");
+        let lido = crate::onelibrary::db::read_export_library(one).unwrap();
+        assert_eq!(
+            lido.tracks[1].file_path,
+            "/Contents/Unknown Artist/dois.mp3"
+        );
+    }
+
+    fn files<'a>(c: &'a Composed, path: &str) -> &'a [u8] {
+        &c.files.iter().find(|f| f.path == path).unwrap().bytes
+    }
+
+    #[test]
+    fn mesmo_nome_do_mesmo_artista_ganha_numero() {
+        let c = compose(&entrada(vec![
+            faixa(1, "A", "C:/x/faixa.mp3"),
+            faixa(2, "A", "C:/y/FAIXA.mp3"),
+            faixa(3, "A", "C:/z/faixa.mp3"),
+        ]))
+        .unwrap();
+        let destinos: Vec<&str> = c.audio_copies.iter().map(|a| a.to.as_str()).collect();
+        // A terceira colide com a segunda sem diferenciar maiúsculas (como no FAT).
+        assert_eq!(
+            destinos,
+            [
+                "Contents/A/faixa.mp3",
+                "Contents/A/FAIXA (2).mp3",
+                "Contents/A/faixa (3).mp3"
+            ]
+        );
+    }
+
+    #[test]
+    fn faixa_sem_nome_de_arquivo_e_recusada() {
+        let r = compose(&entrada(vec![faixa(9, "A", "C:/")]));
+        assert_eq!(r.unwrap_err(), ComposeError::NoFileName(9));
+    }
+
+    #[test]
+    fn erro_de_banco_sobe() {
+        let mut entrada = entrada(vec![faixa(1, "A", "C:/x/a.mp3")]);
+        entrada.created_date = "ontem".into();
+        assert!(matches!(
+            compose(&entrada).unwrap_err(),
+            ComposeError::Build(BuildError::BadDate)
+        ));
+    }
+}
