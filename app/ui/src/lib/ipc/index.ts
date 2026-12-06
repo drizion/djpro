@@ -714,7 +714,8 @@ export const ipc = {
   duplicatesResolve: (key: string, keep: number) =>
     invoke<ResolveReport>('duplicates_resolve', { key, keep }),
   signatureStatus: () => invoke<SignatureStatus>('signature_status'),
-  signatureStart: () => invoke<void>('signature_start'),
+  /** Analisa o som das faixas pendentes; `sources` limita a algumas pastas da biblioteca. */
+  signatureStart: (sources?: number[]) => invoke<void>('signature_start', { sources: sources ?? null }),
   signatureCancel: () => invoke<void>('signature_cancel'),
   convertPreview: (options: ConvertOptions) => invoke<ConvertPreview>('convert_preview', { options }),
   convertStart: (options: ConvertOptions) => invoke<void>('convert_start', { options }),

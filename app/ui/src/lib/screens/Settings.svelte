@@ -12,6 +12,7 @@
   import { toast } from '../stores/toast.svelte';
   import { telemetry, loadTelemetry, setTelemetry } from '../stores/telemetry.svelte';
   import { usage, loadUsage, setUsage } from '../stores/usage.svelte';
+  import { analysis, setAutoAnalyze, startAnalysis } from '../stores/analysis.svelte';
   import { checkForUpdates, installUpdate, openReleases, restartApp, upd } from '../stores/update.svelte';
   import { startTour } from '../stores/tour.svelte';
   import { go } from '../stores/router.svelte';
@@ -131,6 +132,20 @@
         <p class="muted">{t('settings-usage-hint')}</p>
       </div>
     {/if}
+    <div class="pref">
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={analysis.auto === true}
+          onchange={(e) => {
+            setAutoAnalyze(e.currentTarget.checked);
+            if (e.currentTarget.checked) void startAnalysis(undefined, true);
+          }}
+        />
+        <span class="plabel">{t('settings-analysis-auto')}</span>
+      </label>
+      <p class="muted">{t('settings-analysis-hint')}</p>
+    </div>
     <div class="pref">
       <span class="plabel">{t('settings-tour-title')}</span>
       <p class="muted">{t('settings-tour-hint')}</p>

@@ -327,6 +327,9 @@ const diverging = (t: TrackRow): boolean => {
 const pending = (name: string): TrackRow[] =>
   tracks.filter((t) => t.status !== 'missing' && lower(t.genre) === lower(name) && t.genre_state !== 'confirmed');
 
+/** Vira `true` quando a análise do som simulada termina (antes disso "Parecidas" pede a análise). */
+let timbreReady = false;
+
 export const mockLibrary = {
   /** Simula a pasta tirada do fluxo: some das telas, mas os dados continuam guardados. */
   setExcluded(on: boolean): void {
@@ -1376,12 +1379,16 @@ export const mockLibrary = {
     const st = state(null, []);
     return { cues: list.map((c) => ({ ...c })), action: null, can_undo: st.can_undo, can_redo: st.can_redo };
   },
-  /** "Parecidas" simuladas: mesmo gênero e BPM perto pesam mais; sem BPM, "não analisada". */
+  /** Depois da análise do som simulada, as parecidas passam a aparecer. */
+  markTimbreReady(): void {
+    timbreReady = true;
+  },
+  /** "Parecidas" simuladas: mesmo gênero e BPM perto pesam mais; sem análise do som, "não analisada". */
   similar(ids: number[], limit: number): import('../ipc').SimilarResult {
     const refs = tracks.filter((t) => ids.includes(t.id));
     const ref = refs[0];
     const total = tracks.length;
-    if (!ref || ref.bpm == null) return { items: [], analyzed: false, with_timbre: Math.round(total * 0.6), total };
+    if (!timbreReady || !ref || ref.bpm == null) return { items: [], analyzed: false, with_timbre: Math.round(total * 0.6), total };
     const items = tracks
       .filter((t) => !ids.includes(t.id) && t.bpm != null)
       .map((t) => {

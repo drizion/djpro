@@ -3,7 +3,6 @@ import { tidy, type MenuItem } from './contextmenu';
 import { t, tError } from './i18n';
 import { ipc, isIpcError, type TrackRow } from './ipc';
 import { dialogs } from './stores/dialogs.svelte';
-import { layout } from './stores/layout.svelte';
 import {
   applyEdits,
   confirmGenres,
@@ -54,7 +53,7 @@ export function trackMenu(row: TrackRow): MenuItem[] {
       label: t('menu-similar'),
       icon: 'search',
       run: () => {
-        layout.show.inspector = true;
+        dialogs.similar = rows;
       },
     },
     one && { label: t('menu-history'), icon: 'history', shortcut: 'Ctrl+Alt+H', run: () => void (dialogs.history = row) },
