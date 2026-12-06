@@ -15,9 +15,12 @@
 //! comunidade (Deep Symmetry `crate-digger`, pyrekordbox, rbxport) e de conferência contra
 //! uma exportação real do Rekordbox 7.2; cada módulo diz o que foi conferido.
 
+pub mod analysis;
 pub mod analysis_path;
 pub mod anlz;
 pub mod cues;
 pub mod model;
+pub mod mp3;
 pub mod onelibrary;
 pub mod pdb;
+pub mod waveform;

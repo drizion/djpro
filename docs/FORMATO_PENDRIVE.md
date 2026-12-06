@@ -40,7 +40,34 @@ arquivos da exportação real.
   9762 listas: **Real**. Campos sem significado conhecido ficam em `unknown` e voltam como vieram.
 - `kind` do cue no banco (0 memória, 1–3 A–C, 4 laço de memória ativo, 5–17 D–P): A–C **Real**;
   D–P e o 4 **Referência**.
-- Geração de grade (`PQTZ`) e ondas (`PWAV`/`PWV*`) para faixas do DJPro: **ainda não implementada**.
+- Montagem dos três arquivos de uma faixa (`analysis`): ordem de seções, cabeçalhos e tamanhos de
+  carga idênticos aos reais em 119 faixas (todas as que têm cues + amostra): **Real**.
+  - `.DAT`: `PPTH PVBR PQTZ PWAV PWV2 PCOB PCOB`; `.EXT`: `PPTH PWV3 PCOB PCOB PCO2 PCO2 PWV5 PWV4`;
+    `.2EX`: `PPTH PWV7 PWV6 PWVC`.
+  - Distribuição dos cues (**Real**, 1627 faixas, sem exceção): o `.DAT` guarda no formato antigo os
+    hot cues A–C e todos os de memória; o `.EXT` guarda no formato antigo só os hot cues D–P (a
+    segunda `PCOB` fica vazia) e, no estendido (`PCO2`), todos. A ordem dos hot cues na lista é a das
+    linhas do banco do Rekordbox (nem por slot, nem por tempo): o DJPro mantém a ordem recebida.
+  - Fora do que o DJPro gera: `PQT2` (ausente em parte dos arquivos reais), `PSSI` (frases), `PVB2`,
+    `PVDI`. `PVBR` sai zerada (tabela de busca de MP3 VBR; como o Rekordbox grava sem quadros VBR).
+- Ondas (`waveform`): **Real, 99,5–100 % iguais ao Rekordbox byte a byte** em 8 faixas MP3 do
+  mesmo áudio (pasta BERIMBAU de um pendrive real, comparadas com o ANLZ que o Rekordbox gravou):
+  `PWV3` (altura 99,9–100 %, cor 99,9–100 %), `PWV5` 99,7–99,9 %, `PWV4` 99,8–99,9 %, `PWV6`/`PWV7`
+  99,6–100 %, `PWAV` 99,5–100 %, `PWV2` 100 % e `PWVC` idêntico. O cálculo segue o `WaveCreator`
+  (um pico por milissegundo e por banda, filtros biquad, pontos postos por acumulador) e o
+  `LoudViewMaker` (prévias azuis), conforme descritos e reproduzidos pelo `rbxport` (GPL-2.0+; o
+  módulo `waveform/blue_overview.rs` é um porte dele). A diferença que sobra é arredondamento de
+  ponto flutuante. Número de entradas: `ceil(quadros × 150 / taxa)`; alinhamento exato (sem
+  deslocamento) usando o decodificador do `djpro-audio`. Só foi comparado com MP3 de 44,1 kHz; FLAC,
+  WAV e outras taxas seguem a mesma regra, mas não foram conferidos.
+- Grade de andamento fixo (`BeatGrid::constant`): **Real**. Reproduz 1588 grades reais de
+  andamento fixo (instantes a ±2 ms, mesma numeração 1–4, mesma contagem salvo uma batida na
+  ponta em 3 delas). O BPM gravado tem só duas casas; os instantes saem do BPM exato. A primeira
+  batida é a primeira a partir de 0 ms. A detecção de BPM do DJPro (130,00) bate com a do
+  Rekordbox e o tempo 1 fica a 13–20 ms do dele nas faixas testadas.
+- `PVBR`: **Real** para MP3 de taxa constante: zeros e, na última palavra, o total de amostras
+  (`quadros × 1152`, sem o quadro `Info`); confere nas 8 faixas (`mp3::scan`). Para FLAC/WAV é tudo
+  zero. MP3 de taxa variável tem posições de busca cujo formato **não foi decifrado**.
 
 ## `export.pdb` (`pdb`)
 
@@ -70,7 +97,8 @@ SQLite cifrado com SQLCipher 4 e senha fixa; sem WAL. O DJPro cifra e decifra co
 
 ## O que falta antes de prometer "toca no CDJ"
 
-1. Gerar ANLZ (grade e ondas) para faixas sem análise do Rekordbox.
+1. Calcular a grade de batidas (`PQTZ`) a partir da análise de BPM do DJPro e ligar a decodificação
+   do áudio (`djpro-audio`) ao `WaveformBuilder` no fluxo de exportação.
 2. Montar a pasta do pendrive (copiar áudio, marcador, backup automático).
 3. Testar em aparelhos reais (CDJ/XDJ) e no Rekordbox do PC; hoje só o emulador do rbxport serviu de
    referência.

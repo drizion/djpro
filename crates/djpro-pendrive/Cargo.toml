@@ -18,5 +18,8 @@ flate2.workspace = true
 getrandom.workspace = true
 rusqlite = { workspace = true, features = ["serialize"] }
 
+[dev-dependencies]
+djpro-audio = { path = "../djpro-audio" }
+
 [lints]
 workspace = true

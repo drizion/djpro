@@ -83,6 +83,10 @@ dbg_macro = "warn"
 print_stdout = "warn"
 todo = "warn"
 
+[profile.dev.package.djpro-pendrive]
+# As ondas fazem milhões de contas por faixa; sem isto o teste com áudio real leva minutos.
+opt-level = 2
+
 [profile.dev.package."*"]
 # Dependências otimizadas mesmo em debug: DSP e SQLite ficam lentos sem isso.
 opt-level = 2
