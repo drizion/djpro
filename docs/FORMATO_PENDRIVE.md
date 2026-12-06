@@ -40,7 +40,23 @@ arquivos da exportação real.
   9762 listas: **Real**. Campos sem significado conhecido ficam em `unknown` e voltam como vieram.
 - `kind` do cue no banco (0 memória, 1–3 A–C, 4 laço de memória ativo, 5–17 D–P): A–C **Real**;
   D–P e o 4 **Referência**.
-- Geração de grade (`PQTZ`) e ondas (`PWAV`/`PWV*`) para faixas do DJPro: **ainda não implementada**.
+- Montagem dos três arquivos de uma faixa (`analysis`): ordem de seções, cabeçalhos e tamanhos de
+  carga idênticos aos reais em 119 faixas (todas as que têm cues + amostra): **Real**.
+  - `.DAT`: `PPTH PVBR PQTZ PWAV PWV2 PCOB PCOB`; `.EXT`: `PPTH PWV3 PCOB PCOB PCO2 PCO2 PWV5 PWV4`;
+    `.2EX`: `PPTH PWV7 PWV6 PWVC`.
+  - Distribuição dos cues (**Real**, 1627 faixas, sem exceção): o `.DAT` guarda no formato antigo os
+    hot cues A–C e todos os de memória; o `.EXT` guarda no formato antigo só os hot cues D–P (a
+    segunda `PCOB` fica vazia) e, no estendido (`PCO2`), todos. A ordem dos hot cues na lista é a das
+    linhas do banco do Rekordbox (nem por slot, nem por tempo): o DJPro mantém a ordem recebida.
+  - Fora do que o DJPro gera: `PQT2` (ausente em parte dos arquivos reais), `PSSI` (frases), `PVB2`,
+    `PVDI`. `PVBR` sai zerada (tabela de busca de MP3 VBR; como o Rekordbox grava sem quadros VBR).
+- Ondas (`waveform`): **formato Real, valores aproximados**. Cabeçalhos, nº de entradas
+  (`ceil(quadros × 150 / taxa)`), tamanhos e faixas de valores (altura 2–25 no `PWAV`, 1–15 no
+  `PWV2`, cor 0–5 no `PWAV`, 5 bits de altura no `PWV3`/`PWV5`) conferidos nos arquivos reais. Os
+  valores vêm de um cálculo próprio (bandas por filtros biquad, altura quadrática relativa ao bloco
+  mais alto, como descrito nas notas do `rbxport`) e **não** reproduzem o Rekordbox número por
+  número: não há áudio na cópia do pendrive para comparar. O mapeamento da cor do `PWAV` (0–5) e a
+  escala do `PWV7`/`PWV6`/`PWVC` são **Desconhecido** (escolha razoável; ninguém olhou num CDJ).
 
 ## `export.pdb` (`pdb`)
 
@@ -70,7 +86,8 @@ SQLite cifrado com SQLCipher 4 e senha fixa; sem WAL. O DJPro cifra e decifra co
 
 ## O que falta antes de prometer "toca no CDJ"
 
-1. Gerar ANLZ (grade e ondas) para faixas sem análise do Rekordbox.
+1. Calcular a grade de batidas (`PQTZ`) a partir da análise de BPM do DJPro e ligar a decodificação
+   do áudio (`djpro-audio`) ao `WaveformBuilder` no fluxo de exportação.
 2. Montar a pasta do pendrive (copiar áudio, marcador, backup automático).
 3. Testar em aparelhos reais (CDJ/XDJ) e no Rekordbox do PC; hoje só o emulador do rbxport serviu de
    referência.
