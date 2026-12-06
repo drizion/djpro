@@ -92,6 +92,7 @@ async function fakeSignature(): Promise<void> {
     await new Promise((r) => setTimeout(r, 120));
   }
   sigRunning = false;
+  mockLibrary.markTimbreReady();
   await emit('signature://done', { computed: SIG_TOTAL - 1200, failed: 0, canceled: false });
 }
 

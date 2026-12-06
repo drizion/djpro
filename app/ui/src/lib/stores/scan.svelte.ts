@@ -8,6 +8,7 @@ import {
   type ScanReport,
 } from '../ipc';
 import { tError } from '../i18n';
+import { maybeAutoAnalyze } from './analysis.svelte';
 import { go } from './router.svelte';
 
 export const scan = $state<{
@@ -30,6 +31,8 @@ async function ensureListening(): Promise<void> {
       scan.report = report;
       scan.stats = stats;
       scan.status = 'done';
+      // Faixas novas: se o DJ deixou a análise do som automática, ela segue sozinha.
+      void maybeAutoAnalyze();
       go('wizard-result');
     },
     failed: (e) => {

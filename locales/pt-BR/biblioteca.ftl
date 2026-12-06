@@ -1118,3 +1118,25 @@ review-tag-note = Vale só para a gravação das tags. Dentro do DJPro a faixa c
 lib-family-toggle = Mostrar ou esconder os estilos de { $name }
 genres-family-tag = família · { $count } estilos
 genres-family-locked = Uma família não pode ficar dentro de outra. Tire os estilos dela antes.
+
+# Janela "Encontrar parecidas" e convite para analisar o som das faixas
+simd-with = Músicas parecidas com
+simd-loading = Procurando…
+simd-track-failed = Não foi possível analisar o som desta faixa. Confira se o arquivo está na pasta e abre normalmente.
+sim-setup-open = Analisar o som das faixas
+analysis-title = Antes, analise o som das suas músicas
+analysis-why = Para achar músicas parecidas, o DJPro compara o som de cada faixa. Essa análise também acha a mesma música em outros formatos e melhora as sugestões de gênero. Roda em segundo plano e você pode seguir usando o app.
+analysis-background = Pode fechar esta janela: a análise continua em segundo plano e as parecidas aparecem aqui quando terminar.
+analysis-auto = Analisar todas as faixas e as novas automaticamente
+analysis-recommended = Recomendado
+analysis-auto-desc = Analisa agora a biblioteca inteira e, daqui em diante, cada faixa que você adicionar. Dá para desligar em Ajustes.
+analysis-once = Analisar todas as faixas só agora
+analysis-once-desc = As faixas que você adicionar depois ficam sem análise até você pedir de novo.
+analysis-folders = Escolher as pastas para analisar
+analysis-folders-desc = Analisa só as pastas marcadas abaixo.
+analysis-folder-tracks = { $count ->
+    [one] { $count } faixa
+   *[other] { $count } faixas
+}
+analysis-start = Analisar
+analysis-settings-hint = Você pode mudar isso depois em Ajustes.

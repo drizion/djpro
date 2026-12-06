@@ -14,8 +14,18 @@ use crate::{Result, duplicates::encode_fp};
 /// Faixas sem assinatura na versão atual, com o arquivo modificado depois do cálculo ou sem o
 /// vetor de timbre da versão `timbre` (calculado no mesmo passe, spec §7.6).
 pub fn pending(conn: &Connection, version: &str, timbre: &str) -> Result<Vec<(TrackId, PathBuf)>> {
+    pending_in(conn, version, timbre, None)
+}
+
+/// Como [`pending`], mas só das pastas da biblioteca (`source.id`) em `sources`; `None` = todas.
+pub fn pending_in(
+    conn: &Connection,
+    version: &str,
+    timbre: &str,
+    sources: Option<&[i64]>,
+) -> Result<Vec<(TrackId, PathBuf)>> {
     let mut stmt = conn.prepare(
-        "SELECT t.id, s.root_path, t.rel_path
+        "SELECT t.id, s.root_path, t.rel_path, t.source_id
          FROM track t
          JOIN source s ON s.id = t.source_id
          LEFT JOIN track_signature g ON g.track_id = t.id
@@ -29,9 +39,20 @@ pub fn pending(conn: &Connection, version: &str, timbre: &str) -> Result<Vec<(Tr
     let rows = stmt.query_map([version, timbre], |r| {
         let root: String = r.get(1)?;
         let rel: String = r.get(2)?;
-        Ok((TrackId(r.get(0)?), std::path::Path::new(&root).join(rel)))
+        Ok((
+            r.get::<_, i64>(3)?,
+            TrackId(r.get(0)?),
+            std::path::Path::new(&root).join(rel),
+        ))
     })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    let mut out = Vec::new();
+    for row in rows {
+        let (source, id, path) = row?;
+        if sources.is_none_or(|s| s.contains(&source)) {
+            out.push((id, path));
+        }
+    }
+    Ok(out)
 }
 
 /// Resultado do cálculo para uma faixa.
@@ -136,6 +157,30 @@ mod tests {
         conn.execute("UPDATE track SET mtime = 99 WHERE id = 1", [])
             .unwrap();
         assert_eq!(pending(&conn, "v1", "t1").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn pending_can_be_limited_to_some_library_folders() {
+        let mut conn = seed();
+        let other = ensure_source(&conn, "/n", 0).unwrap();
+        let tx = conn.transaction().unwrap();
+        let c = ScannedTrack {
+            rel_path: "c".into(),
+            quick_hash: "c".into(),
+            mtime: 10,
+            format: "wav".into(),
+            ..Default::default()
+        };
+        upsert_scanned(&tx, other, &[c], 0).unwrap();
+        tx.commit().unwrap();
+
+        assert_eq!(pending(&conn, "v1", "t1").unwrap().len(), 3);
+        assert_eq!(
+            pending_in(&conn, "v1", "t1", Some(&[other])).unwrap().len(),
+            1
+        );
+        assert_eq!(pending_in(&conn, "v1", "t1", Some(&[])).unwrap(), vec![]);
+        assert_eq!(pending_in(&conn, "v1", "t1", None).unwrap().len(), 3);
     }
 
     #[test]
