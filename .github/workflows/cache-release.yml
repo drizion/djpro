@@ -1,0 +1,97 @@
+# Aquece o cache de compilação da release.
+#
+# Por quê: o GitHub só deixa uma execução ler caches da própria ref e da branch padrão. Uma
+# release roda na ref do tag (`refs/tags/vX.Y.Z`), então o cache que ela salva nunca serve à
+# release seguinte, e hoje toda versão compila as ~500 dependências do zero (8 a 16 min por
+# plataforma). Este workflow compila as dependências **na `main`**, onde o cache vale para
+# qualquer tag, e o `release.yml` só lê esse cache (docs/RELEASE.md, seção 2).
+#
+# Quando roda:
+#   - ao mudar o `Cargo.lock` ou um `Cargo.toml` na `main` (as dependências mudaram);
+#   - toda segunda-feira, porque o GitHub apaga cache sem uso há 7 dias;
+#   - à mão (Actions → Aquecer cache da release), por exemplo depois de uma troca de `rustc`;
+#   - em um PR que altera este arquivo, só para provar que ele funciona (não salva cache).
+#
+# A chave do cache precisa ser idêntica à do `release.yml`: mesmo nome de job (`build`), mesma
+# `key` (`release-<alvo>`) e as mesmas variáveis de ambiente (sem `RUSTFLAGS`, que muda o hash).
+
+name: Aquecer cache da release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - "**/Cargo.toml"
+      - .github/workflows/cache-release.yml
+  pull_request:
+    paths:
+      - .github/workflows/cache-release.yml
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache-release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Cache (${{ matrix.nome }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nome: Windows x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - nome: Windows ARM64
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+          - nome: macOS universal
+            os: macos-latest
+            target: universal-apple-darwin
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+          - nome: Linux x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets || matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+          # Só a `main` (e a execução agendada ou manual, que também roda nela) guarda cache.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Dependências do Tauri (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf file rpm
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/ui/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/ui/pnpm-lock.yaml
+      - run: pnpm --dir app/ui install --frozen-lockfile
+
+      # Mesmo comando da release, sem empacotar nem assinar: gera o que o cache guarda.
+      - name: Compilar (sem empacotar)
+        shell: bash
+        run: pnpm --dir app/ui tauri build --target ${{ matrix.target }} --no-bundle --ci
