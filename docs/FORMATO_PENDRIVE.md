@@ -107,6 +107,10 @@ e registra no histórico (spec §14.2.8). Regras:
   reservado do Windows, até 120 caracteres por componente (a extensão é preservada). Colisão, mesmo
   só de maiúsculas, vira `nome (2).ext`. Evidência: **Referência** (regras do FAT; o Rekordbox usa
   `Contents/<Artista>/<Álbum>/` e não foi comparado).
+- `ComposeInput::reserved_paths` traz os arquivos que o DJ já tem em `Contents/` do pendrive (os que
+  não estão no manifesto; veja `sync::foreign_audio`). Nenhum áudio cai em cima deles: a faixa
+  entra como `nome (2).ext`, os bancos e o ANLZ já usam o nome final e `Composed::renamed` diz o que
+  mudou, para a prévia mostrar CONFLITO (tela 27 do protótipo). Sem isso, o `plan` recusaria tudo.
 - A pasta de análise sai de `analysis_path` (**Real**); se duas faixas caírem na mesma pasta, a
   segunda usa `ANLZ0001` (**Real**, visto em 12 faixas da exportação real).
 - Os dois bancos recebem a mesma `ExportLibrary`, então caminhos e ids são iguais nos dois formatos.

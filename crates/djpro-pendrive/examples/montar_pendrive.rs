@@ -103,6 +103,7 @@ fn main() {
             is_folder: false,
             track_ids: ids,
         }],
+        reserved_paths: Vec::new(),
     })
     .expect("compor");
 

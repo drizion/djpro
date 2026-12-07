@@ -58,12 +58,13 @@ export type Drive = {
   reason: string | null;
   created: string | null;
 };
-export type PlanRow = { kind: 'new' | 'updated' | 'trash'; path: string; size: number };
+export type PlanRow = { kind: 'new' | 'updated' | 'trash' | 'conflict'; path: string; size: number; wanted: string | null };
 export type PlanSummary = {
   mount: string;
   added: number;
   replaced: number;
   trash: number;
+  conflicts: number;
   unchanged: number;
   skipped: number;
   reused: number;
