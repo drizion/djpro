@@ -199,8 +199,9 @@ async function fakeConvert(): Promise<void> {
 }
 
 async function fakeBpm(options: { ids: number[] | null; exclude_bpm?: number[] }): Promise<void> {
-  const total = 120;
-  for (let done = 0; done <= total; done += 12) {
+  const total = options.ids?.length ?? 120;
+  const step = Math.max(1, Math.ceil(total / 10));
+  for (let done = 0; done <= total; done += step) {
     await emit('bpm://progress', { done, total, stage_key: 'job-bpm' });
     await new Promise((r) => setTimeout(r, 90));
   }
