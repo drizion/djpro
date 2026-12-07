@@ -25,7 +25,7 @@ use djpro_core::jobs::{CancelToken, JobProgress};
 use djpro_db::{cues as db_cues, export};
 use djpro_pendrive::{
     anlz::BeatGrid,
-    compose::{ComposeInput, ComposeTrack, RenamedAudio, compose},
+    compose::{AudioCopy, ComposeInput, ComposeTrack, ComposedFile, RenamedAudio, compose},
     cues::Cue as PdCue,
     model::{ExportTrack, KEYS},
     mp3,
@@ -87,6 +87,8 @@ pub(crate) struct PlanSummary {
     skipped: usize,
     /// Faixas cuja análise veio do cache (não precisaram ser decodificadas de novo).
     reused: usize,
+    /// Músicas que já estavam no pendrive: os bancos apontam para onde estão, sem cópia.
+    in_place: usize,
     bytes: u64,
     free: u64,
     fits: bool,
@@ -316,7 +318,8 @@ fn build_track(
             cues: to_pd_cues(cues),
             ..ExportTrack::default()
         },
-        source: row.path.clone(),
+        // Canônico, para comparar com a raiz do pendrive (links e `..` não enganam a checagem).
+        source: std::fs::canonicalize(&row.path).unwrap_or_else(|_| row.path.clone()),
         grid: BeatGrid::constant(bpm_value, first_beat, duration_ms),
         waveforms: a.waveforms,
         mp3_samples: a.mp3_samples,
@@ -477,6 +480,26 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
     }))
 }
 
+/// O que o plano deve deixar no pendrive: arquivos gerados e cópias de áudio.
+fn desired_of(files: Vec<ComposedFile>, copies: Vec<AudioCopy>) -> Desired {
+    Desired {
+        files: files
+            .into_iter()
+            .map(|f| DesiredFile {
+                path: f.path,
+                bytes: f.bytes,
+            })
+            .collect(),
+        copies: copies
+            .into_iter()
+            .map(|c| DesiredCopy {
+                from: c.from,
+                to: c.to,
+            })
+            .collect(),
+    }
+}
+
 fn make_plan(
     app: &AppHandle,
     mount: &str,
@@ -506,7 +529,7 @@ fn make_plan(
         })
         .collect();
     let playlists = playlists::from_folders(ALL_PLAYLIST, &folder_tracks);
-    // Arquivos do DJ em `Contents/`: nenhum áudio cai em cima deles (entra com o sufixo (2)).
+    // Arquivos do DJ em `Contents/`: nenhum áudio cai em cima deles (sufixo (2)).
     let reserved_paths = foreign_audio(&vol.root, &key).map_err(|e| plan_failed(&e))?;
     let track_count = tracks.len();
     let composed = compose(&ComposeInput {
@@ -520,28 +543,12 @@ fn make_plan(
         tracks,
         playlists,
         reserved_paths,
+        volume_root: std::fs::canonicalize(&vol.root).ok(),
     })
     .map_err(|e| failed("pendrive-compose", &e.to_string(), Vec::new()))?;
-    let renamed = composed.renamed.clone();
+    let (renamed, in_place) = (composed.renamed.clone(), composed.in_place.len());
 
-    let desired = Desired {
-        files: composed
-            .files
-            .into_iter()
-            .map(|f| DesiredFile {
-                path: f.path,
-                bytes: f.bytes,
-            })
-            .collect(),
-        copies: composed
-            .audio_copies
-            .into_iter()
-            .map(|c| DesiredCopy {
-                from: c.from,
-                to: c.to,
-            })
-            .collect(),
-    };
+    let desired = desired_of(composed.files, composed.audio_copies);
     let expected = read_fingerprints(app).get(&marker.id).cloned();
     let plan = djpro_pendrive_guard::sync::plan(
         &vol.root,
@@ -569,6 +576,7 @@ fn make_plan(
         unchanged: plan.unchanged,
         skipped,
         reused,
+        in_place,
         bytes: plan.bytes_to_write,
         free: vol.free,
         fits: plan.bytes_to_write <= vol.free,

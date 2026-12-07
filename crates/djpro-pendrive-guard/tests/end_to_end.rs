@@ -57,6 +57,7 @@ fn desired(tracks: Vec<ComposeTrack>) -> Desired {
             track_ids: ids,
         }],
         reserved_paths: Vec::new(),
+        volume_root: None,
     })
     .unwrap();
     Desired {

@@ -246,6 +246,9 @@
           {#if summary.conflicts}
             <li class="warn"><b>! {t('pda-ck-conflicts', { count: summary.conflicts })}</b><span>{t('pda-ck-conflicts-hint')}</span></li>
           {/if}
+          {#if summary.inPlace}
+            <li><b>✓ {t('pda-ck-in-place', { count: summary.inPlace })}</b><span>{t('pda-ck-in-place-hint')}</span></li>
+          {/if}
           {#if summary.reused}
             <li><b>✓ {t('pda-ck-cache', { count: summary.reused })}</b><span>{t('pda-ck-cache-hint')}</span></li>
           {/if}

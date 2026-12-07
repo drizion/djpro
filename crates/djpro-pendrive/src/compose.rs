@@ -59,6 +59,10 @@ pub struct ComposeInput {
     /// `/`). Nenhum áudio usa um deles: a faixa entra com o sufixo ` (2)` e a troca aparece em
     /// [`Composed::renamed`].
     pub reserved_paths: Vec<String>,
+    /// Raiz do pendrive de destino no computador (já canônica, como as `source`). Um áudio que já
+    /// está dentro dela **não é copiado**: os bancos apontam para onde ele está (caminho relativo à
+    /// raiz). Veja [`in_place_path`] para o que impede isso. `None` copia tudo.
+    pub volume_root: Option<PathBuf>,
 }
 
 /// Um arquivo a gravar, com os bytes prontos.
@@ -86,6 +90,9 @@ pub struct Composed {
     pub library: ExportLibrary,
     /// Áudios que mudaram de nome porque o caminho desejado já existe no pendrive e não é do DJPro.
     pub renamed: Vec<RenamedAudio>,
+    /// Áudios que já estavam no pendrive e foram apenas apontados, sem cópia (relativos à raiz,
+    /// com `/`, sem barra inicial).
+    pub in_place: Vec<String>,
 }
 
 /// Um áudio que ganhou outro nome por colidir com um arquivo que não é do DJPro.
@@ -123,9 +130,36 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
     let mut tracks = Vec::with_capacity(input.tracks.len());
     let mut files = Vec::new();
     let mut audio_copies = Vec::new();
+    let mut in_place = Vec::new();
 
-    for t in &input.tracks {
-        let (audio_path, wanted) = audio_path(&t.meta, &t.source, &mut taken_audio, &reserved)?;
+    // Faixas que já estão no pendrive: o caminho é o de onde estão e vale para todas, então
+    // entram primeiro e nenhuma cópia cai em cima delas.
+    let placed: Vec<Option<String>> = input
+        .tracks
+        .iter()
+        .map(|t| {
+            let path = input
+                .volume_root
+                .as_deref()
+                .and_then(|root| in_place_path(root, &t.source))?;
+            // Duas faixas no mesmo arquivo (ou em nomes que só diferem em caixa) cairiam no mesmo
+            // caminho: a primeira fica no lugar e as outras seguem o caminho normal.
+            taken_audio.insert(path.to_lowercase()).then_some(path)
+        })
+        .collect();
+
+    for (t, placed) in input.tracks.iter().zip(placed) {
+        let (audio_path, wanted) = if let Some(path) = placed {
+            in_place.push(path.trim_start_matches('/').to_owned());
+            (path, None)
+        } else {
+            let (path, wanted) = audio_path(&t.meta, &t.source, &mut taken_audio, &reserved)?;
+            audio_copies.push(AudioCopy {
+                from: t.source.clone(),
+                to: path.trim_start_matches('/').to_owned(),
+            });
+            (path, wanted)
+        };
         if let Some(wanted) = wanted {
             renamed.push(RenamedAudio {
                 wanted: wanted.trim_start_matches('/').to_owned(),
@@ -158,10 +192,6 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
                 bytes: file.build(),
             });
         }
-        audio_copies.push(AudioCopy {
-            from: t.source.clone(),
-            to: audio_path.trim_start_matches('/').to_owned(),
-        });
         let mut meta = t.meta.clone();
         meta.file_path = audio_path;
         meta.analyze_path = analyze_path;
@@ -188,7 +218,58 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
         audio_copies,
         library,
         renamed,
+        in_place,
     })
+}
+
+/// Maior caminho (em unidades UTF-16) que o DJPro aponta no lugar. O Rekordbox não documenta o
+/// limite dos aparelhos; acima disso o áudio é copiado para `Contents/`, que usa nomes curtos.
+const MAX_IN_PLACE_PATH: usize = 240;
+
+/// O caminho (`/Pasta/arquivo.mp3`, relativo à raiz do pendrive) de um áudio que **já está** no
+/// pendrive, ou `None` se ele deve ser copiado.
+///
+/// Segue a regra do Rekordbox para manter um áudio onde está: nenhum componente com caractere que
+/// o FAT não carrega, controle, ponto ou espaço no fim, nem nome reservado do Windows. Além disso,
+/// ficam de fora o que é do DJPro e dos aparelhos (`PIONEER`, `.djpro`, arquivos ocultos da raiz) e
+/// caminhos longos demais. Um áudio em `Contents/` (do próprio Rekordbox) vale como qualquer outro.
+fn in_place_path(root: &std::path::Path, source: &std::path::Path) -> Option<String> {
+    let rel = source.strip_prefix(root).ok()?;
+    let mut out = String::new();
+    for (i, part) in rel.components().enumerate() {
+        let std::path::Component::Normal(part) = part else {
+            return None;
+        };
+        let part = part.to_str()?;
+        if i == 0 && (part.starts_with('.') || part.eq_ignore_ascii_case(ROOT)) {
+            return None;
+        }
+        if !component_is_safe(part) {
+            return None;
+        }
+        out.push('/');
+        out.push_str(part);
+    }
+    // A própria raiz não é um áudio.
+    if out.is_empty() || out.encode_utf16().count() > MAX_IN_PLACE_PATH {
+        return None;
+    }
+    Some(out)
+}
+
+/// `true` se o componente já é um nome que o FAT/exFAT guarda sem mudar (o contrário de
+/// [`safe_component`] ter de alterá-lo).
+fn component_is_safe(part: &str) -> bool {
+    !part.is_empty() && part.chars().count() <= 255 && safe_component_exact(part)
+}
+
+fn safe_component_exact(part: &str) -> bool {
+    let bad_char = |c: char| c.is_control() || "<>:\"/\\|?*".contains(c);
+    if part.chars().any(bad_char) || part.ends_with(['.', ' ']) || part.starts_with(' ') {
+        return false;
+    }
+    let base = part.split('.').next().unwrap_or("").to_uppercase();
+    !RESERVED.contains(&base.as_str())
 }
 
 /// `/Contents/<Artista>/<arquivo>`, sem colidir (nem em maiúsculas/minúsculas, como no FAT) com
@@ -332,6 +413,7 @@ mod tests {
                 track_ids: ids,
             }],
             reserved_paths: Vec::new(),
+            volume_root: None,
         }
     }
 
@@ -530,5 +612,69 @@ mod tests {
             compose(&input).unwrap_err(),
             ComposeError::Build(BuildError::BadDate)
         ));
+    }
+
+    #[test]
+    fn audio_already_on_the_stick_is_pointed_not_copied() {
+        let mut input = input_with(vec![
+            track(1, "A", "/mnt/pen/Musicas/House/um.mp3"),
+            track(2, "B", "/home/dj/fora/dois.mp3"),
+        ]);
+        input.volume_root = Some(PathBuf::from("/mnt/pen"));
+        let c = compose(&input).unwrap();
+        assert_eq!(c.in_place, ["Musicas/House/um.mp3"]);
+        assert_eq!(c.audio_copies.len(), 1);
+        assert_eq!(c.audio_copies[0].to, "Contents/B/dois.mp3");
+        assert_eq!(c.library.tracks[0].file_path, "/Musicas/House/um.mp3");
+        assert_eq!(c.library.tracks[1].file_path, "/Contents/B/dois.mp3");
+        // O ANLZ fica na pasta derivada do caminho real.
+        let anlz = crate::anlz::AnlzFile::parse(files(&c, &c.library.tracks[0].analyze_path[1..]))
+            .unwrap();
+        assert_eq!(
+            anlz.audio_path().unwrap().as_deref(),
+            Some("/Musicas/House/um.mp3")
+        );
+    }
+
+    #[test]
+    fn in_place_rejects_unsafe_or_managed_locations() {
+        let root = std::path::Path::new("/mnt/pen");
+        let p = |s: &str| in_place_path(root, std::path::Path::new(s));
+        assert_eq!(
+            p("/mnt/pen/Contents/A/a.mp3").as_deref(),
+            Some("/Contents/A/a.mp3")
+        );
+        assert_eq!(
+            p("/mnt/pen/Música/ã.flac").as_deref(),
+            Some("/Música/ã.flac")
+        );
+        assert_eq!(p("/mnt/pen/PIONEER/x.mp3"), None);
+        assert_eq!(p("/mnt/pen/pioneer/x.mp3"), None);
+        assert_eq!(p("/mnt/pen/.djpro/trash/x.mp3"), None);
+        assert_eq!(p("/mnt/pen/A/b:c.mp3"), None);
+        assert_eq!(p("/mnt/pen/A./b.mp3"), None);
+        assert_eq!(p("/mnt/pen/CON/b.mp3"), None);
+        assert_eq!(p("/mnt/pen"), None);
+        assert_eq!(p("/mnt/outro/a.mp3"), None);
+        assert_eq!(
+            p(&format!(
+                "/mnt/pen/{}/{}.mp3",
+                "p".repeat(120),
+                "n".repeat(130)
+            )),
+            None
+        );
+    }
+
+    #[test]
+    fn two_tracks_on_the_same_stick_file_do_not_share_a_path() {
+        let mut input = input_with(vec![
+            track(1, "A", "/mnt/pen/M/um.mp3"),
+            track(2, "A", "/mnt/pen/M/um.mp3"),
+        ]);
+        input.volume_root = Some(PathBuf::from("/mnt/pen"));
+        let c = compose(&input).unwrap();
+        assert_eq!(c.in_place.len(), 1);
+        assert_eq!(c.audio_copies.len(), 1);
     }
 }

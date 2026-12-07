@@ -147,6 +147,7 @@ async function fakePendrivePlan(): Promise<void> {
     unchanged: 953,
     skipped: 2,
     reused: 900,
+    inPlace: 640,
     bytes: 2.1e9,
     free: 21.4e9,
     fits: true,
