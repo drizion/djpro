@@ -132,7 +132,7 @@ impl PlanError {
 
 /// Confere que o caminho está sob `PIONEER/` ou `Contents/`, sem `..`, vazios ou separadores
 /// estranhos.
-fn check_path(path: &str) -> Result<(), PlanError> {
+pub(super) fn check_path(path: &str) -> Result<(), PlanError> {
     let bad = || PlanError::UnsafePath(path.to_owned());
     let mut parts = path.split('/');
     if !parts.next().is_some_and(|top| MANAGED_ROOTS.contains(&top)) {
