@@ -27,8 +27,9 @@ use djpro_pendrive::{
     anlz::BeatGrid,
     compose::{ComposeInput, ComposeTrack, compose},
     cues::Cue as PdCue,
-    model::{ExportPlaylist, ExportTrack, KEYS},
+    model::{ExportTrack, KEYS},
     mp3,
+    playlists::{self, FolderTrack},
     waveform::WaveformBuilder,
 };
 use djpro_pendrive_guard::{
@@ -50,6 +51,8 @@ use crate::{
 
 /// Quantas linhas da prévia vão para a tela (o resto vira "+ N outras").
 const SAMPLE_ROWS: usize = 200;
+/// Playlist com todas as faixas; as demais espelham as pastas da biblioteca.
+const ALL_PLAYLIST: &str = "DJPro";
 
 /// Prévia pronta, esperando a confirmação do DJ.
 #[derive(Debug)]
@@ -364,14 +367,21 @@ fn rows_of(plan: &Plan) -> (usize, usize, Vec<PlanRow>, usize) {
 
 /// Analisa todas as faixas do catálogo (usando o cache). `None` se o DJ cancelou.
 /// Devolve as faixas, quantas ficaram de fora e quantas vieram do cache.
-fn collect_tracks(
-    app: &AppHandle,
-    cancel: &CancelToken,
-) -> Result<Option<(Vec<ComposeTrack>, usize, usize)>, IpcError> {
+/// Faixas prontas para o pendrive e o que ficou de fora.
+struct Collected {
+    tracks: Vec<ComposeTrack>,
+    /// Caminho relativo à fonte de cada faixa de `tracks` (mesma ordem), para as playlists.
+    rels: Vec<String>,
+    skipped: usize,
+    reused: usize,
+}
+
+fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collected>, IpcError> {
     let state = app.state::<AppState>();
     let rows = state.with_db(|c| export::tracks(c, None))?;
     let total = rows.len();
     let mut tracks = Vec::with_capacity(total);
+    let mut rels = Vec::with_capacity(total);
     let cache_dir = guard(&state.workspace)
         .as_ref()
         .map(|w| w.cache_dir().join("pendrive-analise"));
@@ -388,12 +398,18 @@ fn collect_tracks(
             Some((t, cached)) => {
                 reused += usize::from(cached);
                 tracks.push(t);
+                rels.push(row.rel_path.clone());
             }
             None => skipped += 1,
         }
         emit_progress(app, n + 1, total);
     }
-    Ok(Some((tracks, skipped, reused)))
+    Ok(Some(Collected {
+        tracks,
+        rels,
+        skipped,
+        reused,
+    }))
 }
 
 fn make_plan(
@@ -407,10 +423,24 @@ fn make_plan(
         .ok_or_else(|| IpcError::new("pendrive-no-key", "sem chave"))?;
     let marker = open(&vol.root, &key).map_err(|e| IpcError::new(e.code(), &e.to_string()))?;
 
-    let Some((tracks, skipped, reused)) = collect_tracks(app, cancel)? else {
+    let Some(Collected {
+        tracks,
+        rels,
+        skipped,
+        reused,
+    }) = collect_tracks(app, cancel)?
+    else {
         return Ok(None);
     };
-    let ids = tracks.iter().map(|t| t.meta.id).collect();
+    let folder_tracks: Vec<FolderTrack<'_>> = tracks
+        .iter()
+        .zip(&rels)
+        .map(|(t, rel_path)| FolderTrack {
+            id: t.meta.id,
+            rel_path,
+        })
+        .collect();
+    let playlists = playlists::from_folders(ALL_PLAYLIST, &folder_tracks);
     let composed = compose(&ComposeInput {
         device_name: if vol.label.is_empty() {
             "DJPRO".into()
@@ -420,13 +450,7 @@ fn make_plan(
         created_date: marker.created.clone(),
         master_db_id: master_db_id(&marker.id),
         tracks,
-        playlists: vec![ExportPlaylist {
-            id: 1,
-            parent_id: 0,
-            name: "DJPro".into(),
-            is_folder: false,
-            track_ids: ids,
-        }],
+        playlists,
     })
     .map_err(|e| failed("pendrive-compose", &e.to_string(), Vec::new()))?;
 

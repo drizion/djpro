@@ -25,4 +25,5 @@ pub mod model;
 pub mod mp3;
 pub mod onelibrary;
 pub mod pdb;
+pub mod playlists;
 pub mod waveform;
