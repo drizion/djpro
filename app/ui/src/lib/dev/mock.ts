@@ -151,6 +151,7 @@ async function fakePendrivePlan(): Promise<void> {
     free: 21.4e9,
     fits: true,
     backups: mockBackups.length,
+    external_changes: true,
     more: 361,
     rows: [
       { kind: 'conflict', path: 'Contents/Mau P/Drugs From Amsterdam (2).mp3', size: 14.2e6, wanted: 'Contents/Mau P/Drugs From Amsterdam.mp3' },

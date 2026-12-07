@@ -4,8 +4,13 @@
 //! e com o manifesto do que o DJPro já gravou. Regras (spec §14.2.8):
 //!
 //! - só entram caminhos sob `PIONEER/` e `Contents/` (o DJPro não cria mais nada na raiz);
-//! - arquivo que já existe, **não está no manifesto** e é diferente é do DJ: vira conflito e o
-//!   plano é recusado (nunca se sobrescreve);
+//! - arquivo em `Contents/` que já existe, **não está no manifesto** e é diferente é do DJ: vira
+//!   conflito e o plano é recusado (nunca se sobrescreve);
+//! - em `PIONEER/` (bancos e análises, que o DJPro gera e o Rekordbox também regrava ao tocar o
+//!   pendrive) o arquivo diferente é **substituído**, com cópia no backup: o estado do DJPro vale e
+//!   o que o Rekordbox gravou fica guardado para desfazer;
+//! - o pendrive ter mudado fora do DJPro **não impede** o plano: só é sinalizado em
+//!   [`Plan::external_changes`] para a tela avisar;
 //! - o que o DJPro gravou antes e não é mais desejado vai para `.djpro/trash/`, nunca é apagado;
 //! - arquivo maior que o limite do sistema de arquivos recusa o plano antes de copiar.
 
@@ -77,6 +82,9 @@ pub struct Plan {
     pub(crate) desired_sizes: BTreeMap<String, u64>,
     /// Impressão digital do pendrive quando o plano foi feito.
     pub(crate) fingerprint: String,
+    /// O pendrive mudou fora do DJPro desde a última vez que o DJPro o viu (por exemplo, o
+    /// Rekordbox regravou o banco ao tocar). Só aviso: o plano vale mesmo assim.
+    pub(crate) external_changes: bool,
 }
 
 impl Plan {
@@ -90,6 +98,12 @@ impl Plan {
     #[must_use]
     pub fn fingerprint(&self) -> &str {
         &self.fingerprint
+    }
+
+    /// O pendrive foi alterado fora do DJPro desde a última vez (ex.: Rekordbox). Não bloqueia.
+    #[must_use]
+    pub fn external_changes(&self) -> bool {
+        self.external_changes
     }
 }
 
@@ -107,8 +121,6 @@ pub enum PlanError {
     Conflicts(Vec<String>),
     #[error("arquivos grandes demais para o sistema de arquivos: {0:?}")]
     TooLarge(Vec<String>),
-    #[error("o pendrive mudou fora do DJPro")]
-    PendriveChanged,
     #[error("erro de E/S: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -124,7 +136,6 @@ impl PlanError {
             Self::SourceMissing(_) => "pendrive-source-missing",
             Self::Conflicts(_) => "pendrive-conflicts",
             Self::TooLarge(_) => "pendrive-too-large",
-            Self::PendriveChanged => "pendrive-changed",
             Self::Io(_) => "io",
         }
     }
@@ -181,8 +192,8 @@ pub fn foreign_audio(root: &Path, key: &PendriveKey) -> Result<Vec<String>, Plan
 /// Monta a prévia.
 ///
 /// `expected_fingerprint` é a impressão digital registrada na última vez que o DJPro viu o
-/// pendrive (cópia de trabalho); se for dada e não conferir, o plano é recusado com
-/// [`PlanError::PendriveChanged`] e **nada** é planejado.
+/// pendrive; se for dada e não conferir, o plano sai normalmente com
+/// [`Plan::external_changes`] ligado (aviso, nunca bloqueio).
 ///
 /// # Errors
 ///
@@ -196,9 +207,7 @@ pub fn plan(
 ) -> Result<Plan, PlanError> {
     open(root, key)?;
     let fingerprint = manifest::fingerprint(root)?;
-    if expected_fingerprint.is_some_and(|expected| expected != fingerprint) {
-        return Err(PlanError::PendriveChanged);
-    }
+    let external_changes = expected_fingerprint.is_some_and(|expected| expected != fingerprint);
     let previous = manifest::load(root)?;
 
     let mut seen = BTreeSet::new();
@@ -253,7 +262,9 @@ pub fn plan(
             };
         if identical {
             unchanged += 1;
-        } else if meta.is_file() && previous.files.contains_key(path) {
+        } else if meta.is_file()
+            && (previous.files.contains_key(path) || path.starts_with("PIONEER/"))
+        {
             changes.push(Change {
                 path: path.to_owned(),
                 kind: ChangeKind::Replace,
@@ -286,6 +297,7 @@ pub fn plan(
         bytes_to_write,
         desired_sizes,
         fingerprint,
+        external_changes,
     })
 }
 
@@ -399,21 +411,21 @@ mod tests {
     #[test]
     fn a_file_that_is_not_ours_is_a_conflict_and_nothing_is_planned() {
         let dir = prepared();
-        let target = dir.path().join("PIONEER/rekordbox");
+        let target = dir.path().join("Contents/A");
         std::fs::create_dir_all(&target).unwrap();
-        std::fs::write(target.join("export.pdb"), b"do DJ").unwrap();
+        std::fs::write(target.join("x.mp3"), b"do DJ").unwrap();
         let err = plan_for(
             dir.path(),
-            &desired(vec![file("PIONEER/rekordbox/export.pdb", b"novo")]),
+            &desired(vec![file("Contents/A/x.mp3", b"novo")]),
         )
         .unwrap_err();
-        assert!(matches!(&err, PlanError::Conflicts(c) if c == &["PIONEER/rekordbox/export.pdb"]));
-        assert_eq!(std::fs::read(target.join("export.pdb")).unwrap(), b"do DJ");
+        assert!(matches!(&err, PlanError::Conflicts(c) if c == &["Contents/A/x.mp3"]));
+        assert_eq!(std::fs::read(target.join("x.mp3")).unwrap(), b"do DJ");
 
         // Idêntico ao que queremos: não é conflito, só já está lá.
         let ok = plan_for(
             dir.path(),
-            &desired(vec![file("PIONEER/rekordbox/export.pdb", b"do DJ")]),
+            &desired(vec![file("Contents/A/x.mp3", b"do DJ")]),
         )
         .unwrap();
         assert_eq!(ok.unchanged, 1);
@@ -459,35 +471,38 @@ mod tests {
     }
 
     #[test]
-    fn the_plan_requires_a_prepared_pendrive_and_an_unchanged_one() {
+    fn the_plan_requires_a_prepared_pendrive() {
         let bare = tempfile::tempdir().unwrap();
         let err = plan_for(bare.path(), &desired(vec![])).unwrap_err();
         assert_eq!(err.code(), "pendrive-no-marker");
+    }
 
+    #[test]
+    fn rekordbox_rewriting_the_library_is_a_warning_not_a_block() {
         let dir = prepared();
         let first = plan_for(dir.path(), &desired(vec![])).unwrap();
         let fingerprint = first.fingerprint().to_owned();
-        assert!(
+        let wanted = desired(vec![file("PIONEER/rekordbox/export.pdb", b"djpro")]);
+        let again = |expected: &str| {
             plan(
                 dir.path(),
                 &key(),
                 &FileSystem::ExFat,
-                &desired(vec![]),
-                Some(&fingerprint)
+                &wanted,
+                Some(expected),
             )
-            .is_ok()
-        );
-        // Alguém grava no pendrive por fora (por exemplo, o Rekordbox).
+            .unwrap()
+        };
+        assert!(!again(&fingerprint).external_changes());
+
+        // O Rekordbox grava o banco por cima (arquivo que o DJPro não tinha no manifesto).
         std::fs::create_dir_all(dir.path().join("PIONEER/rekordbox")).unwrap();
-        std::fs::write(dir.path().join("PIONEER/rekordbox/export.pdb"), b"r").unwrap();
-        let err = plan(
-            dir.path(),
-            &key(),
-            &FileSystem::ExFat,
-            &desired(vec![]),
-            Some(&fingerprint),
-        )
-        .unwrap_err();
-        assert_eq!(err.code(), "pendrive-changed");
+        std::fs::write(dir.path().join("PIONEER/rekordbox/export.pdb"), b"rb").unwrap();
+        let p = again(&fingerprint);
+        assert!(p.external_changes());
+        // O estado do DJPro vale: o banco do Rekordbox é substituído (e vai para o backup).
+        assert_eq!(p.changes.len(), 1);
+        assert_eq!(p.changes[0].kind, ChangeKind::Replace);
+        assert!(!p.is_empty());
     }
 }

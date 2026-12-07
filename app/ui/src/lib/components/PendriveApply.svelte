@@ -240,6 +240,9 @@
           </li>
           <li><b>✓ {t('pda-ck-nothing')}</b><span>{t('pda-ck-nothing-hint')}</span></li>
           <li><b>✓ {t('pda-ck-undo')}</b><span>{t('pda-ck-undo-hint')}</span></li>
+          {#if summary.external_changes}
+            <li class="warn"><b>! {t('pda-ck-external')}</b><span>{t('pda-ck-external-hint')}</span></li>
+          {/if}
           {#if summary.conflicts}
             <li class="warn"><b>! {t('pda-ck-conflicts', { count: summary.conflicts })}</b><span>{t('pda-ck-conflicts-hint')}</span></li>
           {/if}
@@ -251,6 +254,7 @@
           {/if}
         </ul>
         <p class="note">{t('pda-before')}</p>
+        <p class="note">{t('pda-rekordbox-note')}</p>
         <div class="actions">
           <Button kind="outline" onclick={onclose}>{t('pd-warn-cancel')}</Button>
           <Button kind="primary" disabled={!summary.fits || (summary.added + summary.replaced + summary.trash === 0)} onclick={apply}>
