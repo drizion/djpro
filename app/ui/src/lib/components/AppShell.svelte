@@ -8,6 +8,9 @@
   import { go } from '../stores/router.svelte';
   import { workspace } from '../stores/workspace.svelte';
   import { lib, redo, undo } from '../stores/library.svelte';
+  import { runningCount } from '../stores/jobs.svelte';
+
+  const running = $derived(runningCount());
 
   let { active, children, status }: { active: string; children: Snippet; status?: Snippet } = $props();
 
@@ -46,6 +49,17 @@
     </nav>
 
     <div class="right">
+      <button
+        class="icon queue"
+        class:on={active === 'queue'}
+        data-tour="nav-queue"
+        title={running > 0 ? t('queue-nav-running', { count: running }) : t('queue-title')}
+        aria-label={t('queue-title')}
+        onclick={() => active !== 'queue' && go('queue')}
+      >
+        <Icon name="activity" />
+        {#if running > 0}<span class="badge" aria-hidden="true">{running}</span>{/if}
+      </button>
       <button class="icon" class:on={active === 'settings'} title={t('nav-settings')} aria-label={t('nav-settings')} onclick={() => go('settings')}>
         <Icon name="settings" />
       </button>
@@ -164,6 +178,25 @@
   }
   .icon.on {
     color: var(--accent);
+  }
+  .queue {
+    position: relative;
+  }
+  /* Indicador de processos em andamento (mesmo laranja do tema). */
+  .badge {
+    position: absolute;
+    top: 1px;
+    right: 0;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 15px;
+    text-align: center;
   }
   .icon:hover:not(:disabled) {
     background: var(--surface-3);

@@ -25,6 +25,7 @@ import {
   type View,
 } from '../ipc';
 import { t, tError } from '../i18n';
+import { finishTags } from './jobs.svelte';
 import { toast } from './toast.svelte';
 
 export const PAGE = 200;
@@ -414,6 +415,7 @@ export async function writeTags(ids?: number[]): Promise<void> {
   const off = await onTagsProgress((p) => (lib.writeProgress = p));
   try {
     const report: WriteReport = await ipc.tagsWrite(ids);
+    finishTags(report);
     patchRows(report.rows);
     lib.pending = report.pending;
     void refreshSidebar();
@@ -425,6 +427,7 @@ export async function writeTags(ids?: number[]): Promise<void> {
       toast(t('tags-written', { count: report.written + report.unchanged }));
     }
   } catch (e) {
+    finishTags(null, isIpcError(e) ? e.code : null);
     fail(e);
   } finally {
     off();

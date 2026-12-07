@@ -889,6 +889,7 @@ export const ipc = {
   tagsCancel: () => invoke<void>('tags_cancel'),
   /** Pasta das capas no cache, liberada para o protocolo `asset:`. */
   artworkDir: () => invoke<string>('artwork_dir'),
+  artworkCancel: () => invoke<void>('artwork_cancel'),
   artworkInfo: (track: number) => invoke<Artwork | null>('artwork_info', { track }),
   artworkImportFile: (path: string, normalize: boolean) =>
     invoke<Artwork>('artwork_import_file', { path, normalize }),
@@ -956,6 +957,10 @@ export type TagsProgress = { done: number; total: number; failed: number; file: 
 /** Fim da leitura das capas embutidas (depois de abrir a área ou escanear). */
 export const onArtworkDone = (handler: (d: ArtworkDone) => void): Promise<UnlistenFn> =>
   listen<ArtworkDone>('artwork://done', (e) => handler(e.payload));
+
+/** Andamento da leitura das capas embutidas (aparece na fila de processos). */
+export const onArtworkProgress = (handler: (p: JobProgress) => void): Promise<UnlistenFn> =>
+  listen<JobProgress>('artwork://progress', (e) => handler(e.payload));
 
 export const onTagsProgress = (handler: (p: TagsProgress) => void): Promise<UnlistenFn> =>
   listen<TagsProgress>('tags://progress', (e) => handler(e.payload));

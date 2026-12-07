@@ -4,6 +4,8 @@
   import Tour from './lib/components/Tour.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import { onMount } from 'svelte';
+  import Queue from './lib/screens/Queue.svelte';
+  import { startJobs } from './lib/stores/jobs.svelte';
   import { loadTelemetry } from './lib/stores/telemetry.svelte';
   import { startAutoUpdateCheck } from './lib/stores/update.svelte';
   import Home from './lib/screens/Home.svelte';
@@ -27,6 +29,7 @@
 
   onMount(() => {
     void loadTelemetry();
+    void startJobs();
     startAutoUpdateCheck();
   });
 
@@ -71,6 +74,8 @@
   <Conversion />
 {:else if router.screen === 'duplicates' && workspace.current}
   <Duplicates />
+{:else if router.screen === 'queue' && workspace.current}
+  <Queue />
 {:else if router.screen === 'reconnect' && workspace.current}
   <Reconnect />
 {:else if router.screen === 'library' && workspace.current}
