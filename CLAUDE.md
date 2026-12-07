@@ -4,7 +4,7 @@ Gerenciador de biblioteca de músicas para DJs. Rust (núcleo) + Tauri 2 + Svelt
 
 - Produto: `docs/ESPECIFICACAO.md` (fonte da verdade do que construir; cite a seção, ex.: "spec §7.4").
 - Código: `docs/ARQUITETURA.md` (camadas, padrões, decisões). Leia antes de criar crate, tabela ou comando IPC.
-- Protótipo visual: arquivo Penpot "Protótipo — telas" (telas 01–14). Siga cores, espaçamentos e textos dele.
+- Protótipo visual: artefato "DJPro — protótipo de telas" (https://claude.ai/artifact/GzhHXMhr5p3mCAVJPY3x89, telas 01–29; o Penpot não é mais usado). Siga cores, espaçamentos e textos dele.
 
 ## Comandos
 

@@ -124,6 +124,7 @@ async function fakePendrivePlan(): Promise<void> {
     added: 312,
     replaced: 48,
     trash: 7,
+    conflicts: 1,
     unchanged: 953,
     skipped: 2,
     reused: 900,
@@ -133,12 +134,13 @@ async function fakePendrivePlan(): Promise<void> {
     backups: mockBackups.length,
     more: 361,
     rows: [
-      { kind: 'new', path: 'Contents/Fisher/Losing It.mp3', size: 9.8e6 },
-      { kind: 'new', path: 'Contents/Dom Dolla/Pump The Brakes.mp3', size: 11.4e6 },
-      { kind: 'new', path: 'Contents/John Summit/Where You Are.mp3', size: 12.1e6 },
-      { kind: 'updated', path: 'PIONEER/USBANLZ/P01A/00001A2B/ANLZ0000.DAT', size: 14e3 },
-      { kind: 'updated', path: 'PIONEER/rekordbox/export.pdb', size: 3.2e6 },
-      { kind: 'trash', path: 'Contents/Rampa/Tangerine.mp3', size: 0 },
+      { kind: 'conflict', path: 'Contents/Mau P/Drugs From Amsterdam (2).mp3', size: 14.2e6, wanted: 'Contents/Mau P/Drugs From Amsterdam.mp3' },
+      { kind: 'new', path: 'Contents/Fisher/Losing It.mp3', size: 9.8e6, wanted: null },
+      { kind: 'new', path: 'Contents/Dom Dolla/Pump The Brakes.mp3', size: 11.4e6, wanted: null },
+      { kind: 'new', path: 'Contents/John Summit/Where You Are.mp3', size: 12.1e6, wanted: null },
+      { kind: 'updated', path: 'PIONEER/USBANLZ/P01A/00001A2B/ANLZ0000.DAT', size: 14e3, wanted: null },
+      { kind: 'updated', path: 'PIONEER/rekordbox/export.pdb', size: 3.2e6, wanted: null },
+      { kind: 'trash', path: 'Contents/Rampa/Tangerine.mp3', size: 0, wanted: null },
     ],
   });
 }

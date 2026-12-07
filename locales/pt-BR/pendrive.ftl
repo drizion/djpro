@@ -142,6 +142,13 @@ pda-what-changes = O que muda
 pda-kind-new = Nova
 pda-kind-updated = Atualizada
 pda-kind-trash = Lixeira
+pda-kind-conflict = Conflito
+pda-conflict-note = Já existe um arquivo com esse nome no pendrive. A nova entra como { $name }.
+pda-ck-conflicts = { $count ->
+    [one] 1 nome em conflito
+   *[other] { $count } nomes em conflito
+  }
+pda-ck-conflicts-hint = Ficam com o sufixo (2). Nenhum arquivo existente é sobrescrito.
 pda-more = + { $count } outras linhas
 pda-ck-backup = Backup automático antes de gravar
 pda-ck-backup-hint = Guarda o que vai ser alterado, sem perguntar. Ficam os 10 mais recentes deste pendrive.

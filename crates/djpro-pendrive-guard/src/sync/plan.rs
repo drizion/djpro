@@ -157,6 +157,27 @@ fn same_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<bool> {
     Ok(std::fs::metadata(path)?.len() == bytes.len() as u64 && std::fs::read(path)? == bytes)
 }
 
+/// Arquivos em `Contents/` que **não são do DJPro** (não estão no manifesto): o DJ os colocou lá.
+/// Caminhos relativos à raiz, com `/`. Servem para o compositor escolher outro nome para um áudio
+/// que cairia em cima deles; nada é lido nem alterado.
+///
+/// # Errors
+///
+/// Se o pendrive não for um Pendrive DJPro aberto por esta chave, ou em erro de leitura.
+pub fn foreign_audio(root: &Path, key: &PendriveKey) -> Result<Vec<String>, PlanError> {
+    open(root, key)?;
+    let previous = manifest::load(root)?;
+    let mut found = Vec::new();
+    if root.join("Contents").is_dir() {
+        manifest::walk(&root.join("Contents"), "Contents", &mut found)?;
+    }
+    Ok(found
+        .into_iter()
+        .map(|(path, _)| path)
+        .filter(|path| !previous.files.contains_key(path))
+        .collect())
+}
+
 /// Monta a prévia.
 ///
 /// `expected_fingerprint` é a impressão digital registrada na última vez que o DJPro viu o
@@ -397,6 +418,21 @@ mod tests {
         .unwrap();
         assert_eq!(ok.unchanged, 1);
         assert!(ok.is_empty());
+    }
+
+    #[test]
+    fn foreign_audio_lists_only_files_the_djpro_did_not_write() {
+        let dir = prepared();
+        let folder = dir.path().join("Contents/A");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("do-dj.mp3"), b"dj").unwrap();
+        std::fs::write(folder.join("nosso.mp3"), b"nosso").unwrap();
+        let mut manifest = manifest::Manifest::default();
+        manifest.files.insert("Contents/A/nosso.mp3".into(), 5);
+        manifest::save(dir.path(), &manifest).unwrap();
+
+        let found = foreign_audio(dir.path(), &key()).unwrap();
+        assert_eq!(found, ["Contents/A/do-dj.mp3"]);
     }
 
     #[test]

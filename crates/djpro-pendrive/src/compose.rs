@@ -55,6 +55,10 @@ pub struct ComposeInput {
     pub master_db_id: u32,
     pub tracks: Vec<ComposeTrack>,
     pub playlists: Vec<ExportPlaylist>,
+    /// Caminhos que já existem no pendrive e **não** são do DJPro (relativos à raiz do volume, com
+    /// `/`). Nenhum áudio usa um deles: a faixa entra com o sufixo ` (2)` e a troca aparece em
+    /// [`Composed::renamed`].
+    pub reserved_paths: Vec<String>,
 }
 
 /// Um arquivo a gravar, com os bytes prontos.
@@ -80,6 +84,17 @@ pub struct Composed {
     pub audio_copies: Vec<AudioCopy>,
     /// A biblioteca já com os caminhos finais, como foi gravada nos dois bancos.
     pub library: ExportLibrary,
+    /// Áudios que mudaram de nome porque o caminho desejado já existe no pendrive e não é do DJPro.
+    pub renamed: Vec<RenamedAudio>,
+}
+
+/// Um áudio que ganhou outro nome por colidir com um arquivo que não é do DJPro.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenamedAudio {
+    /// O caminho que a faixa teria (relativo à raiz, com `/`).
+    pub wanted: String,
+    /// O caminho que ela passou a usar.
+    pub actual: String,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -97,14 +112,26 @@ pub enum ComposeError {
 /// Se uma faixa não tem nome de arquivo ou se os bancos não puderem ser montados (ids repetidos,
 /// playlist citando faixa inexistente, data mal formada, tom desconhecido…).
 pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
+    let reserved: BTreeSet<String> = input
+        .reserved_paths
+        .iter()
+        .map(|p| format!("/{}", p.trim_start_matches('/')).to_lowercase())
+        .collect();
     let mut taken_audio = BTreeSet::new();
+    let mut renamed = Vec::new();
     let mut taken_dirs: BTreeSet<String> = BTreeSet::new();
     let mut tracks = Vec::with_capacity(input.tracks.len());
     let mut files = Vec::new();
     let mut audio_copies = Vec::new();
 
     for t in &input.tracks {
-        let audio_path = audio_path(&t.meta, &t.source, &mut taken_audio)?;
+        let (audio_path, wanted) = audio_path(&t.meta, &t.source, &mut taken_audio, &reserved)?;
+        if let Some(wanted) = wanted {
+            renamed.push(RenamedAudio {
+                wanted: wanted.trim_start_matches('/').to_owned(),
+                actual: audio_path.trim_start_matches('/').to_owned(),
+            });
+        }
         let dir = analysis_dir(ROOT, &audio_path);
         // Duas faixas na mesma pasta: a segunda usa `ANLZ0001`.
         let stem = if taken_dirs.insert(dir.clone()) {
@@ -160,16 +187,20 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
         files,
         audio_copies,
         library,
+        renamed,
     })
 }
 
 /// `/Contents/<Artista>/<arquivo>`, sem colidir (nem em maiúsculas/minúsculas, como no FAT) com
-/// outro já escolhido.
+/// outro já escolhido nem com um caminho `reserved` (de um arquivo que não é do DJPro).
+///
+/// Devolve também o caminho desejado quando ele estava reservado e o áudio teve de mudar de nome.
 fn audio_path(
     meta: &ExportTrack,
     source: &std::path::Path,
     taken: &mut BTreeSet<String>,
-) -> Result<String, ComposeError> {
+    reserved: &BTreeSet<String>,
+) -> Result<(String, Option<String>), ComposeError> {
     let name = source
         .file_name()
         .and_then(|n| n.to_str())
@@ -184,13 +215,15 @@ fn audio_path(
         Some(i) if i > 0 => (&file[..i], &file[i..]),
         _ => (file.as_str(), ""),
     };
-    let mut candidate = format!("/{CONTENTS}/{artist}/{file}");
+    let wanted = format!("/{CONTENTS}/{artist}/{file}");
+    let mut candidate = wanted.clone();
     let mut n = 2;
-    while !taken.insert(candidate.to_lowercase()) {
+    while reserved.contains(&candidate.to_lowercase()) || !taken.insert(candidate.to_lowercase()) {
         candidate = format!("/{CONTENTS}/{artist}/{stem} ({n}){ext}");
         n += 1;
     }
-    Ok(candidate)
+    let was_reserved = reserved.contains(&wanted.to_lowercase());
+    Ok((candidate, was_reserved.then_some(wanted)))
 }
 
 /// Nomes que o Windows reserva (em qualquer extensão).
@@ -298,6 +331,7 @@ mod tests {
                 is_folder: false,
                 track_ids: ids,
             }],
+            reserved_paths: Vec::new(),
         }
     }
 
@@ -455,6 +489,31 @@ mod tests {
                 "Contents/A/faixa (3).mp3"
             ]
         );
+    }
+
+    #[test]
+    fn reserved_path_makes_the_audio_take_a_suffix_and_is_reported() {
+        let mut input = input_with(vec![
+            track(1, "A", "C:/x/faixa.mp3"),
+            track(2, "A", "C:/x/outra.mp3"),
+        ]);
+        // Diferença de maiúsculas e barra inicial não importam (FAT).
+        input.reserved_paths = vec!["/Contents/A/FAIXA.mp3".into()];
+        let c = compose(&input).unwrap();
+        let destinations: Vec<&str> = c.audio_copies.iter().map(|a| a.to.as_str()).collect();
+        assert_eq!(
+            destinations,
+            ["Contents/A/faixa (2).mp3", "Contents/A/outra.mp3"]
+        );
+        assert_eq!(
+            c.renamed,
+            [RenamedAudio {
+                wanted: "Contents/A/faixa.mp3".into(),
+                actual: "Contents/A/faixa (2).mp3".into()
+            }]
+        );
+        // Os bancos e o ANLZ já usam o caminho final.
+        assert_eq!(c.library.tracks[0].file_path, "/Contents/A/faixa (2).mp3");
     }
 
     #[test]

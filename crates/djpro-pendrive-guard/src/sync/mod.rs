@@ -13,4 +13,4 @@ pub mod plan;
 mod testutil;
 
 pub use apply::{Applied, ApplyError, ApplyOptions, apply, restore};
-pub use plan::{Desired, DesiredCopy, DesiredFile, Plan, PlanError, plan};
+pub use plan::{Desired, DesiredCopy, DesiredFile, Plan, PlanError, foreign_audio, plan};

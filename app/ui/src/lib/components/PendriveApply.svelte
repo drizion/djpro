@@ -111,7 +111,13 @@
   // O mais antigo é o último da lista (do mais novo ao mais antigo).
   const oldest = $derived(backups.filter((b) => b.excess).slice(-1)[0]);
   const pct = $derived(progress?.total ? Math.round((progress.done / progress.total) * 100) : 0);
-  const kindKey = { new: 'pda-kind-new', updated: 'pda-kind-updated', trash: 'pda-kind-trash' } as const;
+  const kindKey = {
+    new: 'pda-kind-new',
+    updated: 'pda-kind-updated',
+    trash: 'pda-kind-trash',
+    conflict: 'pda-kind-conflict',
+  } as const;
+  const baseName = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
 </script>
 
 <div class="wrap">
@@ -140,7 +146,14 @@
         {#each summary.rows as r (r.kind + r.path)}
           <div class="row">
             <span class="tag {r.kind}">{t(kindKey[r.kind])}</span>
-            <code>{r.path}</code>
+            {#if r.kind === 'conflict'}
+              <div class="conflict">
+                <code>{r.wanted}</code>
+                <span class="dim">{t('pda-conflict-note', { name: baseName(r.path) })}</span>
+              </div>
+            {:else}
+              <code>{r.path}</code>
+            {/if}
             <span class="num dim">{r.size ? fmt.bytes(r.size) : ''}</span>
           </div>
         {/each}
@@ -155,6 +168,9 @@
           </li>
           <li><b>✓ {t('pda-ck-nothing')}</b><span>{t('pda-ck-nothing-hint')}</span></li>
           <li><b>✓ {t('pda-ck-undo')}</b><span>{t('pda-ck-undo-hint')}</span></li>
+          {#if summary.conflicts}
+            <li class="warn"><b>! {t('pda-ck-conflicts', { count: summary.conflicts })}</b><span>{t('pda-ck-conflicts-hint')}</span></li>
+          {/if}
           {#if summary.reused}
             <li><b>✓ {t('pda-ck-cache', { count: summary.reused })}</b><span>{t('pda-ck-cache-hint')}</span></li>
           {/if}
@@ -393,6 +409,19 @@
   .tag.trash {
     background: color-mix(in srgb, var(--warning) 16%, transparent);
     color: var(--warning);
+  }
+  .tag.conflict {
+    background: color-mix(in srgb, var(--danger) 16%, transparent);
+    color: var(--danger);
+  }
+  .conflict {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .conflict span {
+    font-size: 11.5px;
   }
   aside {
     width: 390px;

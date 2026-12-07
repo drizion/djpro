@@ -25,7 +25,7 @@ use djpro_core::jobs::{CancelToken, JobProgress};
 use djpro_db::{cues as db_cues, export};
 use djpro_pendrive::{
     anlz::BeatGrid,
-    compose::{ComposeInput, ComposeTrack, compose},
+    compose::{ComposeInput, ComposeTrack, RenamedAudio, compose},
     cues::Cue as PdCue,
     model::{ExportTrack, KEYS},
     mp3,
@@ -35,8 +35,8 @@ use djpro_pendrive::{
 use djpro_pendrive_guard::{
     PendriveKey, key, open,
     sync::{
-        ApplyOptions, Desired, DesiredCopy, DesiredFile, Plan, PlanError, apply, backup, manifest,
-        plan::ChangeKind, restore,
+        ApplyOptions, Desired, DesiredCopy, DesiredFile, Plan, PlanError, apply, backup,
+        foreign_audio, manifest, plan::ChangeKind, restore,
     },
 };
 use serde::Serialize;
@@ -63,10 +63,12 @@ pub(crate) struct PendingPlan {
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct PlanRow {
-    /// `new`, `updated` ou `trash`.
+    /// `new`, `updated`, `trash` ou `conflict` (áudio novo que mudou de nome).
     kind: &'static str,
     path: String,
     size: u64,
+    /// Em `conflict`: o caminho que a faixa teria, já ocupado por um arquivo que não é do DJPro.
+    wanted: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -75,6 +77,8 @@ pub(crate) struct PlanSummary {
     added: usize,
     replaced: usize,
     trash: usize,
+    /// Áudios novos que ganharam o sufixo (2) por já haver um arquivo do DJ com o nome deles.
+    conflicts: usize,
     unchanged: usize,
     /// Faixas do catálogo que não puderam ser lidas e ficaram de fora.
     skipped: usize,
@@ -333,36 +337,68 @@ fn emit_progress(app: &AppHandle, done: usize, total: usize) {
 }
 
 /// Contagens e linhas da prévia (as `SAMPLE_ROWS` primeiras).
-fn rows_of(plan: &Plan) -> (usize, usize, Vec<PlanRow>, usize) {
+fn rows_of(plan: &Plan, renamed: &[RenamedAudio]) -> RowsOf {
     let (mut added, mut replaced) = (0, 0);
+    let mut conflict_rows = Vec::new();
     let mut all_rows = Vec::new();
     for c in &plan.changes {
+        let renamed_from = renamed.iter().find(|r| r.actual == c.path);
         let kind = match c.kind {
             ChangeKind::Add => {
                 added += 1;
-                "new"
+                if renamed_from.is_some() {
+                    "conflict"
+                } else {
+                    "new"
+                }
             }
             ChangeKind::Replace => {
                 replaced += 1;
                 "updated"
             }
         };
-        all_rows.push(PlanRow {
+        let row = PlanRow {
             kind,
             path: c.path.clone(),
             size: c.size,
-        });
+            wanted: renamed_from.map(|r| r.wanted.clone()),
+        };
+        if kind == "conflict" {
+            conflict_rows.push(row);
+        } else {
+            all_rows.push(row);
+        }
     }
     for p in &plan.trash {
         all_rows.push(PlanRow {
             kind: "trash",
             path: p.clone(),
             size: 0,
+            wanted: None,
         });
     }
+    let conflicts = conflict_rows.len();
+    // Conflitos primeiro: são o que o DJ mais precisa ver.
+    conflict_rows.append(&mut all_rows);
+    let mut all_rows = conflict_rows;
     let more = all_rows.len().saturating_sub(SAMPLE_ROWS);
     all_rows.truncate(SAMPLE_ROWS);
-    (added, replaced, all_rows, more)
+    RowsOf {
+        added,
+        replaced,
+        conflicts,
+        rows: all_rows,
+        more,
+    }
+}
+
+/// Contagens e linhas da prévia.
+struct RowsOf {
+    added: usize,
+    replaced: usize,
+    conflicts: usize,
+    rows: Vec<PlanRow>,
+    more: usize,
 }
 
 /// Analisa todas as faixas do catálogo (usando o cache). `None` se o DJ cancelou.
@@ -441,6 +477,8 @@ fn make_plan(
         })
         .collect();
     let playlists = playlists::from_folders(ALL_PLAYLIST, &folder_tracks);
+    // Arquivos do DJ em `Contents/`: nenhum áudio cai em cima deles (entra com o sufixo (2)).
+    let reserved_paths = foreign_audio(&vol.root, &key).map_err(|e| plan_failed(&e))?;
     let composed = compose(&ComposeInput {
         device_name: if vol.label.is_empty() {
             "DJPRO".into()
@@ -451,8 +489,10 @@ fn make_plan(
         master_db_id: master_db_id(&marker.id),
         tracks,
         playlists,
+        reserved_paths,
     })
     .map_err(|e| failed("pendrive-compose", &e.to_string(), Vec::new()))?;
+    let renamed = composed.renamed.clone();
 
     let desired = Desired {
         files: composed
@@ -482,13 +522,20 @@ fn make_plan(
     )
     .map_err(|e| plan_failed(&e))?;
 
-    let (added, replaced, all_rows, more) = rows_of(&plan);
+    let RowsOf {
+        added,
+        replaced,
+        conflicts,
+        rows: all_rows,
+        more,
+    } = rows_of(&plan, &renamed);
     let existing = backup::list(&backup_root(app)?, &marker.id).map_or(0, |l| l.len());
     let summary = PlanSummary {
         mount: mount.to_owned(),
         added,
         replaced,
         trash: plan.trash.len(),
+        conflicts,
         unchanged: plan.unchanged,
         skipped,
         reused,
