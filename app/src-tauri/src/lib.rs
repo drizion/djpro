@@ -93,6 +93,8 @@ pub fn run() {
             pendrive_sync::pendrive_backups,
             pendrive_sync::pendrive_restore,
             pendrive_sync::pendrive_backup_delete,
+            pendrive_sync::pendrive_trash_list,
+            pendrive_sync::pendrive_trash_restore,
             pendrive::pendrive_known_list,
             pendrive::pendrive_key_save_file,
             pendrive::pendrive_key_read_file,

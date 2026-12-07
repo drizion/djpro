@@ -13,6 +13,7 @@
     type PendriveBackup,
     type PlanFailed,
     type PlanSummary,
+    type TrashItem,
   } from '../ipc';
   import { toast } from '../stores/toast.svelte';
 
@@ -29,14 +30,30 @@
   let backups = $state<PendriveBackup[]>([]);
   let confirmDelete = $state<string | null>(null);
   let busy = $state(false);
+  let trash = $state<TrashItem[]>([]);
+  let trashOpen = $state(false);
 
   const fail = (e: unknown): void => toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
 
   async function loadBackups(): Promise<void> {
     try {
       backups = await ipc.pendriveBackups(mount);
+      trash = await ipc.pendriveTrashList(mount);
     } catch (e) {
       fail(e);
+    }
+  }
+
+  async function bringBack(item: TrashItem): Promise<void> {
+    busy = true;
+    try {
+      await ipc.pendriveTrashRestore(mount, item.stamp, item.path);
+      toast(t('pda-trash-restored'));
+      trash = await ipc.pendriveTrashList(mount);
+    } catch (e) {
+      fail(e);
+    } finally {
+      busy = false;
     }
   }
 
@@ -118,6 +135,8 @@
     conflict: 'pda-kind-conflict',
   } as const;
   const baseName = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
+  const trashBytes = $derived(trash.reduce((sum, i) => sum + i.size, 0));
+  const trashDates = $derived(new Set(trash.map((i) => i.stamp.slice(0, 10))).size);
 </script>
 
 <div class="wrap">
@@ -245,6 +264,40 @@
         {/if}
       </section>
     {/if}
+    <section class="trashbox">
+      <div class="trash-head">
+        <div>
+          <div class="lbl">{t('pda-trash-title')}</div>
+          <div class="trash-sum">
+            <code>.djpro/trash/</code>
+            <span class="muted">
+              {#if trash.length}
+                {t('pda-trash-summary', { count: trash.length, size: fmt.bytes(trashBytes), dates: trashDates })}
+              {:else}
+                {t('pda-trash-empty')}
+              {/if}
+            </span>
+          </div>
+          <p class="muted small">{t('pda-trash-hint')}</p>
+        </div>
+        {#if trash.length}
+          <Button kind="outline" onclick={() => (trashOpen = !trashOpen)}>
+            {trashOpen ? t('pda-trash-hide') : t('pda-trash-open')}
+          </Button>
+        {/if}
+      </div>
+      {#if trashOpen}
+        {#each trash as item (item.stamp + item.path)}
+          <div class="tr">
+            <span class="num dim">{stampText(item.stamp)}</span>
+            <code>{item.path}</code>
+            <span class="num dim">{fmt.bytes(item.size)}</span>
+            <Button kind="outline" disabled={busy} onclick={() => bringBack(item)}>{t('pda-trash-restore')}</Button>
+          </div>
+        {/each}
+        <p class="muted small">{t('pda-trash-note')}</p>
+      {/if}
+    </section>
     <Button kind="outline" onclick={onclose}>{t('pda-back')}</Button>
   {/if}
 </div>
@@ -523,5 +576,48 @@
   }
   .backups p {
     padding: 0 16px 14px;
+  }
+  .trashbox {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 18px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    font-size: 13px;
+  }
+  .trash-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .trash-head > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .trash-sum {
+    display: flex;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .small {
+    font-size: 12px;
+    margin: 4px 0 0;
+  }
+  .tr {
+    display: grid;
+    grid-template-columns: 120px 1fr 80px auto;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 0;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
+  }
+  .tr code {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font: 11.5px var(--font-mono);
   }
 </style>

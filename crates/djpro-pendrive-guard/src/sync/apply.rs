@@ -90,7 +90,7 @@ impl ApplyError {
     }
 }
 
-fn check_stamp(stamp: &str) -> Result<(), ApplyError> {
+pub(super) fn check_stamp(stamp: &str) -> Result<(), ApplyError> {
     let ok = !stamp.is_empty()
         && stamp.len() <= 64
         && stamp

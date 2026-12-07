@@ -170,6 +170,18 @@ pda-ck-conflicts = { $count ->
   }
 pda-ck-conflicts-hint = Ficam com o sufixo (2). Nenhum arquivo existente é sobrescrito.
 pda-more = + { $count } outras linhas
+pda-trash-title = Lixeira do DJPro no pendrive
+pda-trash-summary = { $count ->
+    [one] 1 faixa · { $size } · { $dates } data(s)
+   *[other] { $count } faixas · { $size } · { $dates } data(s)
+  }
+pda-trash-empty = Vazia.
+pda-trash-hint = Fora de PIONEER e Contents: os aparelhos e o Rekordbox não listam.
+pda-trash-open = Ver e restaurar
+pda-trash-hide = Esconder
+pda-trash-restore = Trazer de volta
+pda-trash-restored = Arquivo de volta ao pendrive.
+pda-trash-note = Um arquivo trazido de volta passa a ser seu: o DJPro não o move nem o descarta de novo. Se o lugar de origem estiver ocupado, ele fica na lixeira.
 pda-ck-backup = Backup automático antes de gravar
 pda-ck-backup-hint = Guarda o que vai ser alterado, sem perguntar. Ficam os 10 mais recentes deste pendrive.
 pda-ck-fits = Cabe no pendrive
@@ -213,7 +225,10 @@ erro-pendrive-backup-exists = Já existe um backup com este identificador.
 erro-pendrive-bad-backup = O backup não é deste pendrive ou está ilegível.
 erro-pendrive-rolled-back = A gravação falhou e o DJPro voltou o pendrive ao que estava antes.
 erro-pendrive-rollback-failed = A gravação falhou e não foi possível voltar tudo. Os backups estão guardados; use Desfazer.
-erro-pendrive-compose = Não foi possível montar a biblioteca do pendrive.
+erro-pendrive-trash-bad-item = Este item da lixeira não é válido.
+erro-pendrive-trash-missing = O arquivo não está mais na lixeira do pendrive.
+erro-pendrive-trash-occupied = Já existe um arquivo no lugar de origem. Nada foi sobrescrito.
+erro-pendrive-compose =Não foi possível montar a biblioteca do pendrive.
 
 pda-ck-cache = { $count } análises reaproveitadas
 pda-ck-cache-hint = Faixas que não mudaram não são analisadas de novo; por isso as próximas prévias são bem mais rápidas.

@@ -36,7 +36,7 @@ use djpro_pendrive_guard::{
     PendriveKey, key, open,
     sync::{
         ApplyOptions, Desired, DesiredCopy, DesiredFile, Plan, PlanError, apply, backup,
-        foreign_audio, manifest, plan::ChangeKind, restore,
+        foreign_audio, manifest, plan::ChangeKind, restore, trash,
     },
 };
 use serde::Serialize;
@@ -750,6 +750,53 @@ pub(crate) fn pendrive_restore(app: AppHandle, mount: String, stamp: String) -> 
         tracing::warn!(error = %e, "não foi possível restaurar o backup");
         IpcError::new(e.code(), &e.to_string())
     })?;
+    if let Ok(fp) = manifest::fingerprint(&root) {
+        remember_fingerprint(&app, &id, &fp);
+    }
+    Ok(())
+}
+
+/// Um áudio na lixeira do DJPro no pendrive (`.djpro/trash/`).
+#[derive(Debug, Serialize)]
+pub(crate) struct TrashItemDto {
+    /// Carimbo da aplicação que o descartou (subpasta da lixeira).
+    stamp: String,
+    /// Onde ele estava no pendrive.
+    path: String,
+    size: u64,
+}
+
+/// Lista os áudios que o DJPro descartou e guardou na lixeira do pendrive. Só leitura.
+#[tauri::command]
+pub(crate) fn pendrive_trash_list(app: AppHandle, mount: String) -> IpcResult<Vec<TrashItemDto>> {
+    require(&app, "pendrive")?;
+    let (root, key, _) = pendrive_identity(&app, &mount)?;
+    let items = trash::list(&root, &key).map_err(|e| IpcError::new(e.code(), &e.to_string()))?;
+    Ok(items
+        .into_iter()
+        .map(|i| TrashItemDto {
+            stamp: i.stamp,
+            path: i.path,
+            size: i.size,
+        })
+        .collect())
+}
+
+/// Traz um áudio da lixeira de volta ao lugar de onde saiu. Não sobrescreve nada.
+#[tauri::command]
+pub(crate) fn pendrive_trash_restore(
+    app: AppHandle,
+    mount: String,
+    stamp: String,
+    path: String,
+) -> IpcResult<()> {
+    require(&app, "pendrive")?;
+    let (root, key, id) = pendrive_identity(&app, &mount)?;
+    trash::restore_item(&root, &key, &stamp, &path).map_err(|e| {
+        tracing::warn!(error = %e, "não foi possível trazer o arquivo da lixeira");
+        IpcError::new(e.code(), &e.to_string())
+    })?;
+    // O DJPro mesmo mudou o pendrive: a próxima prévia não deve estranhar.
     if let Ok(fp) = manifest::fingerprint(&root) {
         remember_fingerprint(&app, &id, &fp);
     }
