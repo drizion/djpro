@@ -16,6 +16,11 @@
 //!    inícios de compasso e de frase de 16 tempos são onde o som muda mais e o grave bate mais
 //!    forte; vence o alinhamento (0–15) com a maior evidência somada.
 //!
+//! 6. **Ajuste fino do ataque**: o STFT enxerga o ataque só com passo de ~11 ms, e o erro da grade
+//!    grossa varia de 10 a 30 ms conforme o timbre do bumbo. Por isso soma-se a subida da
+//!    envoltória do grave (1 ms de resolução) em volta das batidas da grade; o pico da soma é onde o
+//!    ataque realmente começa, e o desvio até a grade é somado a ela.
+//!
 //! A "faixa de BPM" é o que corrige a oitava: um drum & bass a 174 BPM precisa de 160–180, ou
 //! cai em 87.
 
@@ -32,7 +37,7 @@ use rustfft::{FftPlanner, num_complex::Complex};
 use crate::Error;
 
 /// Versão do algoritmo. Mudou → as detecções antigas podem ser refeitas.
-pub const BPM_VERSION: &str = "bpm-2";
+pub const BPM_VERSION: &str = "bpm-3";
 
 const FFT_SIZE: usize = 1024;
 const HOP: usize = 128;
@@ -48,6 +53,24 @@ const LOW_BAND_HZ: f64 = 150.0;
 const LOW_WEIGHT: f32 = 6.0;
 /// Atraso médio medido entre o centro da janela e o ataque do bumbo (faixas sintéticas).
 const ATTACK_DELAY_MS: f64 = 33.0;
+/// Ajuste fino do ataque, no domínio do tempo: o bumbo é isolado até esta frequência.
+const KICK_LOW_HZ: f64 = 150.0;
+/// A subida do ataque é medida pela diferença da envoltória neste intervalo.
+const RISE_LAG_MS: f64 = 3.0;
+/// Do ponto de subida mais íngreme até o começo do ataque (a borda esquerda da onda, onde o DJ e o
+/// Rekordbox desenham a linha da grade). Calibrado num MP3 cujo primeiro bumbo começa numa
+/// amostra conhecida (25,1 ms, o atraso do codificador).
+const RISE_TO_START_MS: f64 = 6.5;
+/// Em volta de cada batida da grade grossa, até onde procurar o ataque.
+const REFINE_WINDOW_MS: f64 = 35.0;
+/// Maior deslocamento que o ajuste fino aplica.
+const REFINE_MAX_SHIFT_MS: f64 = 25.0;
+/// Mínimo de batidas com ataque claro para medir.
+const REFINE_MIN_BEATS: usize = 12;
+/// O pico das subidas somadas precisa passar a média da janela por este fator para valer como ataque.
+const REFINE_MIN_PEAK_RATIO: f64 = 1.5;
+/// Fração do pico máximo que um pico anterior precisa ter para ser o começo do ataque.
+const REFINE_FIRST_LOBE: f64 = 0.55;
 const CONFIDENCE_SLOPE: f64 = 0.6;
 /// Faixas de frequência (Hz) em que a energia é resumida para achar compasso e frase.
 const BAND_EDGES_HZ: [f64; 6] = [0.0, 150.0, 400.0, 1_000.0, 2_500.0, 4_000.0];
@@ -370,6 +393,97 @@ fn favorite_factor(bpm: f64, favorites: &[f64]) -> f64 {
 fn near(a: f64, b: f64, tolerance: f64) -> bool {
     (a - b).abs() <= b * tolerance
 }
+/// Envoltória do grave (passa-baixas de 2 polos, retificada, média de ~1 ms) a ~11 kHz, e a taxa
+/// dela em Hz. É nela que se enxerga o começo do ataque do bumbo com precisão de milissegundos,
+/// muito mais fina que o passo de 11,6 ms do STFT.
+fn kick_envelope(pcm: &[f32], rate: u32) -> (Vec<f32>, f64) {
+    let factor = (rate / TARGET_RATE).max(1) as usize;
+    let eff_rate = f64::from(rate) / factor as f64;
+    let a = 1.0 - (-std::f64::consts::TAU * KICK_LOW_HZ / eff_rate).exp();
+    let (mut y1, mut y2) = (0.0f64, 0.0f64);
+    let rectified: Vec<f32> = pcm
+        .chunks_exact(factor)
+        .map(|c| {
+            let x = f64::from(c.iter().sum::<f32>()) / factor as f64;
+            y1 += a * (x - y1);
+            y2 += a * (y1 - y2);
+            y2.abs() as f32
+        })
+        .collect();
+    let win = ((eff_rate / 1000.0).round() as usize).max(1);
+    let mut acc = 0f32;
+    let env = rectified
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| {
+            acc += v;
+            if i >= win {
+                acc -= rectified[i - win];
+            }
+            acc / win as f32
+        })
+        .collect();
+    (env, eff_rate)
+}
+
+/// Quanto (ms, com sinal) somar à grade grossa para ela bater com o começo do ataque do bumbo.
+///
+/// Em volta de cada batida da grade, a subida da envoltória do grave é normalizada pelo seu máximo
+/// local e **somada** alinhada à grade (cada batida pesa igual): onde há bumbo no tempo, as
+/// subidas se reforçam no mesmo ponto; baixos e síncopes fora do tempo se espalham. O pico da soma
+/// é o ataque. Sem pico claro (faixa sem bumbo marcado) ou colado na borda da janela, devolve 0 e
+/// fica a grade grossa. O deslocamento é limitado: um engano nunca passa de [`REFINE_MAX_SHIFT_MS`].
+fn attack_correction_ms(pcm: &[f32], rate: u32, beats_ms: &[f64]) -> f64 {
+    if beats_ms.len() < REFINE_MIN_BEATS {
+        return 0.0;
+    }
+    let (env, env_rate) = kick_envelope(pcm, rate);
+    let per_ms = env_rate / 1000.0;
+    let lag = ((RISE_LAG_MS * per_ms).round() as usize).max(1);
+    let half = (REFINE_WINDOW_MS * per_ms).round() as usize;
+    let mut folded = vec![0f64; 2 * half + 1];
+    let mut used = 0usize;
+    for &t in beats_ms {
+        let center = (t * per_ms).round() as usize;
+        if center < half + lag || center + half >= env.len() {
+            continue;
+        }
+        let rises: Vec<f32> = (0..=2 * half)
+            .map(|j| (env[center - half + j] - env[center - half + j - lag]).max(0.0))
+            .collect();
+        let top = rises.iter().copied().fold(0.0, f32::max);
+        if top <= 1e-9 {
+            continue;
+        }
+        for (f, r) in folded.iter_mut().zip(&rises) {
+            *f += f64::from(r / top);
+        }
+        used += 1;
+    }
+    if used < REFINE_MIN_BEATS {
+        return 0.0;
+    }
+    let mean = folded.iter().sum::<f64>() / folded.len() as f64;
+    let (at, peak) = folded
+        .iter()
+        .copied()
+        .enumerate()
+        .fold((0, f64::MIN), |b, (j, v)| if v > b.1 { (j, v) } else { b });
+    // Um bumbo tem vários lóbulos (corpo grave oscilando): vale o primeiro pico quase tão forte
+    // quanto o maior, que é onde o ataque começa; o maior pode ser um lóbulo posterior.
+    let at = (0..folded.len())
+        .find(|&j| {
+            let around = &folded[j.saturating_sub(lag)..=(j + lag).min(folded.len() - 1)];
+            folded[j] >= REFINE_FIRST_LOBE * peak
+                && folded[j] >= around.iter().copied().fold(0.0, f64::max)
+        })
+        .unwrap_or(at);
+    let delta = (at as f64 - lag as f64 / 2.0) / per_ms - REFINE_WINDOW_MS - RISE_TO_START_MS;
+    if peak < REFINE_MIN_PEAK_RATIO * mean || delta.abs() > 0.9 * REFINE_WINDOW_MS {
+        return 0.0;
+    }
+    delta.clamp(-REFINE_MAX_SHIFT_MS, REFINE_MAX_SHIFT_MS)
+}
 
 /// Estima o BPM de uma faixa a partir do PCM mono.
 ///
@@ -399,6 +513,7 @@ pub fn analyze_excluding(
 ///
 /// # Errors
 /// [`Error::TooShort`] para faixas com menos de 8 s.
+#[allow(clippy::too_many_lines)]
 pub fn analyze_with(
     pcm: &[f32],
     sample_rate: u32,
@@ -505,10 +620,19 @@ pub fn analyze_with(
     let period = fr * 60.0 / top_bpm;
     let down = find_downbeat(&bands, period, top_phase);
     // O fluxo é máximo quando o ataque está no centro da janela: meia janela depois do passo.
-    let to_ms = |n: i64| {
+    let coarse_ms = |n: i64| {
         let frame = top_phase + n as f64 * period;
         (frame / fr + (FFT_SIZE as f64 / 2.0) / (fr * HOP as f64)) * 1000.0 + ATTACK_DELAY_MS
     };
+    // A grade grossa erra de 10 a 30 ms conforme o timbre do bumbo: mede-se o começo do ataque nas
+    // batidas da grade e soma-se o desvio.
+    let beats_ms: Vec<f64> = (0..=(duration_ms / 60).max(1) as i64)
+        .map(coarse_ms)
+        .take_while(|&t| t < duration_ms as f64 - REFINE_WINDOW_MS)
+        .filter(|&t| t > REFINE_WINDOW_MS)
+        .collect();
+    let correction = attack_correction_ms(pcm, sample_rate, &beats_ms);
+    let to_ms = |n: i64| coarse_ms(n) + correction;
     // O alinhamento vale para toda a faixa, inclusive antes da primeira batida medida: pega o
     // primeiro tempo 1 (e a primeira frase) que cai no início do arquivo. Uma folga pequena
     // aceita a faixa que começa no tempo 1 com o ataque colado no zero.
@@ -811,5 +935,64 @@ mod tests {
             .collect();
         let r = analyze(&up, 48_000, &BpmConfig::default()).unwrap();
         assert!((r.bpm - 124.0).abs() < 0.6, "{}", r.bpm);
+    }
+
+    /// Bumbo realista: varredura de 150 para 50 Hz com decaimento, `attack_ms` de subida e, se `click`,
+    /// um estalo no começo (como o bumbo de uma música real).
+    fn kicks(bpm: f64, seconds: f64, offset: f64, attack_ms: f64, click: bool) -> Vec<f32> {
+        let n = (f64::from(RATE) * seconds) as usize;
+        let mut out = vec![0f32; n];
+        let beat = 60.0 / bpm;
+        let mut k = 0u32;
+        loop {
+            let t = offset + f64::from(k) * beat;
+            if t >= seconds - 0.2 {
+                break;
+            }
+            let at = (t * f64::from(RATE)) as usize;
+            let mut phase = 0.0f64;
+            for i in 0..(0.25 * f64::from(RATE)) as usize {
+                let tt = i as f64 / f64::from(RATE);
+                phase +=
+                    std::f64::consts::TAU * (50.0 + 100.0 * (-tt * 40.0).exp()) / f64::from(RATE);
+                let rise = (tt * 1000.0 / attack_ms).min(1.0);
+                let mut v = phase.sin() * (-tt * 12.0).exp() * rise * 0.8;
+                if click && i < 60 {
+                    v += 0.5 * (1.0 - i as f64 / 60.0) * if i % 2 == 0 { 1.0 } else { -1.0 };
+                }
+                if let Some(s) = out.get_mut(at + i) {
+                    *s += v as f32;
+                }
+            }
+            k += 1;
+        }
+        out
+    }
+
+    #[test]
+    fn the_grid_lands_on_the_kick_onset_whatever_the_attack_shape() {
+        let bpm = 126.0;
+        let period_ms = 60_000.0 / bpm;
+        // Bumbo seco, com estalo e de subida mais lenta (3 ms): a linha cai na borda do ataque.
+        for (attack_ms, click, tolerance) in
+            [(0.5, true, 12.0), (0.5, false, 12.0), (3.0, false, 12.0)]
+        {
+            for offset in [0.0, 0.1, 0.21, 0.33, 0.47] {
+                let r = bpm_of(
+                    &kicks(bpm, 40.0, offset, attack_ms, click),
+                    &BpmConfig::default(),
+                );
+                let d = (r.first_beat_ms - offset * 1000.0).rem_euclid(period_ms);
+                let d = if d > period_ms / 2.0 {
+                    d - period_ms
+                } else {
+                    d
+                };
+                assert!(
+                    d.abs() < tolerance,
+                    "ataque {attack_ms} ms, estalo {click}, offset {offset}: erro {d:.1} ms"
+                );
+            }
+        }
     }
 }
