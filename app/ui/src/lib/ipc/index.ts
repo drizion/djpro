@@ -81,6 +81,7 @@ export type PlanSummary = {
   unchanged: number;
   skipped: number;
   reused: number;
+  inPlace: number;
   bytes: number;
   free: number;
   fits: boolean;

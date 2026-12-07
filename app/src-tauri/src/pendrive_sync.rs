@@ -87,6 +87,8 @@ pub(crate) struct PlanSummary {
     skipped: usize,
     /// Faixas cuja análise veio do cache (não precisaram ser decodificadas de novo).
     reused: usize,
+    /// Músicas que já estavam no pendrive: os bancos apontam para onde estão, sem cópia.
+    in_place: usize,
     bytes: u64,
     free: u64,
     fits: bool,
@@ -314,7 +316,8 @@ fn build_track(
             cues: to_pd_cues(cues),
             ..ExportTrack::default()
         },
-        source: row.path.clone(),
+        // Canônico, para comparar com a raiz do pendrive (links e `..` não enganam a checagem).
+        source: std::fs::canonicalize(&row.path).unwrap_or_else(|_| row.path.clone()),
         grid: BeatGrid::constant(bpm_value, first_beat, duration_ms),
         waveforms: a.waveforms,
         mp3_samples: a.mp3_samples,
@@ -518,9 +521,11 @@ fn make_plan(
         tracks,
         playlists,
         reserved_paths,
+        volume_root: std::fs::canonicalize(&vol.root).ok(),
     })
     .map_err(|e| failed("pendrive-compose", &e.to_string(), Vec::new()))?;
     let renamed = composed.renamed.clone();
+    let in_place = composed.in_place.len();
 
     let desired = Desired {
         files: composed
@@ -567,6 +572,7 @@ fn make_plan(
         unchanged: plan.unchanged,
         skipped,
         reused,
+        in_place,
         bytes: plan.bytes_to_write,
         free: vol.free,
         fits: plan.bytes_to_write <= vol.free,

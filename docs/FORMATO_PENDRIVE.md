@@ -107,6 +107,16 @@ e registra no histórico (spec §14.2.8). Regras:
   reservado do Windows, até 120 caracteres por componente (a extensão é preservada). Colisão, mesmo
   só de maiúsculas, vira `nome (2).ext`. Evidência: **Referência** (regras do FAT; o Rekordbox usa
   `Contents/<Artista>/<Álbum>/` e não foi comparado).
+- **Áudio que já está no pendrive não é copiado** (`ComposeInput::volume_root`): os bancos e o
+  `PPTH` do ANLZ levam o caminho de onde ele está (`/Música/House/faixa.mp3`), a pasta de análise
+  sai desse caminho e nada é gravado em `Contents/`. Só vão para `Contents/` os áudios de outros
+  volumes. Fica de fora (e é copiado) o que está em `PIONEER`, `.djpro` ou outra pasta oculta da
+  raiz, o caminho com componente que o FAT não guarda (`<>:"/\|?*`, controle, ponto/espaço no fim,
+  nome reservado do Windows) e o caminho com mais de 240 unidades UTF-16. O DJPro nunca move,
+  renomeia nem apaga esses arquivos: não entram no manifesto, então a lixeira não os alcança.
+  Evidência: **Referência**. Vem da análise estática do Rekordbox 7.2 (que mantém um caminho do
+  próprio aparelho) e do rbxport; **nenhum CDJ/XDJ foi testado**. O limite de comprimento é
+  prudência nossa: nem o Rekordbox nem a análise do DJ Link o documentam.
 - `ComposeInput::reserved_paths` traz os arquivos que o DJ já tem em `Contents/` do pendrive (os que
   não estão no manifesto; veja `sync::foreign_audio`). Nenhum áudio cai em cima deles: a faixa
   entra como `nome (2).ext`, os bancos e o ANLZ já usam o nome final e `Composed::renamed` diz o que

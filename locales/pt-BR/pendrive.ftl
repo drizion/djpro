@@ -252,5 +252,7 @@ erro-pendrive-trash-missing = O arquivo não está mais na lixeira do pendrive.
 erro-pendrive-trash-occupied = Já existe um arquivo no lugar de origem. Nada foi sobrescrito.
 erro-pendrive-compose =Não foi possível montar a biblioteca do pendrive.
 
+pda-ck-in-place = { $count } músicas já estão no pendrive e não serão copiadas
+pda-ck-in-place-hint = O Rekordbox e os aparelhos vão apontar para a pasta onde elas estão. Nada é duplicado em Contents e a exportação fica bem mais rápida.
 pda-ck-cache = { $count } análises reaproveitadas
 pda-ck-cache-hint = Faixas que não mudaram não são analisadas de novo; por isso as próximas prévias são bem mais rápidas.

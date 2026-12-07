@@ -104,6 +104,7 @@ fn main() {
             track_ids: ids,
         }],
         reserved_paths: Vec::new(),
+        volume_root: None,
     })
     .expect("compor");
 
