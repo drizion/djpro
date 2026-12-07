@@ -44,6 +44,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::{
     error::{IpcError, IpcResult},
     pendrive::{config_dir, find_removable, require},
+    pendrive_cache::{self as pd_cache, Cached},
     state::{AppState, guard},
 };
 
@@ -74,6 +75,8 @@ pub(crate) struct PlanSummary {
     unchanged: usize,
     /// Faixas do catálogo que não puderam ser lidas e ficaram de fora.
     skipped: usize,
+    /// Faixas cuja análise veio do cache (não precisaram ser decodificadas de novo).
+    reused: usize,
     bytes: u64,
     free: u64,
     fits: bool,
@@ -194,11 +197,10 @@ fn to_pd_cues(cues: &[db_cues::Cue]) -> Vec<PdCue> {
         .collect()
 }
 
-/// Decodifica a faixa uma vez: ondas, duração e (se faltar BPM no catálogo) o andamento.
-fn build_track(row: &export::ExportRow, id: u32, cues: &[db_cues::Cue]) -> Option<ComposeTrack> {
+/// Decodifica a faixa uma vez: ondas, duração e (se `need_bpm`) o andamento. É a parte cara.
+fn analyze_audio(row: &export::ExportRow, need_bpm: bool) -> Option<Cached> {
     let mut builder: Option<WaveformBuilder> = None;
     let mut mono: Vec<f32> = Vec::new();
-    let need_bpm = row.bpm.is_none();
     let mut frames: u64 = 0;
     let mut rate = 0;
     let decoded = djpro_audio::decode_interleaved(&row.path, |block, channels, sample_rate| {
@@ -225,19 +227,62 @@ fn build_track(row: &export::ExportRow, id: u32, cues: &[db_cues::Cue]) -> Optio
     }
     let waveforms = builder?.finish().ok()?;
     let duration_ms = u32::try_from(frames * 1000 / u64::from(rate)).unwrap_or(u32::MAX);
-    let (bpm_value, first_beat) = if let Some(b) = row.bpm {
-        (b, row.first_beat_ms.unwrap_or(0.0))
-    } else {
+    let bpm = if need_bpm {
         let a = bpm::analyze(&mono, rate, &BpmConfig::default()).ok()?;
-        (a.bpm, a.first_beat_ms)
+        Some((a.bpm, a.first_beat_ms))
+    } else {
+        None
     };
     let bytes = fs::read(&row.path).ok()?;
+    Some(Cached {
+        waveforms,
+        duration_ms,
+        sample_rate: rate,
+        bpm,
+        mp3_samples: mp3::scan(&bytes).map(|i| i.total_samples()),
+    })
+}
+
+/// Análise da faixa, do cache quando o arquivo não mudou. Devolve também se veio do cache.
+fn analysis_for(row: &export::ExportRow, cache_dir: Option<&Path>) -> Option<(Cached, u64, bool)> {
+    let need_bpm = row.bpm.is_none();
+    let slot = cache_dir.and_then(|d| pd_cache::path_for(d, row.id.0, &row.path));
+    if let Some((file, len)) = &slot
+        && let Some(hit) = pd_cache::load(file)
+        // Sem BPM no catálogo, um cache sem andamento não serve.
+        && (!need_bpm || hit.bpm.is_some())
+    {
+        return Some((hit, *len, true));
+    }
+    let fresh = analyze_audio(row, need_bpm)?;
+    let len = match &slot {
+        Some((file, len)) => {
+            pd_cache::store(file, &fresh);
+            *len
+        }
+        None => fs::metadata(&row.path).ok()?.len(),
+    };
+    Some((fresh, len, false))
+}
+
+fn build_track(
+    row: &export::ExportRow,
+    id: u32,
+    cues: &[db_cues::Cue],
+    cache_dir: Option<&Path>,
+) -> Option<(ComposeTrack, bool)> {
+    let (a, len, cached) = analysis_for(row, cache_dir)?;
+    let (bpm_value, first_beat) = match (row.bpm, a.bpm) {
+        (Some(b), _) => (b, row.first_beat_ms.unwrap_or(0.0)),
+        (None, found) => found?,
+    };
+    let (duration_ms, rate) = (a.duration_ms, a.sample_rate);
     let key = row
         .key
         .as_deref()
         .filter(|k| KEYS.iter().any(|(name, _)| name == k))
         .map(str::to_owned);
-    Some(ComposeTrack {
+    let track = ComposeTrack {
         meta: ExportTrack {
             id,
             title: row.title.clone().unwrap_or_default(),
@@ -253,7 +298,7 @@ fn build_track(row: &export::ExportRow, id: u32, cues: &[db_cues::Cue]) -> Optio
             year: row.year.and_then(|y| u16::try_from(y).ok()).unwrap_or(0),
             bitrate: row.bitrate.unwrap_or(0),
             sample_rate: rate,
-            file_size: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
+            file_size: u32::try_from(len).unwrap_or(u32::MAX),
             rating: row.rating.min(5),
             date_added: day(row.created_at),
             cues: to_pd_cues(cues),
@@ -261,9 +306,10 @@ fn build_track(row: &export::ExportRow, id: u32, cues: &[db_cues::Cue]) -> Optio
         },
         source: row.path.clone(),
         grid: BeatGrid::constant(bpm_value, first_beat, duration_ms),
-        waveforms,
-        mp3_samples: mp3::scan(&bytes).map(|i| i.total_samples()),
-    })
+        waveforms: a.waveforms,
+        mp3_samples: a.mp3_samples,
+    };
+    Some((track, cached))
 }
 
 fn master_db_id(pendrive_id: &str) -> u32 {
@@ -316,6 +362,40 @@ fn rows_of(plan: &Plan) -> (usize, usize, Vec<PlanRow>, usize) {
     (added, replaced, all_rows, more)
 }
 
+/// Analisa todas as faixas do catálogo (usando o cache). `None` se o DJ cancelou.
+/// Devolve as faixas, quantas ficaram de fora e quantas vieram do cache.
+fn collect_tracks(
+    app: &AppHandle,
+    cancel: &CancelToken,
+) -> Result<Option<(Vec<ComposeTrack>, usize, usize)>, IpcError> {
+    let state = app.state::<AppState>();
+    let rows = state.with_db(|c| export::tracks(c, None))?;
+    let total = rows.len();
+    let mut tracks = Vec::with_capacity(total);
+    let cache_dir = guard(&state.workspace)
+        .as_ref()
+        .map(|w| w.cache_dir().join("pendrive-analise"));
+    let (mut skipped, mut reused) = (0, 0);
+    for (n, row) in rows.iter().enumerate() {
+        if cancel.is_canceled() {
+            return Ok(None);
+        }
+        let id = u32::try_from(n + 1).unwrap_or(u32::MAX);
+        let cues = state
+            .with_db(|c| db_cues::list(c, row.id))
+            .unwrap_or_default();
+        match build_track(row, id, &cues, cache_dir.as_deref()) {
+            Some((t, cached)) => {
+                reused += usize::from(cached);
+                tracks.push(t);
+            }
+            None => skipped += 1,
+        }
+        emit_progress(app, n + 1, total);
+    }
+    Ok(Some((tracks, skipped, reused)))
+}
+
 fn make_plan(
     app: &AppHandle,
     mount: &str,
@@ -327,25 +407,9 @@ fn make_plan(
         .ok_or_else(|| IpcError::new("pendrive-no-key", "sem chave"))?;
     let marker = open(&vol.root, &key).map_err(|e| IpcError::new(e.code(), &e.to_string()))?;
 
-    let state = app.state::<AppState>();
-    let rows = state.with_db(|c| export::tracks(c, None))?;
-    let total = rows.len();
-    let mut tracks = Vec::with_capacity(total);
-    let mut skipped = 0;
-    for (n, row) in rows.iter().enumerate() {
-        if cancel.is_canceled() {
-            return Ok(None);
-        }
-        let id = u32::try_from(n + 1).unwrap_or(u32::MAX);
-        let cues = state
-            .with_db(|c| db_cues::list(c, row.id))
-            .unwrap_or_default();
-        match build_track(row, id, &cues) {
-            Some(t) => tracks.push(t),
-            None => skipped += 1,
-        }
-        emit_progress(app, n + 1, total);
-    }
+    let Some((tracks, skipped, reused)) = collect_tracks(app, cancel)? else {
+        return Ok(None);
+    };
     let ids = tracks.iter().map(|t| t.meta.id).collect();
     let composed = compose(&ComposeInput {
         device_name: if vol.label.is_empty() {
@@ -403,6 +467,7 @@ fn make_plan(
         trash: plan.trash.len(),
         unchanged: plan.unchanged,
         skipped,
+        reused,
         bytes: plan.bytes_to_write,
         free: vol.free,
         fits: plan.bytes_to_write <= vol.free,

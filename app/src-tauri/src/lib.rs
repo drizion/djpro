@@ -24,6 +24,7 @@ mod key;
 mod library;
 mod manifest;
 mod pendrive;
+mod pendrive_cache;
 mod pendrive_sync;
 mod playlists;
 mod rekordbox;

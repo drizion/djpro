@@ -155,6 +155,9 @@
           </li>
           <li><b>✓ {t('pda-ck-nothing')}</b><span>{t('pda-ck-nothing-hint')}</span></li>
           <li><b>✓ {t('pda-ck-undo')}</b><span>{t('pda-ck-undo-hint')}</span></li>
+          {#if summary.reused}
+            <li><b>✓ {t('pda-ck-cache', { count: summary.reused })}</b><span>{t('pda-ck-cache-hint')}</span></li>
+          {/if}
           {#if summary.skipped}
             <li class="warn"><b>! {t('pda-ck-skipped', { count: summary.skipped })}</b><span>{t('pda-ck-skipped-hint')}</span></li>
           {/if}

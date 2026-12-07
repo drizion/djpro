@@ -66,6 +66,7 @@ export type PlanSummary = {
   trash: number;
   unchanged: number;
   skipped: number;
+  reused: number;
   bytes: number;
   free: number;
   fits: boolean;
