@@ -45,7 +45,16 @@ export type TelemetryState = { available: boolean; consent: 'unset' | 'on' | 'of
 export type UsageState = TelemetryState;
 /** Recursos experimentais e Pendrive DJPro (`src-tauri/src/pendrive.rs`). */
 export type ExperimentalItem = { id: 'pendrive' | 'device_library' | 'master_db'; available: boolean; enabled: boolean };
-export type KeyStatus = { fingerprint: string | null; created: string | null };
+export type KeyStatus = { fingerprint: string | null; created: string | null; pendrives: number };
+/** Pendrive que a chave de hoje reconhece; `verified` só é verdadeiro com ele conectado e assinatura válida. */
+export type KnownPendrive = {
+  id: string;
+  label: string;
+  prepared: string;
+  tracks: number | null;
+  last_applied: string | null;
+  verified: boolean;
+};
 export type KeyImportPreview = { current: string | null; incoming: string; replaces: boolean };
 export type DriveStatus = 'djpro' | 'new' | 'refused';
 export type Drive = {
@@ -693,6 +702,9 @@ export const ipc = {
   pendriveKeyExport: () => invoke<string>('pendrive_key_export'),
   pendriveKeyImportPreview: (text: string) => invoke<KeyImportPreview>('pendrive_key_import_preview', { text }),
   pendriveKeyImport: (text: string, replace: boolean) => invoke<KeyStatus>('pendrive_key_import', { text, replace }),
+  pendriveKeySaveFile: (path: string) => invoke<void>('pendrive_key_save_file', { path }),
+  pendriveKeyReadFile: (path: string) => invoke<string>('pendrive_key_read_file', { path }),
+  pendriveKnownList: () => invoke<KnownPendrive[]>('pendrive_known_list'),
   pendriveList: () => invoke<Drive[]>('pendrive_list'),
   pendrivePrepare: (mount: string) => invoke<Drive>('pendrive_prepare', { mount }),
   pendrivePlanStart: (mount: string) => invoke<void>('pendrive_plan_start', { mount }),

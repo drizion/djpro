@@ -4,7 +4,15 @@
   import { onMount } from 'svelte';
   import Button from './ui/Button.svelte';
   import { t, tError } from '../i18n';
-  import { ipc, isIpcError, type ExperimentalItem, type KeyImportPreview, type KeyStatus } from '../ipc';
+  import { open, save } from '@tauri-apps/plugin-dialog';
+  import {
+    ipc,
+    isIpcError,
+    type ExperimentalItem,
+    type KeyImportPreview,
+    type KeyStatus,
+    type KnownPendrive,
+  } from '../ipc';
   import { experimental, isExperimentalOn, loadExperimental, setExperimental } from '../stores/pendrive.svelte';
   import { toast } from '../stores/toast.svelte';
 
@@ -50,14 +58,66 @@
   let importText = $state('');
   let preview = $state<KeyImportPreview | null>(null);
 
+  let known = $state<KnownPendrive[]>([]);
+
+  const knownInfo = (p: KnownPendrive): string =>
+    [
+      t('pd-key-known-info', { prepared: p.prepared }),
+      p.tracks === null ? null : t('pd-key-known-tracks', { count: p.tracks }),
+    ]
+      .filter((s) => s !== null)
+      .join(' · ');
+
+  async function refreshKey(): Promise<void> {
+    try {
+      status = await ipc.pendriveKeyStatus();
+      known = await ipc.pendriveKnownList();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
   $effect(() => {
-    if (pendriveOn) void ipc.pendriveKeyStatus().then((s) => (status = s)).catch(fail);
+    if (pendriveOn) void refreshKey();
   });
 
   async function showKey(): Promise<void> {
     try {
       exported = await ipc.pendriveKeyExport();
-      status = await ipc.pendriveKeyStatus();
+      await refreshKey();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  async function saveKeyFile(): Promise<void> {
+    try {
+      // Garante que a chave existe antes de escolher onde salvar.
+      exported ??= await ipc.pendriveKeyExport();
+      const path = await save({
+        title: t('pd-key-save-title'),
+        defaultPath: 'djpro-chave.txt',
+        filters: [{ name: 'DJPro', extensions: ['txt'] }],
+      });
+      if (typeof path !== 'string') return;
+      await ipc.pendriveKeySaveFile(path);
+      toast(t('pd-key-saved'));
+      await refreshKey();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  async function pickKeyFile(): Promise<void> {
+    try {
+      const path = await open({
+        multiple: false,
+        title: t('pd-key-pick-title'),
+        filters: [{ name: 'DJPro', extensions: ['txt'] }],
+      });
+      if (typeof path !== 'string') return;
+      importText = await ipc.pendriveKeyReadFile(path);
+      await startImport();
     } catch (e) {
       fail(e);
     }
@@ -86,6 +146,7 @@
       importText = '';
       preview = null;
       exported = null;
+      known = await ipc.pendriveKnownList();
       toast(t('pd-key-imported'));
     } catch (e) {
       fail(e);
@@ -138,6 +199,7 @@
     {#if status?.fingerprint}
       <b>{t('pd-key-has')}</b>
       <span class="muted">{t('pd-key-created', { date: status.created ?? '—', fingerprint: status.fingerprint })}</span>
+      <span class="muted">{t('pd-key-count', { count: status.pendrives })}</span>
     {:else}
       <b>{t('pd-key-none')}</b>
       <span class="muted">{t('pd-key-none-hint')}</span>
@@ -150,10 +212,15 @@
       <p class="muted">{t('pd-key-export-hint')}</p>
       {#if exported}
         <code class="keytext">{exported}</code>
-        <Button kind="outline" onclick={copyKey}>{t('pd-key-copy')}</Button>
-      {:else}
-        <Button kind="outline" onclick={showKey}>{t('pd-key-export-show')}</Button>
       {/if}
+      <div class="actions">
+        {#if exported}
+          <Button kind="outline" onclick={copyKey}>{t('pd-key-copy')}</Button>
+        {:else}
+          <Button kind="outline" onclick={showKey}>{t('pd-key-export-show')}</Button>
+        {/if}
+        <Button kind="outline" onclick={saveKeyFile}>{t('pd-key-save-file')}</Button>
+      </div>
       <p class="note">{t('pd-key-password')}</p>
     </section>
 
@@ -161,10 +228,33 @@
       <h3>{t('pd-key-import-title')}</h3>
       <p class="muted">{t('pd-key-import-hint')}</p>
       <textarea rows="3" bind:value={importText} placeholder={t('pd-key-import-placeholder')}></textarea>
-      <Button kind="primary" disabled={!importText.trim()} onclick={startImport}>{t('pd-key-import-button')}</Button>
+      <div class="actions">
+        <Button kind="primary" disabled={!importText.trim()} onclick={startImport}>{t('pd-key-import-button')}</Button>
+        <Button kind="outline" onclick={pickKeyFile}>{t('pd-key-pick-file')}</Button>
+      </div>
       <p class="note danger">{t('pd-key-import-replaces')}</p>
     </section>
   </div>
+
+  {#if status?.fingerprint}
+    <h2>{t('pd-key-known-title')}</h2>
+    <p class="muted">{t('pd-key-known-hint')}</p>
+    {#if known.length === 0}
+      <p class="muted">{t('pd-key-known-empty')}</p>
+    {:else}
+      <ul class="known">
+        {#each known as p (p.id)}
+          <li>
+            <b>{p.label}</b>
+            <span class="muted">{knownInfo(p)}</span>
+            <span class="state" class:ok={p.verified}>
+              {p.verified ? t('pd-key-known-valid') : t('pd-key-known-offline')}
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {/if}
 {/if}
 
 {#if warning}
@@ -369,6 +459,40 @@
     color: var(--text);
     font: 11px var(--font-mono);
     resize: vertical;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0 0;
+  }
+  .known {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-1);
+  }
+  .known li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    font-size: 12.5px;
+  }
+  .known li + li {
+    border-top: 1px solid var(--border);
+  }
+  .known .muted {
+    flex: 1;
+  }
+  .state {
+    color: var(--text-dim);
+    font-size: 11.5px;
+  }
+  .state.ok {
+    color: var(--success);
   }
   .note {
     margin-top: 12px;

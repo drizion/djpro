@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use sysinfo::Disks;
 use tauri::{AppHandle, Manager};
 
-use crate::error::IpcError;
+use crate::{error::IpcError, pendrive_known as pd_known};
 
 /// Recursos experimentais que existem. Só `pendrive` faz algo nesta versão; os outros dois
 /// aparecem em Ajustes como "em breve" e não podem ser ligados.
@@ -109,6 +109,8 @@ pub(crate) struct KeyStatus {
     fingerprint: Option<String>,
     /// Quando a chave foi criada (`AAAA-MM-DD`), pela data do arquivo.
     created: Option<String>,
+    /// Quantos pendrives conhecidos foram assinados com esta chave.
+    pendrives: usize,
 }
 
 fn key_status_of(dir: &Path) -> Result<KeyStatus, IpcError> {
@@ -116,6 +118,7 @@ fn key_status_of(dir: &Path) -> Result<KeyStatus, IpcError> {
         return Ok(KeyStatus {
             fingerprint: None,
             created: None,
+            pendrives: 0,
         });
     };
     let created = fs::metadata(dir.join(key::KEY_FILE))
@@ -124,9 +127,102 @@ fn key_status_of(dir: &Path) -> Result<KeyStatus, IpcError> {
         .and_then(|t| jiff::Timestamp::try_from(t).ok())
         .map(|t| t.to_string().chars().take(10).collect());
     Ok(KeyStatus {
+        pendrives: pd_known::count_for(dir, &k.fingerprint()),
         fingerprint: Some(k.fingerprint()),
         created,
     })
+}
+
+/// Um pendrive que o registro liga à chave de hoje.
+#[derive(Debug, Serialize)]
+pub(crate) struct KnownPendrive {
+    id: String,
+    label: String,
+    /// `AAAA-MM-DD`.
+    prepared: String,
+    tracks: Option<u32>,
+    last_applied: Option<String>,
+    /// Está conectado agora e a assinatura do marcador conferiu com a chave.
+    verified: bool,
+}
+
+/// Pendrives que a chave de hoje reconhece: os que este computador preparou ou aplicou com ela.
+/// A assinatura só é conferida nos conectados (`verified`); os demais aparecem como desconectados.
+#[tauri::command]
+pub(crate) fn pendrive_known_list(app: AppHandle) -> Result<Vec<KnownPendrive>, IpcError> {
+    require(&app, "pendrive")?;
+    let dir = config_dir(&app)?;
+    let Some(k) = key::load(&dir).map_err(key_error)? else {
+        return Ok(Vec::new());
+    };
+    let fingerprint = k.fingerprint();
+    let mut connected = std::collections::BTreeSet::new();
+    for disk in Disks::new_with_refreshed_list()
+        .list()
+        .iter()
+        .filter(|d| d.is_removable())
+    {
+        if let Ok(m) = open(disk.mount_point(), &k) {
+            connected.insert(m.id);
+        }
+    }
+    let mut out: Vec<KnownPendrive> = pd_known::load(&dir)
+        .into_iter()
+        .filter(|(_, r)| r.key_fingerprint == fingerprint)
+        .map(|(id, r)| KnownPendrive {
+            verified: connected.contains(&id),
+            id,
+            label: r.label,
+            prepared: r.prepared,
+            tracks: r.tracks,
+            last_applied: r.last_applied,
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.prepared
+            .cmp(&a.prepared)
+            .then_with(|| a.label.cmp(&b.label))
+    });
+    Ok(out)
+}
+
+/// Tamanho máximo de um arquivo de chave (a chave exportada tem ~90 caracteres).
+const KEY_FILE_MAX: u64 = 4096;
+
+/// Grava o texto da chave num arquivo escolhido pelo DJ (leitura só do dono, onde o sistema permite).
+/// Cria a chave se ainda não existir, como o "Exportar".
+#[tauri::command]
+pub(crate) fn pendrive_key_save_file(app: AppHandle, path: PathBuf) -> Result<(), IpcError> {
+    require(&app, "pendrive")?;
+    let k = key::load_or_create(&config_dir(&app)?).map_err(key_error)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&path).map_err(|e| IpcError::io(&e))?;
+    std::io::Write::write_all(&mut file, k.export_text().as_bytes()).map_err(|e| IpcError::io(&e))
+}
+
+/// Lê o texto de um arquivo de chave escolhido pelo DJ, para ele conferir e importar. Não
+/// importa nada: o fluxo normal (prévia com as duas impressões e confirmação) continua valendo.
+#[tauri::command]
+pub(crate) fn pendrive_key_read_file(app: AppHandle, path: PathBuf) -> Result<String, IpcError> {
+    require(&app, "pendrive")?;
+    let meta = fs::metadata(&path).map_err(|e| IpcError::io(&e))?;
+    if !meta.is_file() || meta.len() > KEY_FILE_MAX {
+        return Err(IpcError::new(
+            "pendrive-key-format",
+            "o arquivo não parece uma chave do DJPro",
+        ));
+    }
+    fs::read_to_string(&path)
+        .map(|text| text.trim().to_owned())
+        .map_err(|_| {
+            IpcError::new(
+                "pendrive-key-format",
+                "o arquivo não parece uma chave do DJPro",
+            )
+        })
 }
 
 fn key_error(e: KeyError) -> IpcError {
@@ -256,9 +352,20 @@ pub(crate) fn pendrive_list(app: AppHandle) -> Result<Vec<Drive>, IpcError> {
         let root = disk.mount_point();
         let fs_name = disk.file_system().to_string_lossy().into_owned();
         let (status, reason, created) = classify(root, &fs_name, key.as_ref());
+        let label = disk.name().to_string_lossy().into_owned();
+        // Pendrive que a chave abre: entra no registro (cobre os preparados antes do registro).
+        if let (DriveStatus::Djpro, Some(k), Ok(dir)) = (&status, key.as_ref(), config_dir(&app))
+            && let Ok(m) = open(root, k)
+        {
+            pd_known::update(&dir, &m.id, |r| {
+                r.label.clone_from(&label);
+                r.prepared.clone_from(&m.created);
+                r.key_fingerprint = k.fingerprint();
+            });
+        }
         out.push(Drive {
             mount: root.to_string_lossy().into_owned(),
-            label: disk.name().to_string_lossy().into_owned(),
+            label,
             filesystem: fs_name,
             total: disk.total_space(),
             free: disk.available_space(),
@@ -326,9 +433,15 @@ pub(crate) fn pendrive_prepare(app: AppHandle, mount: String) -> Result<Drive, I
         tracing::warn!(error = %e, "não foi possível preparar o pendrive");
         IpcError::new(e.code(), &e.to_string())
     })?;
+    let label = disk.name().to_string_lossy().into_owned();
+    pd_known::update(&config_dir(&app)?, &marker.id, |r| {
+        r.label.clone_from(&label);
+        r.prepared.clone_from(&marker.created);
+        r.key_fingerprint = k.fingerprint();
+    });
     Ok(Drive {
         mount,
-        label: disk.name().to_string_lossy().into_owned(),
+        label,
         filesystem: fs_name,
         total: disk.total_space(),
         free: disk.available_space(),

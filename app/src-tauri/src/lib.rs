@@ -25,6 +25,7 @@ mod library;
 mod manifest;
 mod pendrive;
 mod pendrive_cache;
+mod pendrive_known;
 mod pendrive_sync;
 mod playlists;
 mod rekordbox;
@@ -94,6 +95,9 @@ pub fn run() {
             pendrive_sync::pendrive_backup_delete,
             pendrive_sync::pendrive_trash_list,
             pendrive_sync::pendrive_trash_restore,
+            pendrive::pendrive_known_list,
+            pendrive::pendrive_key_save_file,
+            pendrive::pendrive_key_read_file,
             commands::workspace_create,
             commands::workspace_open,
             commands::workspace_current,

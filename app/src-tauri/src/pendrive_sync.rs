@@ -46,6 +46,7 @@ use crate::{
     error::{IpcError, IpcResult},
     pendrive::{config_dir, find_removable, require},
     pendrive_cache::{self as pd_cache, Cached},
+    pendrive_known as pd_known,
     state::{AppState, guard},
 };
 
@@ -59,6 +60,8 @@ const ALL_PLAYLIST: &str = "DJPro";
 pub(crate) struct PendingPlan {
     mount: String,
     plan: Plan,
+    /// Faixas da biblioteca que entram no pendrive (para o registro de pendrives conhecidos).
+    tracks: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -479,6 +482,7 @@ fn make_plan(
     let playlists = playlists::from_folders(ALL_PLAYLIST, &folder_tracks);
     // Arquivos do DJ em `Contents/`: nenhum áudio cai em cima deles (entra com o sufixo (2)).
     let reserved_paths = foreign_audio(&vol.root, &key).map_err(|e| plan_failed(&e))?;
+    let track_count = tracks.len();
     let composed = compose(&ComposeInput {
         device_name: if vol.label.is_empty() {
             "DJPRO".into()
@@ -551,6 +555,7 @@ fn make_plan(
         PendingPlan {
             mount: mount.to_owned(),
             plan,
+            tracks: track_count,
         },
     )))
 }
@@ -640,6 +645,20 @@ fn run_apply(app: &AppHandle, pending: &PendingPlan) -> Result<Applied, PlanFail
         failed(e.code(), &e.to_string(), Vec::new())
     })?;
     remember_fingerprint(app, &marker.id, &done.fingerprint);
+    if let Ok(dir) = config_dir(app) {
+        let today: String = jiff::Timestamp::now()
+            .to_string()
+            .chars()
+            .take(10)
+            .collect();
+        pd_known::update(&dir, &marker.id, |r| {
+            r.label.clone_from(&vol.label);
+            r.prepared.clone_from(&marker.created);
+            r.tracks = u32::try_from(pending.tracks).ok();
+            r.last_applied = Some(today);
+            r.key_fingerprint = key.fingerprint();
+        });
+    }
     Ok(Applied {
         added: done.added.len(),
         replaced: done.replaced.len(),
