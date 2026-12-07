@@ -14,5 +14,7 @@ pub mod plan;
 mod testutil;
 pub mod trash;
 
-pub use apply::{Applied, ApplyError, ApplyOptions, apply, restore};
+pub use apply::{
+    Applied, ApplyError, ApplyOptions, Phase, Progress, apply, apply_with_progress, restore,
+};
 pub use plan::{Desired, DesiredCopy, DesiredFile, Plan, PlanError, foreign_audio, plan};

@@ -90,6 +90,9 @@ export type PlanSummary = {
 };
 export type PlanFailed = { code: string; detail: string; items: string[] };
 export type PendriveApplied = { added: number; replaced: number; trashed: number; bytes: number; stamp: string; seconds: number };
+/** Andamento de uma etapa da aplicação (`pendrive://apply-progress`). */
+export type ApplyStep = 'backup' | 'trash' | 'audio' | 'analysis' | 'library' | 'verify';
+export type ApplyProgress = { phase: ApplyStep; done: number; total: number; bytes_done: number; bytes_total: number };
 export type PendriveBackup = { stamp: string; bytes: number; items: number; excess: boolean };
 export type TrashItem = { stamp: string; path: string; size: number };
 export type IntegrationDto = { id: string; name: string; available: boolean };
@@ -918,6 +921,7 @@ export async function onSignatureEvents(handlers: {
 export async function onPendriveEvents(handlers: {
   progress: (p: JobProgress) => void;
   plan: (p: PlanSummary) => void;
+  applyProgress: (p: ApplyProgress) => void;
   applied: (a: PendriveApplied) => void;
   failed: (e: PlanFailed) => void;
   canceled: () => void;
@@ -925,6 +929,7 @@ export async function onPendriveEvents(handlers: {
   const offs = await Promise.all([
     listen<JobProgress>('pendrive://progress', (e) => handlers.progress(e.payload)),
     listen<PlanSummary>('pendrive://plan', (e) => handlers.plan(e.payload)),
+    listen<ApplyProgress>('pendrive://apply-progress', (e) => handlers.applyProgress(e.payload)),
     listen<PendriveApplied>('pendrive://applied', (e) => handlers.applied(e.payload)),
     listen<PlanFailed>('pendrive://failed', (e) => handlers.failed(e.payload)),
     listen('pendrive://canceled', () => handlers.canceled()),
