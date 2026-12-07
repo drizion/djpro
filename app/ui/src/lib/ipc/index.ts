@@ -58,6 +58,24 @@ export type Drive = {
   reason: string | null;
   created: string | null;
 };
+export type PlanRow = { kind: 'new' | 'updated' | 'trash'; path: string; size: number };
+export type PlanSummary = {
+  mount: string;
+  added: number;
+  replaced: number;
+  trash: number;
+  unchanged: number;
+  skipped: number;
+  bytes: number;
+  free: number;
+  fits: boolean;
+  backups: number;
+  rows: PlanRow[];
+  more: number;
+};
+export type PlanFailed = { code: string; detail: string; items: string[] };
+export type PendriveApplied = { added: number; replaced: number; trashed: number; bytes: number; stamp: string; seconds: number };
+export type PendriveBackup = { stamp: string; bytes: number; items: number; excess: boolean };
 export type IntegrationDto = { id: string; name: string; available: boolean };
 export type FolderPreview = { audio_files: number; bytes: number };
 
@@ -674,6 +692,12 @@ export const ipc = {
   pendriveKeyImport: (text: string, replace: boolean) => invoke<KeyStatus>('pendrive_key_import', { text, replace }),
   pendriveList: () => invoke<Drive[]>('pendrive_list'),
   pendrivePrepare: (mount: string) => invoke<Drive>('pendrive_prepare', { mount }),
+  pendrivePlanStart: (mount: string) => invoke<void>('pendrive_plan_start', { mount }),
+  pendriveApplyStart: () => invoke<void>('pendrive_apply_start'),
+  pendriveCancel: () => invoke<void>('pendrive_cancel'),
+  pendriveBackups: (mount: string) => invoke<PendriveBackup[]>('pendrive_backups', { mount }),
+  pendriveRestore: (mount: string, stamp: string) => invoke<void>('pendrive_restore', { mount, stamp }),
+  pendriveBackupDelete: (mount: string, stamp: string) => invoke<void>('pendrive_backup_delete', { mount, stamp }),
   integrationsList: () => invoke<IntegrationDto[]>('integrations_list'),
   scanStart: () => invoke<void>('scan_start'),
   scanCancel: () => invoke<void>('scan_cancel'),
@@ -864,6 +888,24 @@ export async function onSignatureEvents(handlers: {
     listen<JobProgress>('signature://progress', (e) => handlers.progress(e.payload)),
     listen<SignatureDone>('signature://done', (e) => handlers.done(e.payload)),
     listen<IpcError>('signature://failed', (e) => handlers.failed(e.payload)),
+  ]);
+  return () => offs.forEach((off) => off());
+}
+
+/** Prévia e aplicação no Pendrive DJPro. */
+export async function onPendriveEvents(handlers: {
+  progress: (p: JobProgress) => void;
+  plan: (p: PlanSummary) => void;
+  applied: (a: PendriveApplied) => void;
+  failed: (e: PlanFailed) => void;
+  canceled: () => void;
+}): Promise<UnlistenFn> {
+  const offs = await Promise.all([
+    listen<JobProgress>('pendrive://progress', (e) => handlers.progress(e.payload)),
+    listen<PlanSummary>('pendrive://plan', (e) => handlers.plan(e.payload)),
+    listen<PendriveApplied>('pendrive://applied', (e) => handlers.applied(e.payload)),
+    listen<PlanFailed>('pendrive://failed', (e) => handlers.failed(e.payload)),
+    listen('pendrive://canceled', () => handlers.canceled()),
   ]);
   return () => offs.forEach((off) => off());
 }

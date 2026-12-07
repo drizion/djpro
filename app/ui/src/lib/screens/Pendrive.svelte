@@ -5,6 +5,7 @@
   import AppShell from '../components/AppShell.svelte';
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
+  import PendriveApply from '../components/PendriveApply.svelte';
   import { fmt, t, tError } from '../i18n';
   import { ipc, isIpcError, type Drive } from '../ipc';
   import { go } from '../stores/router.svelte';
@@ -16,6 +17,7 @@
   let hasKey = $state(false);
   let busy = $state(false);
   let showReasons = $state(false);
+  let applying = $state<'plan' | 'backups' | null>(null);
 
   const on = $derived(isExperimentalOn('pendrive'));
   const current = $derived(drives.find((d) => d.mount === selected) ?? null);
@@ -67,14 +69,26 @@
 
 <AppShell active="integrations">
   <div class="page">
-    <div class="title">
-      <h1>{t('pd-title')}</h1>
-      <span class="badge">{t('exp-badge')}</span>
-    </div>
+    {#if !applying}
+      <div class="title">
+        <h1>{t('pd-title')}</h1>
+        <span class="badge">{t('exp-badge')}</span>
+      </div>
+    {/if}
 
     {#if experimental.loaded && !on}
       <p class="muted">{t('pd-off')}</p>
       <Button kind="outline" onclick={() => go('settings')}>{t('pd-open-settings')}</Button>
+    {:else if applying && current}
+      <PendriveApply
+        mount={current.mount}
+        name={`${current.label || label(current)} (${label(current)})`}
+        startAt={applying}
+        onclose={() => {
+          applying = null;
+          void scan();
+        }}
+      />
     {:else if showReasons}
       <p class="muted lead">{t('pd-reasons-intro')}</p>
       <div class="reasons">
@@ -149,6 +163,10 @@
             <h2>{current.label || label(current)} <span class="mono">{label(current)}</span></h2>
             <p class="muted">{t('pd-free', { size: fmt.bytes(current.free) })}</p>
             <p>{t('pd-djpro-hint')}</p>
+            <div class="actions">
+              <Button kind="outline" onclick={() => (applying = 'backups')}>{t('pda-backups-open')}</Button>
+              <Button kind="primary" onclick={() => (applying = 'plan')}>{t('pda-apply')}</Button>
+            </div>
           {:else if current}
             <div class="lbl danger">{t('pd-status-refused')}</div>
             <h2>{current.label || label(current)} <span class="mono">{label(current)}</span></h2>
@@ -357,6 +375,7 @@
   }
   .actions {
     display: flex;
+    gap: 10px;
     justify-content: flex-end;
     margin-top: 18px;
   }

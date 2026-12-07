@@ -1,0 +1,675 @@
+//! Aplicar no Pendrive DJPro (spec §14.2.8, experimental): prévia, aplicação, desfazer e backups.
+//!
+//! Fluxo, sempre nesta ordem:
+//! 1. `pendrive_plan_start` monta o que o pendrive deve conter a partir do catálogo (áudios,
+//!    análises, `export.pdb` e `exportLibrary.db`), compara com o que já está lá e **só guarda a
+//!    prévia na memória**. Nada é gravado no pendrive;
+//! 2. o DJ vê a prévia e confirma; `pendrive_apply_start` aplica essa prévia com backup
+//!    automático (a guarda desfaz sozinha se algo falhar);
+//! 3. `pendrive_restore` desfaz uma aplicação a partir do backup dela.
+//!
+//! Os backups ficam na pasta de dados do app, nunca no pendrive. A impressão digital do pendrive
+//! depois de cada gravação é guardada em `pendrive-estado.json`: se alguém mexer no pendrive fora
+//! do DJPro, a próxima prévia é recusada em vez de passar por cima.
+
+#![allow(clippy::needless_pass_by_value)]
+
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
+
+use djpro_analysis::bpm::{self, BpmConfig};
+use djpro_core::jobs::{CancelToken, JobProgress};
+use djpro_db::{cues as db_cues, export};
+use djpro_pendrive::{
+    anlz::BeatGrid,
+    compose::{ComposeInput, ComposeTrack, compose},
+    cues::Cue as PdCue,
+    model::{ExportPlaylist, ExportTrack, KEYS},
+    mp3,
+    waveform::WaveformBuilder,
+};
+use djpro_pendrive_guard::{
+    PendriveKey, key, open,
+    sync::{
+        ApplyOptions, Desired, DesiredCopy, DesiredFile, Plan, PlanError, apply, backup, manifest,
+        plan::ChangeKind, restore,
+    },
+};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::{
+    error::{IpcError, IpcResult},
+    pendrive::{config_dir, find_removable, require},
+    state::{AppState, guard},
+};
+
+/// Quantas linhas da prévia vão para a tela (o resto vira "+ N outras").
+const SAMPLE_ROWS: usize = 200;
+
+/// Prévia pronta, esperando a confirmação do DJ.
+#[derive(Debug)]
+pub(crate) struct PendingPlan {
+    mount: String,
+    plan: Plan,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct PlanRow {
+    /// `new`, `updated` ou `trash`.
+    kind: &'static str,
+    path: String,
+    size: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct PlanSummary {
+    mount: String,
+    added: usize,
+    replaced: usize,
+    trash: usize,
+    unchanged: usize,
+    /// Faixas do catálogo que não puderam ser lidas e ficaram de fora.
+    skipped: usize,
+    bytes: u64,
+    free: u64,
+    fits: bool,
+    /// Há backups além dos 10 que se guardam.
+    backups: usize,
+    rows: Vec<PlanRow>,
+    /// Linhas além das mostradas.
+    more: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct PlanFailed {
+    code: &'static str,
+    detail: String,
+    /// Caminhos em conflito ou grandes demais, quando for o caso.
+    items: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct Applied {
+    added: usize,
+    replaced: usize,
+    trashed: usize,
+    bytes: u64,
+    stamp: String,
+    seconds: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct BackupDto {
+    stamp: String,
+    bytes: u64,
+    items: usize,
+    /// Passou dos 10 mais recentes: só sai com a confirmação do DJ.
+    excess: bool,
+}
+
+fn backup_root(app: &AppHandle) -> Result<PathBuf, IpcError> {
+    Ok(config_dir(app)?.join("pendrive-backups"))
+}
+
+fn state_file(app: &AppHandle) -> Result<PathBuf, IpcError> {
+    Ok(config_dir(app)?.join("pendrive-estado.json"))
+}
+
+fn read_fingerprints(app: &AppHandle) -> BTreeMap<String, String> {
+    state_file(app)
+        .ok()
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn remember_fingerprint(app: &AppHandle, id: &str, fingerprint: &str) {
+    let mut all = read_fingerprints(app);
+    all.insert(id.to_owned(), fingerprint.to_owned());
+    let Ok(path) = state_file(app) else { return };
+    if let Ok(json) = serde_json::to_string(&all)
+        && let Err(e) = fs::write(path, json)
+    {
+        tracing::warn!(error = %e, "não foi possível guardar o estado do pendrive");
+    }
+}
+
+fn failed(code: &'static str, detail: &str, items: Vec<String>) -> PlanFailed {
+    PlanFailed {
+        code,
+        detail: detail.to_owned(),
+        items,
+    }
+}
+
+impl From<IpcError> for PlanFailed {
+    fn from(e: IpcError) -> Self {
+        failed(e.code, &e.detail, Vec::new())
+    }
+}
+
+fn plan_failed(e: &PlanError) -> PlanFailed {
+    let items = match e {
+        PlanError::Conflicts(v) | PlanError::TooLarge(v) => v.clone(),
+        _ => Vec::new(),
+    };
+    tracing::warn!(error = %e, "prévia do pendrive recusada");
+    failed(e.code(), &e.to_string(), items)
+}
+
+fn day(secs: i64) -> String {
+    jiff::Timestamp::from_second(secs)
+        .map(|t| t.to_string().chars().take(10).collect())
+        .unwrap_or_default()
+}
+
+fn slot_of(c: &db_cues::Cue) -> Option<u8> {
+    // Hot cue e hot loop têm letra (A = 1); cue e loop de memória não têm: slot 0.
+    match c.slot.as_deref().and_then(|s| s.bytes().next()) {
+        Some(b) => Some(b.saturating_sub(b'A').min(15) + 1),
+        None if c.kind == "memory" || c.kind == "loop" => Some(0),
+        None => None,
+    }
+}
+
+fn to_pd_cues(cues: &[db_cues::Cue]) -> Vec<PdCue> {
+    cues.iter()
+        .filter(|c| c.state == "active")
+        .filter_map(|c| {
+            let start = u32::try_from(c.position_ms.max(0)).ok()?;
+            Some(PdCue {
+                slot: slot_of(c)?,
+                start_ms: start,
+                end_ms: c
+                    .length_ms
+                    .and_then(|l| u32::try_from(c.position_ms.max(0) + l).ok()),
+                comment: c.label.clone().unwrap_or_default(),
+                ..PdCue::default()
+            })
+        })
+        .collect()
+}
+
+/// Decodifica a faixa uma vez: ondas, duração e (se faltar BPM no catálogo) o andamento.
+fn build_track(row: &export::ExportRow, id: u32, cues: &[db_cues::Cue]) -> Option<ComposeTrack> {
+    let mut builder: Option<WaveformBuilder> = None;
+    let mut mono: Vec<f32> = Vec::new();
+    let need_bpm = row.bpm.is_none();
+    let mut frames: u64 = 0;
+    let mut rate = 0;
+    let decoded = djpro_audio::decode_interleaved(&row.path, |block, channels, sample_rate| {
+        rate = sample_rate;
+        if builder.is_none() {
+            builder = WaveformBuilder::new(sample_rate).ok();
+        }
+        if let Some(b) = builder.as_mut() {
+            b.push_interleaved(block, channels);
+        }
+        frames += (block.len() / channels.max(1)) as u64;
+        if need_bpm {
+            #[allow(clippy::cast_precision_loss)]
+            mono.extend(
+                block
+                    .chunks(channels.max(1))
+                    .map(|f| f.iter().sum::<f32>() / channels as f32),
+            );
+        }
+    });
+    if decoded.is_err() || rate == 0 {
+        tracing::warn!(path = %row.path.display(), "faixa ilegível: fica fora do pendrive");
+        return None;
+    }
+    let waveforms = builder?.finish().ok()?;
+    let duration_ms = u32::try_from(frames * 1000 / u64::from(rate)).unwrap_or(u32::MAX);
+    let (bpm_value, first_beat) = if let Some(b) = row.bpm {
+        (b, row.first_beat_ms.unwrap_or(0.0))
+    } else {
+        let a = bpm::analyze(&mono, rate, &BpmConfig::default()).ok()?;
+        (a.bpm, a.first_beat_ms)
+    };
+    let bytes = fs::read(&row.path).ok()?;
+    let key = row
+        .key
+        .as_deref()
+        .filter(|k| KEYS.iter().any(|(name, _)| name == k))
+        .map(str::to_owned);
+    Some(ComposeTrack {
+        meta: ExportTrack {
+            id,
+            title: row.title.clone().unwrap_or_default(),
+            artist: row.artist.clone().unwrap_or_default(),
+            album: row.album.clone().unwrap_or_default(),
+            genre: row.genre.clone().unwrap_or_default(),
+            comment: row.comment.clone().unwrap_or_default(),
+            mix_name: row.version.clone().unwrap_or_default(),
+            key,
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            tempo_x100: (bpm_value * 100.0).round() as u32,
+            duration_secs: u16::try_from(duration_ms / 1000).unwrap_or(u16::MAX),
+            year: row.year.and_then(|y| u16::try_from(y).ok()).unwrap_or(0),
+            bitrate: row.bitrate.unwrap_or(0),
+            sample_rate: rate,
+            file_size: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
+            rating: row.rating.min(5),
+            date_added: day(row.created_at),
+            cues: to_pd_cues(cues),
+            ..ExportTrack::default()
+        },
+        source: row.path.clone(),
+        grid: BeatGrid::constant(bpm_value, first_beat, duration_ms),
+        waveforms,
+        mp3_samples: mp3::scan(&bytes).map(|i| i.total_samples()),
+    })
+}
+
+fn master_db_id(pendrive_id: &str) -> u32 {
+    let hash = blake3::hash(pendrive_id.as_bytes());
+    let b = hash.as_bytes();
+    (u32::from_le_bytes([b[0], b[1], b[2], b[3]]) & 0x7fff_ffff) | 1
+}
+
+fn emit_progress(app: &AppHandle, done: usize, total: usize) {
+    let _ = app.emit(
+        "pendrive://progress",
+        JobProgress {
+            done: done as u64,
+            total: Some(total as u64),
+            stage_key: "job-pendrive-plan".into(),
+        },
+    );
+}
+
+/// Contagens e linhas da prévia (as `SAMPLE_ROWS` primeiras).
+fn rows_of(plan: &Plan) -> (usize, usize, Vec<PlanRow>, usize) {
+    let (mut added, mut replaced) = (0, 0);
+    let mut all_rows = Vec::new();
+    for c in &plan.changes {
+        let kind = match c.kind {
+            ChangeKind::Add => {
+                added += 1;
+                "new"
+            }
+            ChangeKind::Replace => {
+                replaced += 1;
+                "updated"
+            }
+        };
+        all_rows.push(PlanRow {
+            kind,
+            path: c.path.clone(),
+            size: c.size,
+        });
+    }
+    for p in &plan.trash {
+        all_rows.push(PlanRow {
+            kind: "trash",
+            path: p.clone(),
+            size: 0,
+        });
+    }
+    let more = all_rows.len().saturating_sub(SAMPLE_ROWS);
+    all_rows.truncate(SAMPLE_ROWS);
+    (added, replaced, all_rows, more)
+}
+
+fn make_plan(
+    app: &AppHandle,
+    mount: &str,
+    cancel: &CancelToken,
+) -> Result<Option<(PlanSummary, PendingPlan)>, PlanFailed> {
+    let vol = find_removable(mount)?;
+    let key: PendriveKey = key::load(&config_dir(app)?)
+        .map_err(|e| IpcError::new(e.code(), &e.to_string()))?
+        .ok_or_else(|| IpcError::new("pendrive-no-key", "sem chave"))?;
+    let marker = open(&vol.root, &key).map_err(|e| IpcError::new(e.code(), &e.to_string()))?;
+
+    let state = app.state::<AppState>();
+    let rows = state.with_db(|c| export::tracks(c, None))?;
+    let total = rows.len();
+    let mut tracks = Vec::with_capacity(total);
+    let mut skipped = 0;
+    for (n, row) in rows.iter().enumerate() {
+        if cancel.is_canceled() {
+            return Ok(None);
+        }
+        let id = u32::try_from(n + 1).unwrap_or(u32::MAX);
+        let cues = state
+            .with_db(|c| db_cues::list(c, row.id))
+            .unwrap_or_default();
+        match build_track(row, id, &cues) {
+            Some(t) => tracks.push(t),
+            None => skipped += 1,
+        }
+        emit_progress(app, n + 1, total);
+    }
+    let ids = tracks.iter().map(|t| t.meta.id).collect();
+    let composed = compose(&ComposeInput {
+        device_name: if vol.label.is_empty() {
+            "DJPRO".into()
+        } else {
+            vol.label.clone()
+        },
+        created_date: marker.created.clone(),
+        master_db_id: master_db_id(&marker.id),
+        tracks,
+        playlists: vec![ExportPlaylist {
+            id: 1,
+            parent_id: 0,
+            name: "DJPro".into(),
+            is_folder: false,
+            track_ids: ids,
+        }],
+    })
+    .map_err(|e| failed("pendrive-compose", &e.to_string(), Vec::new()))?;
+
+    let desired = Desired {
+        files: composed
+            .files
+            .into_iter()
+            .map(|f| DesiredFile {
+                path: f.path,
+                bytes: f.bytes,
+            })
+            .collect(),
+        copies: composed
+            .audio_copies
+            .into_iter()
+            .map(|c| DesiredCopy {
+                from: c.from,
+                to: c.to,
+            })
+            .collect(),
+    };
+    let expected = read_fingerprints(app).get(&marker.id).cloned();
+    let plan = djpro_pendrive_guard::sync::plan(
+        &vol.root,
+        &key,
+        &vol.filesystem,
+        &desired,
+        expected.as_deref(),
+    )
+    .map_err(|e| plan_failed(&e))?;
+
+    let (added, replaced, all_rows, more) = rows_of(&plan);
+    let existing = backup::list(&backup_root(app)?, &marker.id).map_or(0, |l| l.len());
+    let summary = PlanSummary {
+        mount: mount.to_owned(),
+        added,
+        replaced,
+        trash: plan.trash.len(),
+        unchanged: plan.unchanged,
+        skipped,
+        bytes: plan.bytes_to_write,
+        free: vol.free,
+        fits: plan.bytes_to_write <= vol.free,
+        backups: existing,
+        rows: all_rows,
+        more,
+    };
+    Ok(Some((
+        summary,
+        PendingPlan {
+            mount: mount.to_owned(),
+            plan,
+        },
+    )))
+}
+
+fn start_job(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    name: &str,
+    work: impl FnOnce(&AppHandle, &CancelToken) + Send + 'static,
+) -> IpcResult<()> {
+    let cancel = {
+        let mut running = guard(&state.pendrive);
+        if running.is_some() {
+            return Err(IpcError::scan_running());
+        }
+        let token = CancelToken::default();
+        *running = Some(token.clone());
+        token
+    };
+    let app = app.clone();
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            work(&app, &cancel);
+            *guard(&app.state::<AppState>().pendrive) = None;
+        })
+        .map_err(|e| IpcError::io(&e))?;
+    Ok(())
+}
+
+/// Monta a prévia. Retorna na hora; andamento em `pendrive://progress`, fim em `pendrive://plan`
+/// (ou `pendrive://failed`). **Não grava nada no pendrive.**
+#[tauri::command]
+pub(crate) fn pendrive_plan_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mount: String,
+) -> IpcResult<()> {
+    require(&app, "pendrive")?;
+    crate::commands::lock(&state)
+        .as_ref()
+        .ok_or_else(IpcError::no_workspace)?;
+    start_job(&app, &state, "pendrive-plan", move |app, cancel| {
+        let _ = match make_plan(app, &mount, cancel) {
+            Ok(Some((summary, pending))) => {
+                *guard(&app.state::<AppState>().pendrive_plan) = Some(pending);
+                app.emit("pendrive://plan", summary)
+            }
+            Ok(None) => app.emit("pendrive://canceled", ()),
+            Err(e) => app.emit("pendrive://failed", e),
+        };
+    })
+}
+
+#[tauri::command]
+pub(crate) fn pendrive_cancel(state: State<'_, AppState>) {
+    if let Some(t) = guard(&state.pendrive).as_ref() {
+        t.cancel();
+    }
+}
+
+fn run_apply(app: &AppHandle, pending: &PendingPlan) -> Result<Applied, PlanFailed> {
+    let vol = find_removable(&pending.mount)?;
+    let key: PendriveKey = key::load(&config_dir(app)?)
+        .map_err(|e| IpcError::new(e.code(), &e.to_string()))?
+        .ok_or_else(|| IpcError::new("pendrive-no-key", "sem chave"))?;
+    let marker = open(&vol.root, &key).map_err(|e| IpcError::new(e.code(), &e.to_string()))?;
+    let stamp: String = jiff::Timestamp::now()
+        .to_string()
+        .chars()
+        .take(19)
+        .map(|c| if c == ':' { '-' } else { c })
+        .collect();
+    let root = backup_root(app)?;
+    let started = std::time::Instant::now();
+    let done = apply(
+        &vol.root,
+        &key,
+        &pending.plan,
+        &ApplyOptions {
+            stamp: &stamp,
+            backup_root: &root,
+        },
+    )
+    .map_err(|e| {
+        tracing::warn!(error = %e, "não foi possível aplicar no pendrive");
+        failed(e.code(), &e.to_string(), Vec::new())
+    })?;
+    remember_fingerprint(app, &marker.id, &done.fingerprint);
+    Ok(Applied {
+        added: done.added.len(),
+        replaced: done.replaced.len(),
+        trashed: done.trashed.len(),
+        bytes: pending.plan.bytes_to_write,
+        stamp,
+        seconds: started.elapsed().as_secs(),
+    })
+}
+
+/// Aplica a última prévia confirmada. Fim em `pendrive://applied` (ou `pendrive://failed`).
+#[tauri::command]
+pub(crate) fn pendrive_apply_start(app: AppHandle, state: State<'_, AppState>) -> IpcResult<()> {
+    require(&app, "pendrive")?;
+    let pending = guard(&state.pendrive_plan)
+        .take()
+        .ok_or_else(|| IpcError::not_found("não há prévia para aplicar"))?;
+    start_job(&app, &state, "pendrive-apply", move |app, _| {
+        let _ = match run_apply(app, &pending) {
+            Ok(done) => app.emit("pendrive://applied", done),
+            Err(e) => app.emit("pendrive://failed", e),
+        };
+    })
+}
+
+fn pendrive_identity(
+    app: &AppHandle,
+    mount: &str,
+) -> Result<(PathBuf, PendriveKey, String), IpcError> {
+    let vol = find_removable(mount)?;
+    let key = key::load(&config_dir(app)?)
+        .map_err(|e| IpcError::new(e.code(), &e.to_string()))?
+        .ok_or_else(|| IpcError::new("pendrive-no-key", "sem chave"))?;
+    let marker = open(&vol.root, &key).map_err(|e| IpcError::new(e.code(), &e.to_string()))?;
+    Ok((vol.root, key, marker.id))
+}
+
+fn dir_stats(dir: &Path) -> (u64, usize) {
+    let mut bytes = 0;
+    let mut items = 0;
+    for e in walkdir::WalkDir::new(dir.join("files"))
+        .into_iter()
+        .flatten()
+    {
+        if e.file_type().is_file() {
+            bytes += e.metadata().map_or(0, |m| m.len());
+            items += 1;
+        }
+    }
+    (bytes, items)
+}
+
+#[tauri::command]
+pub(crate) fn pendrive_backups(app: AppHandle, mount: String) -> IpcResult<Vec<BackupDto>> {
+    require(&app, "pendrive")?;
+    let (_, _, id) = pendrive_identity(&app, &mount)?;
+    let all = backup::list(&backup_root(&app)?, &id).map_err(|e| IpcError::io(&e))?;
+    let excess: Vec<String> = backup::excess(&all, backup::KEEP_BACKUPS)
+        .into_iter()
+        .map(|b| b.stamp)
+        .collect();
+    // Do mais novo ao mais antigo, como a tela mostra.
+    Ok(all
+        .iter()
+        .rev()
+        .map(|b| {
+            let (bytes, items) = dir_stats(&b.dir);
+            BackupDto {
+                stamp: b.stamp.clone(),
+                bytes,
+                items,
+                excess: excess.contains(&b.stamp),
+            }
+        })
+        .collect())
+}
+
+/// Desfaz uma aplicação: restaura o backup dela e traz de volta o que foi para a lixeira.
+#[tauri::command]
+pub(crate) fn pendrive_restore(app: AppHandle, mount: String, stamp: String) -> IpcResult<()> {
+    require(&app, "pendrive")?;
+    let (root, key, id) = pendrive_identity(&app, &mount)?;
+    let info = backup::list(&backup_root(&app)?, &id)
+        .map_err(|e| IpcError::io(&e))?
+        .into_iter()
+        .find(|b| b.stamp == stamp)
+        .ok_or_else(|| IpcError::not_found("backup inexistente"))?;
+    restore(&root, &key, &info.dir).map_err(|e| {
+        tracing::warn!(error = %e, "não foi possível restaurar o backup");
+        IpcError::new(e.code(), &e.to_string())
+    })?;
+    if let Ok(fp) = manifest::fingerprint(&root) {
+        remember_fingerprint(&app, &id, &fp);
+    }
+    Ok(())
+}
+
+/// Apaga um backup **excedente**, depois de o DJ confirmar. Os 10 mais recentes nunca saem.
+#[tauri::command]
+pub(crate) fn pendrive_backup_delete(
+    app: AppHandle,
+    mount: String,
+    stamp: String,
+) -> IpcResult<()> {
+    require(&app, "pendrive")?;
+    let (_, _, id) = pendrive_identity(&app, &mount)?;
+    let all = backup::list(&backup_root(&app)?, &id).map_err(|e| IpcError::io(&e))?;
+    let target = backup::excess(&all, backup::KEEP_BACKUPS)
+        .into_iter()
+        .find(|b| b.stamp == stamp)
+        .ok_or_else(|| {
+            IpcError::not_found("só backups além dos 10 mais recentes podem ser apagados")
+        })?;
+    backup::delete(&target).map_err(|e| IpcError::io(&e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cue(
+        kind: &str,
+        slot: Option<&str>,
+        pos: i64,
+        len: Option<i64>,
+        state: &str,
+    ) -> db_cues::Cue {
+        db_cues::Cue {
+            id: 1,
+            kind: kind.into(),
+            slot: slot.map(Into::into),
+            position_ms: pos,
+            length_ms: len,
+            label: Some("Drop".into()),
+            color: None,
+            state: state.into(),
+        }
+    }
+
+    #[test]
+    fn cues_map_slots_loops_and_skip_suggestions() {
+        let cues = to_pd_cues(&[
+            cue("hot", Some("A"), 1000, None, "active"),
+            cue("hot", Some("C"), 3000, None, "active"),
+            cue("memory", None, 500, None, "active"),
+            cue("loop", None, 2000, Some(4000), "active"),
+            cue("hot", Some("B"), 9000, None, "suggested"),
+        ]);
+        let slots: Vec<u8> = cues.iter().map(|c| c.slot).collect();
+        // A = 1, C = 3, memória = 0; o loop sem letra também é de memória; sugestão fica de fora.
+        assert_eq!(slots, vec![1, 3, 0, 0]);
+        assert_eq!(cues[3].end_ms, Some(6000));
+        assert_eq!(cues[0].comment, "Drop");
+    }
+
+    #[test]
+    fn master_db_id_is_stable_and_never_zero() {
+        let a = master_db_id("0198-abc");
+        assert_eq!(a, master_db_id("0198-abc"));
+        assert_ne!(a, 0);
+        assert_ne!(a, master_db_id("0198-abd"));
+    }
+
+    #[test]
+    fn day_formats_unix_seconds() {
+        assert_eq!(day(0), "1970-01-01");
+        assert_eq!(day(1_796_606_000), "2026-12-07");
+    }
+}
