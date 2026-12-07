@@ -1133,6 +1133,7 @@ dependencies = [
 name = "djpro-pendrive-guard"
 version = "0.1.6"
 dependencies = [
+ "djpro-pendrive",
  "getrandom 0.3.4",
  "hmac",
  "serde",
