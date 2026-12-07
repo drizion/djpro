@@ -9,6 +9,7 @@
 //!   tudo que não conhece, lendo e remontando byte a byte.
 //! - [`onelibrary`]: `exportLibrary.db` (`SQLCipher`), o banco dos aparelhos novos.
 //! - [`pdb`]: `export.pdb` (`DeviceSQL`), o banco que CDJ/XDJ antigos leem.
+//! - [`compose`]: junta tudo na lista de arquivos e cópias de áudio de um pendrive.
 //! - [`analysis_path`]: em que pasta do pendrive o player procura o ANLZ de um áudio.
 //!
 //! Os formatos não têm documentação oficial. O que sabemos vem de engenharia reversa da
@@ -18,6 +19,7 @@
 pub mod analysis;
 pub mod analysis_path;
 pub mod anlz;
+pub mod compose;
 pub mod cues;
 pub mod model;
 pub mod mp3;

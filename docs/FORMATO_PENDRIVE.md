@@ -95,11 +95,32 @@ SQLite cifrado com SQLCipher 4 e senha fixa; sem WAL. O DJPro cifra e decifra co
 - O pendrive real tem mudanças mais novas no `-wal`; o leitor as ignora (leitura de imagem estática).
 - `myTagMasterDBID` é gravado como 0.
 
+## Composição da pasta (`compose`)
+
+`compose::compose` recebe as faixas (metadados, grade, ondas, caminho do áudio de origem) e as
+playlists e devolve **o que gravar** (`export.pdb`, `exportLibrary.db`, `ANLZ0000.DAT|EXT|2EX` de
+cada faixa) e **o que copiar** (áudios), sem tocar em disco. Quem chama decide a pasta, faz o backup
+e registra no histórico (spec §14.2.8). Regras:
+
+- Áudio em `Contents/<Artista>/<arquivo>` (sem artista: `Unknown Artist`, como o Rekordbox). Nomes
+  seguros para FAT32/exFAT: sem `<>:"/\|?*` nem controle, sem ponto/espaço no fim, sem nome
+  reservado do Windows, até 120 caracteres por componente (a extensão é preservada). Colisão, mesmo
+  só de maiúsculas, vira `nome (2).ext`. Evidência: **Referência** (regras do FAT; o Rekordbox usa
+  `Contents/<Artista>/<Álbum>/` e não foi comparado).
+- A pasta de análise sai de `analysis_path` (**Real**); se duas faixas caírem na mesma pasta, a
+  segunda usa `ANLZ0001` (**Real**, visto em 12 faixas da exportação real).
+- Os dois bancos recebem a mesma `ExportLibrary`, então caminhos e ids são iguais nos dois formatos.
+- Não normaliza Unicode (NFC) nem trata o limite de 4 GB do FAT32: quem chama avisa antes de copiar.
+
+Montado de ponta a ponta com áudio real (decodificação, BPM, ondas, bancos, cópia) e lido de volta
+pelo exemplo `montar_pendrive`. **Nenhum aparelho nem Rekordbox abriu esse resultado ainda.**
+
 ## O que falta antes de prometer "toca no CDJ"
 
-1. Calcular a grade de batidas (`PQTZ`) a partir da análise de BPM do DJPro e ligar a decodificação
-   do áudio (`djpro-audio`) ao `WaveformBuilder` no fluxo de exportação.
-2. Montar a pasta do pendrive (copiar áudio, marcador, backup automático).
+1. Gravar na cópia de trabalho do Pendrive DJPro, com marcador, backup automático e "Aplicar no
+   pendrive" (spec §14.2.8): depende de decisões em aberto da spec (nome e local do marcador, chave
+   do HMAC, lista de vestígios do Rekordbox).
+2. Ligar a composição ao fluxo de exportação do app (catálogo do DJPro → `ComposeInput`).
 3. Testar em aparelhos reais (CDJ/XDJ) e no Rekordbox do PC; hoje só o emulador do rbxport serviu de
    referência.
 

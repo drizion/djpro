@@ -19,6 +19,7 @@ getrandom.workspace = true
 rusqlite = { workspace = true, features = ["serialize"] }
 
 [dev-dependencies]
+djpro-analysis = { path = "../djpro-analysis" }
 djpro-audio = { path = "../djpro-audio" }
 
 [lints]
