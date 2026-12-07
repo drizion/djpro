@@ -23,6 +23,7 @@ mod genres;
 mod key;
 mod library;
 mod manifest;
+mod pendrive;
 mod playlists;
 mod rekordbox;
 mod relocate;
@@ -75,6 +76,14 @@ pub fn run() {
             telemetry::telemetry_report_frontend,
             usage::usage_state,
             usage::usage_set,
+            pendrive::experimental_state,
+            pendrive::experimental_set,
+            pendrive::pendrive_key_status,
+            pendrive::pendrive_key_export,
+            pendrive::pendrive_key_import_preview,
+            pendrive::pendrive_key_import,
+            pendrive::pendrive_list,
+            pendrive::pendrive_prepare,
             commands::workspace_create,
             commands::workspace_open,
             commands::workspace_current,

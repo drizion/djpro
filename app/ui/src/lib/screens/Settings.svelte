@@ -2,6 +2,7 @@
      contraste e exportar/importar como texto. -->
 <script lang="ts">
   import AppShell from '../components/AppShell.svelte';
+  import ExperimentalSettings from '../components/ExperimentalSettings.svelte';
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import { t } from '../i18n';
@@ -160,6 +161,8 @@
         {t('settings-tour-open')}
       </Button>
     </div>
+
+    <ExperimentalSettings />
 
     <h2>{t('settings-bpm-title')}</h2>
     <div class="pref">

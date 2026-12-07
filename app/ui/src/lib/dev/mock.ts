@@ -33,6 +33,17 @@ if (globalThis.__DJPRO_DEMO__) Object.assign(stats, mockLibrary.demoStats());
 let ws: WorkspaceDto | null = null;
 let telemetry: 'unset' | 'on' | 'off' = 'unset';
 let usage: 'unset' | 'on' | 'off' = 'unset';
+
+// Pendrive DJPro simulado: estado em memória (`/?mock`). A chave é fictícia.
+const mockExperimental: Record<string, boolean> = { pendrive: false };
+let mockKey: string | null = null;
+const MOCK_KEY_TEXT = 'DJPRO-KEY-1:7f3a91c2e08b4d5a9c61f2b7a3d84e105f6c9b2a1d7e03c48b5f9a6d2e1c7b30:7f3a91c2';
+const mockDrives: import('../ipc').Drive[] = [
+  { mount: 'E:/', label: 'DJPRO-SET', filesystem: 'exFAT', total: 59.6e9, free: 21.4e9, status: 'djpro', reason: null, created: '2026-12-06' },
+  { mount: 'F:/', label: 'NOVO', filesystem: 'exFAT', total: 28.8e9, free: 28.8e9, status: 'new', reason: null, created: null },
+  { mount: 'G:/', label: 'XDJ-BACKUP', filesystem: 'exFAT', total: 119e9, free: 40e9, status: 'refused', reason: 'pendrive-rekordbox-traces', created: null },
+  { mount: 'H:/', label: 'CARTÃO', filesystem: 'NTFS', total: 64e9, free: 30e9, status: 'refused', reason: 'pendrive-filesystem', created: null },
+];
 const params = new URLSearchParams(location.search);
 
 function workspace(name: string, file: string): WorkspaceDto {
@@ -283,6 +294,37 @@ export function installMockBackend(): void {
         case 'usage_set':
           usage = a.enabled ? 'on' : 'off';
           return null;
+        case 'experimental_state':
+          return ['pendrive', 'device_library', 'master_db'].map((id) => ({
+            id,
+            available: id === 'pendrive',
+            enabled: !!mockExperimental[id],
+          }));
+        case 'experimental_set':
+          mockExperimental[String(a.id)] = !!a.enabled;
+          return null;
+        case 'pendrive_key_status':
+          return { fingerprint: mockKey ? '7F3A-91C2' : null, created: mockKey ? '2026-12-06' : null };
+        case 'pendrive_key_export':
+          mockKey = MOCK_KEY_TEXT;
+          return MOCK_KEY_TEXT;
+        case 'pendrive_key_import_preview': {
+          if (!String(a.text).startsWith('DJPRO-KEY-1:')) throw { code: 'pendrive-key-format', detail: '' };
+          return { current: mockKey ? '7F3A-91C2' : null, incoming: 'B01D-44E7', replaces: !!mockKey };
+        }
+        case 'pendrive_key_import':
+          mockKey = String(a.text);
+          return { fingerprint: 'B01D-44E7', created: '2026-12-06' };
+        case 'pendrive_list':
+          return mockDrives;
+        case 'pendrive_prepare': {
+          const d = mockDrives.find((x) => x.mount === a.mount);
+          if (!d) throw { code: 'not-found', detail: '' };
+          mockKey ??= MOCK_KEY_TEXT;
+          d.status = 'djpro';
+          d.created = '2026-12-06';
+          return d;
+        }
         case 'library_query':
           return mockLibrary.query(a.query as TrackQuery);
         case 'bpm_common':

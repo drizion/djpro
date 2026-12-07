@@ -9,6 +9,21 @@ pub(crate) struct IpcError {
 }
 
 impl IpcError {
+    /// Erro com código estável vindo de outro crate (`code()` das guardas).
+    pub(crate) fn new(code: &'static str, detail: &str) -> Self {
+        Self {
+            code,
+            detail: detail.into(),
+        }
+    }
+
+    pub(crate) fn io(e: &std::io::Error) -> Self {
+        Self {
+            code: "io",
+            detail: e.to_string(),
+        }
+    }
+
     pub(crate) fn no_workspace() -> Self {
         Self {
             code: "no-workspace",
