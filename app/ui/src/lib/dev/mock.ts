@@ -43,11 +43,19 @@ const mockKnown: import('../ipc').KnownPendrive[] = [
   { id: 'a2', label: 'CLUB-A', prepared: '2026-11-18', tracks: 640, last_applied: '2026-12-01', verified: false },
   { id: 'a3', label: 'RESERVA', prepared: '2026-10-02', tracks: null, last_applied: null, verified: false },
 ];
+// "Ontem 22:10" na hora local de quem abre o mock.
+const yesterday2210 = ((): string => {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  d.setHours(22, 10, 0, 0);
+  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+})();
+const noApply = { tracks: null, last_applied: null };
 const mockDrives: import('../ipc').Drive[] = [
-  { mount: 'E:/', label: 'DJPRO-SET', filesystem: 'exFAT', total: 59.6e9, free: 21.4e9, status: 'djpro', reason: null, created: '2026-12-06' },
-  { mount: 'F:/', label: 'NOVO', filesystem: 'exFAT', total: 28.8e9, free: 28.8e9, status: 'new', reason: null, created: null },
-  { mount: 'G:/', label: 'XDJ-BACKUP', filesystem: 'exFAT', total: 119e9, free: 40e9, status: 'refused', reason: 'pendrive-rekordbox-traces', created: null },
-  { mount: 'H:/', label: 'CARTÃO', filesystem: 'NTFS', total: 64e9, free: 30e9, status: 'refused', reason: 'pendrive-filesystem', created: null },
+  { mount: 'E:/', label: 'DJPRO-SET', filesystem: 'exFAT', total: 59.6e9, free: 21.4e9, status: 'djpro', reason: null, created: '2026-12-06', tracks: 1020, last_applied: yesterday2210 },
+  { mount: 'F:/', label: 'NOVO', filesystem: 'exFAT', total: 28.8e9, free: 28.8e9, status: 'new', reason: null, created: null, ...noApply },
+  { mount: 'G:/', label: 'XDJ-BACKUP', filesystem: 'exFAT', total: 119e9, free: 40e9, status: 'refused', reason: 'pendrive-rekordbox-traces', created: null, ...noApply },
+  { mount: 'H:/', label: 'CARTÃO', filesystem: 'NTFS', total: 64e9, free: 30e9, status: 'refused', reason: 'pendrive-filesystem', created: null, ...noApply },
 ];
 const params = new URLSearchParams(location.search);
 

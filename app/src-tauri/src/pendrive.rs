@@ -310,6 +310,10 @@ pub(crate) struct Drive {
     reason: Option<&'static str>,
     /// Data de preparo (`AAAA-MM-DD`) dos pendrives DJPro.
     created: Option<String>,
+    /// Faixas na última aplicação deste computador (do registro local; `None` se nunca aplicou).
+    tracks: Option<u32>,
+    /// Quando foi a última aplicação (instante UTC `AAAA-MM-DDTHH:MM:SSZ`, ou só a data em registros antigos).
+    last_applied: Option<String>,
 }
 
 fn classify(
@@ -354,6 +358,8 @@ pub(crate) fn pendrive_list(app: AppHandle) -> Result<Vec<Drive>, IpcError> {
         let (status, reason, created) = classify(root, &fs_name, key.as_ref());
         let label = disk.name().to_string_lossy().into_owned();
         // Pendrive que a chave abre: entra no registro (cobre os preparados antes do registro).
+        let mut tracks = None;
+        let mut last_applied = None;
         if let (DriveStatus::Djpro, Some(k), Ok(dir)) = (&status, key.as_ref(), config_dir(&app))
             && let Ok(m) = open(root, k)
         {
@@ -362,6 +368,10 @@ pub(crate) fn pendrive_list(app: AppHandle) -> Result<Vec<Drive>, IpcError> {
                 r.prepared.clone_from(&m.created);
                 r.key_fingerprint = k.fingerprint();
             });
+            if let Some(r) = pd_known::load(&dir).get(&m.id) {
+                tracks = r.tracks;
+                last_applied.clone_from(&r.last_applied);
+            }
         }
         out.push(Drive {
             mount: root.to_string_lossy().into_owned(),
@@ -372,6 +382,8 @@ pub(crate) fn pendrive_list(app: AppHandle) -> Result<Vec<Drive>, IpcError> {
             status,
             reason,
             created,
+            tracks,
+            last_applied,
         });
     }
     Ok(out)
@@ -448,6 +460,8 @@ pub(crate) fn pendrive_prepare(app: AppHandle, mount: String) -> Result<Drive, I
         status: DriveStatus::Djpro,
         reason: None,
         created: Some(marker.created),
+        tracks: None,
+        last_applied: None,
     })
 }
 

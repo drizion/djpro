@@ -18,7 +18,7 @@ pub(crate) struct KnownRecord {
     pub prepared: String,
     /// Faixas na última aplicação.
     pub tracks: Option<u32>,
-    /// `AAAA-MM-DD` da última aplicação.
+    /// Instante UTC (`AAAA-MM-DDTHH:MM:SSZ`) da última aplicação; registros antigos têm só `AAAA-MM-DD`.
     pub last_applied: Option<String>,
     /// Impressão da chave que assinou o marcador.
     pub key_fingerprint: String,
