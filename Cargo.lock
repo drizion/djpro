@@ -966,7 +966,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-analysis"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "blake3",
  "djpro-core",
@@ -978,7 +978,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-app"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "blake3",
  "djpro-analysis",
@@ -1016,7 +1016,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-audio"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "djpro-analysis",
  "djpro-core",
@@ -1029,7 +1029,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-cli"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "clap",
@@ -1048,7 +1048,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "jiff 1.0.3",
  "serde",
@@ -1062,7 +1062,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-db"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "djpro-core",
  "rusqlite",
@@ -1076,7 +1076,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-export"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -1085,7 +1085,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-i18n"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -1095,7 +1095,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-integrations"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "djpro-core",
  "quick-xml",
@@ -1106,7 +1106,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-modules"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "djpro-analysis",
  "djpro-core",
@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-pendrive"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "aes",
  "cbc",
@@ -1134,7 +1134,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-pendrive-guard"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "djpro-pendrive",
  "getrandom 0.3.4",
@@ -1149,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-scan"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "djpro-core",
  "djpro-db",
@@ -1168,7 +1168,7 @@ dependencies = [
 
 [[package]]
 name = "djpro-tags"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "djpro-core",
  "image",
