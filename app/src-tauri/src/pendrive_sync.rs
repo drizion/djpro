@@ -646,16 +646,18 @@ fn run_apply(app: &AppHandle, pending: &PendingPlan) -> Result<Applied, PlanFail
     })?;
     remember_fingerprint(app, &marker.id, &done.fingerprint);
     if let Ok(dir) = config_dir(app) {
-        let today: String = jiff::Timestamp::now()
+        // UTC até o segundo (`AAAA-MM-DDTHH:MM:SSZ`); a UI converte para a hora local do DJ.
+        let now: String = jiff::Timestamp::now()
             .to_string()
             .chars()
-            .take(10)
-            .collect();
+            .take(19)
+            .collect::<String>()
+            + "Z";
         pd_known::update(&dir, &marker.id, |r| {
             r.label.clone_from(&vol.label);
             r.prepared.clone_from(&marker.created);
             r.tracks = u32::try_from(pending.tracks).ok();
-            r.last_applied = Some(today);
+            r.last_applied = Some(now);
             r.key_fingerprint = key.fingerprint();
         });
     }
