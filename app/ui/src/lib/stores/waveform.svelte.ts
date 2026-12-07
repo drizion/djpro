@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import { ipc, isIpcError, type Cue, type CueResult } from '../ipc';
 import { DEFAULT_LOOP_BEATS, loopDigits, loopMs, snapToBeat, stepLoop, wrapLoop } from '../beatgrid';
 import type { Waveform } from '../waveform';
-import { lib, onRowsChanged } from './library.svelte';
+import { lib, onBpmFinished, onRowsChanged } from './library.svelte';
 import { toast } from './toast.svelte';
 
 export const ZOOM_MIN = 2;
@@ -344,6 +344,17 @@ export function jumpToCue(cue: Cue): void {
 
 /** O que ocupa o slot A–H: hot cue ou hot loop. */
 export const hotCue = (slot: string): Cue | undefined => wave.cues.find((c) => c.slot === slot);
+
+/** Relê o grid da faixa aberta: o painel guarda o que leu ao abrir, e uma reanálise de BPM troca o grid no banco. */
+export async function reloadBeatgrid(): Promise<void> {
+  const id = wave.trackId;
+  if (id === null) return;
+  const first = await ipc.trackBeatgrid(id).catch(() => null);
+  if (id !== wave.trackId) return;
+  wave.firstBeat = first?.first_beat_ms ?? null;
+  wave.phraseStart = first?.phrase_start_ms ?? null;
+}
+onBpmFinished(() => void reloadBeatgrid());
 
 // Desfazer/refazer global que mexe nos cues da faixa aberta: recarrega a lista.
 onRowsChanged((rows) => {

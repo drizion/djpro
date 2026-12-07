@@ -295,6 +295,13 @@ export function selectAllLoaded(): void {
 
 // ---- Edição e histórico ----
 
+/// Quem precisa saber que uma análise de BPM terminou (o painel da onda relê a grade da faixa aberta).
+const bpmDoneListeners = new Set<() => void>();
+export function onBpmFinished(fn: () => void): () => void {
+  bpmDoneListeners.add(fn);
+  return () => bpmDoneListeners.delete(fn);
+}
+
 const rowListeners = new Set<(rows: TrackRow[]) => void>();
 
 /** Avisa quando linhas de faixas mudam (edição, desfazer, refazer), para outras telas (Garimpo). */
@@ -554,6 +561,7 @@ export function onBpmProgress(done: number, total: number): void {
 
 export async function onBpmDone(analyzed: number, failed: number): Promise<void> {
   lib.bpmJob = null;
+  for (const fn of bpmDoneListeners) fn();
   await refreshSidebar();
   toast(failed ? t('bpm-done-failed', { analyzed, failed }) : t('bpm-done', { analyzed }));
 }
