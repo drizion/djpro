@@ -28,7 +28,7 @@ use crate::error::IpcError;
 const KNOWN: [&str; 3] = ["pendrive", "device_library", "master_db"];
 const AVAILABLE: [&str; 1] = ["pendrive"];
 
-fn config_dir(app: &AppHandle) -> Result<PathBuf, IpcError> {
+pub(crate) fn config_dir(app: &AppHandle) -> Result<PathBuf, IpcError> {
     app.path()
         .app_config_dir()
         .map_err(|e| IpcError::internal(&e.to_string()))
@@ -55,7 +55,7 @@ fn is_on(app: &AppHandle, id: &str) -> bool {
     AVAILABLE.contains(&id) && read_flags(app).0.get(id).copied().unwrap_or(false)
 }
 
-fn require(app: &AppHandle, id: &str) -> Result<(), IpcError> {
+pub(crate) fn require(app: &AppHandle, id: &str) -> Result<(), IpcError> {
     if is_on(app, id) {
         Ok(())
     } else {
@@ -268,6 +268,31 @@ pub(crate) fn pendrive_list(app: AppHandle) -> Result<Vec<Drive>, IpcError> {
         });
     }
     Ok(out)
+}
+
+/// Volume removível que o sistema lista: raiz, sistema de arquivos, rótulo e espaço livre.
+/// Nunca confia num caminho vindo da UI sem conferir com a lista do sistema.
+pub(crate) struct Removable {
+    pub root: PathBuf,
+    pub filesystem: FileSystem,
+    pub label: String,
+    pub free: u64,
+}
+
+pub(crate) fn find_removable(mount: &str) -> Result<Removable, IpcError> {
+    let root = PathBuf::from(mount);
+    let disks = Disks::new_with_refreshed_list();
+    let disk = disks
+        .list()
+        .iter()
+        .find(|d| d.is_removable() && d.mount_point() == root)
+        .ok_or_else(|| IpcError::not_found("o pendrive não está mais conectado"))?;
+    Ok(Removable {
+        filesystem: FileSystem::parse(&disk.file_system().to_string_lossy()),
+        label: disk.name().to_string_lossy().into_owned(),
+        free: disk.available_space(),
+        root,
+    })
 }
 
 /// Prepara um pendrive novo. Cria a chave deste computador se ainda não houver. A guarda confere

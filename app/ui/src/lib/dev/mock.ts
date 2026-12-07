@@ -107,6 +107,46 @@ async function fakeSignature(): Promise<void> {
   await emit('signature://done', { computed: SIG_TOTAL - 1200, failed: 0, canceled: false });
 }
 
+const mockBackups = [
+  { stamp: '2026-12-07T21-45-00', bytes: 412e6, items: 360, excess: false },
+  { stamp: '2026-12-06T22-10-00', bytes: 340e6, items: 298, excess: false },
+  { stamp: '2026-12-05T19-32-00', bytes: 128e6, items: 84, excess: false },
+  { stamp: '2026-11-28T18-40-00', bytes: 87e6, items: 40, excess: true },
+];
+
+async function fakePendrivePlan(): Promise<void> {
+  for (let done = 0; done <= 1020; done += 170) {
+    await emit('pendrive://progress', { done, total: 1020, stage_key: 'job-pendrive-plan' });
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  await emit('pendrive://plan', {
+    mount: 'E:/',
+    added: 312,
+    replaced: 48,
+    trash: 7,
+    unchanged: 953,
+    skipped: 2,
+    bytes: 2.1e9,
+    free: 21.4e9,
+    fits: true,
+    backups: mockBackups.length,
+    more: 361,
+    rows: [
+      { kind: 'new', path: 'Contents/Fisher/Losing It.mp3', size: 9.8e6 },
+      { kind: 'new', path: 'Contents/Dom Dolla/Pump The Brakes.mp3', size: 11.4e6 },
+      { kind: 'new', path: 'Contents/John Summit/Where You Are.mp3', size: 12.1e6 },
+      { kind: 'updated', path: 'PIONEER/USBANLZ/P01A/00001A2B/ANLZ0000.DAT', size: 14e3 },
+      { kind: 'updated', path: 'PIONEER/rekordbox/export.pdb', size: 3.2e6 },
+      { kind: 'trash', path: 'Contents/Rampa/Tangerine.mp3', size: 0 },
+    ],
+  });
+}
+
+async function fakePendriveApply(): Promise<void> {
+  await new Promise((r) => setTimeout(r, 600));
+  await emit('pendrive://applied', { added: 312, replaced: 48, trashed: 7, bytes: 2.1e9, stamp: '2026-12-07T21-48-12', seconds: 192 });
+}
+
 async function fakeConvert(): Promise<void> {
   const total = 312;
   for (let done = 0; done < total; done += 24) {
@@ -325,6 +365,19 @@ export function installMockBackend(): void {
           d.created = '2026-12-06';
           return d;
         }
+        case 'pendrive_plan_start':
+          void fakePendrivePlan();
+          return null;
+        case 'pendrive_apply_start':
+          void fakePendriveApply();
+          return null;
+        case 'pendrive_cancel':
+          return null;
+        case 'pendrive_backups':
+          return mockBackups;
+        case 'pendrive_restore':
+        case 'pendrive_backup_delete':
+          return null;
         case 'library_query':
           return mockLibrary.query(a.query as TrackQuery);
         case 'bpm_common':

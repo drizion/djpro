@@ -24,6 +24,7 @@ mod key;
 mod library;
 mod manifest;
 mod pendrive;
+mod pendrive_sync;
 mod playlists;
 mod rekordbox;
 mod relocate;
@@ -84,6 +85,12 @@ pub fn run() {
             pendrive::pendrive_key_import,
             pendrive::pendrive_list,
             pendrive::pendrive_prepare,
+            pendrive_sync::pendrive_plan_start,
+            pendrive_sync::pendrive_apply_start,
+            pendrive_sync::pendrive_cancel,
+            pendrive_sync::pendrive_backups,
+            pendrive_sync::pendrive_restore,
+            pendrive_sync::pendrive_backup_delete,
             commands::workspace_create,
             commands::workspace_open,
             commands::workspace_current,

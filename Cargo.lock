@@ -988,6 +988,7 @@ dependencies = [
  "djpro-export",
  "djpro-integrations",
  "djpro-modules",
+ "djpro-pendrive",
  "djpro-pendrive-guard",
  "djpro-scan",
  "djpro-tags",
