@@ -1,0 +1,23 @@
+[package]
+name = "djpro-pendrive-guard"
+description = "Guarda do Pendrive DJPro (spec §14.2.8): chave, marcador assinado, vestígios do Rekordbox e sistema de arquivos."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
