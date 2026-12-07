@@ -669,6 +669,47 @@ mod tests {
     }
 
     #[test]
+    fn applying_over_a_library_rewritten_by_rekordbox_keeps_it_in_the_backup() {
+        let pen = prepared();
+        let backups = tempfile::tempdir().unwrap();
+        let first = make_plan(
+            pen.path(),
+            &desired(&[("PIONEER/rekordbox/export.pdb", b"djpro")]),
+        );
+        apply(pen.path(), &key(), &first, &options("s1", backups.path())).unwrap();
+        // O Rekordbox regrava o banco ao tocar o pendrive.
+        std::fs::write(
+            pen.path().join("PIONEER/rekordbox/export.pdb"),
+            b"do rekordbox",
+        )
+        .unwrap();
+
+        let second = plan(
+            pen.path(),
+            &key(),
+            &FileSystem::ExFat,
+            &desired(&[("PIONEER/rekordbox/export.pdb", b"djpro-2")]),
+            Some(first.fingerprint()),
+        )
+        .unwrap();
+        assert!(second.external_changes());
+        let applied = apply(pen.path(), &key(), &second, &options("s2", backups.path())).unwrap();
+        assert_eq!(
+            std::fs::read(pen.path().join("PIONEER/rekordbox/export.pdb")).unwrap(),
+            b"djpro-2"
+        );
+        assert_eq!(
+            std::fs::read(
+                applied
+                    .backup_dir
+                    .join("files/PIONEER/rekordbox/export.pdb")
+            )
+            .unwrap(),
+            b"do rekordbox"
+        );
+    }
+
+    #[test]
     fn a_failure_in_the_middle_rolls_everything_back() {
         let pen = prepared();
         let backups = tempfile::tempdir().unwrap();
