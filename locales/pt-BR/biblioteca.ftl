@@ -481,7 +481,7 @@ gar-mark = Marcar p/ remover
 gar-unmark = Tirar da revisão
 gar-skip = Pular
 gar-next-button = Próxima
-gar-keys = Enter próxima · ↑ anterior · 1–9 gênero · Q–T nota · X remover · A aceitar BPM · S aceitar gênero · B detectar/reanalisar BPM · G novo gênero · ' 1º tempo aqui · Espaço tocar · ←/→ ±8 compassos · Backspace desfazer
+gar-keys = Enter próxima · ↑ anterior · 1–9 gênero · Q–T nota · X remover · A aceitar BPM · S aceitar gênero · B detectar/reanalisar BPM · G novo gênero · ' 1º tempo aqui (Shift + ' mantém a grade) · Espaço tocar · ←/→ ±8 compassos · Backspace desfazer
 gar-summary = Resumo da sessão
 gar-sum-visited = faixas vistas
 gar-sum-genres = com gênero
@@ -498,6 +498,7 @@ history-cue-set = Hot cue { $slot } marcado
 history-cue-add = Cue de memória criado
 history-cue-update = Cue alterado
 history-cue-delete = Cue excluído
+history-beatgrid-set = 1º tempo do compasso marcado
 
 ## Cues (spec §10.7.2)
 cue-hot = Hot cues
@@ -615,7 +616,9 @@ grid-show = Mostrar ou ocultar o grid de tempos e compassos
 grid-snap = Quantizar
 grid-snap-hint = Os cues grudam no tempo mais próximo do grid
 grid-first = 1º tempo aqui
-grid-first-hint = Marca o playhead como o primeiro tempo do compasso (corrige o grid). Atalho: '
+grid-first-hint = Marca o playhead como o primeiro tempo do compasso (corrige o grid). Com Quantizar ligado e a música tocando, vai para a batida mais próxima do clique e a grade não se mexe. Atalho: ' (parado, Shift + ' mantém a grade)
+grid-first-kept = 1º tempo em { $time }; a grade não mudou
+grid-first-already = Essa batida já é o 1º tempo
 
 gar-bpm-placeholder = sem BPM
 gar-bpm-detect = Detectar BPM

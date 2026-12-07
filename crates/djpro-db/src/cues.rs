@@ -254,6 +254,107 @@ fn canonical(position_ms: i64, offset: i64) -> Result<i64> {
     Ok(position_ms - offset)
 }
 
+// ---- Beatgrid marcado pelo usuário ----
+
+/// Estado do beatgrid guardado no histórico: a versão do módulo que o gerou (`user` = à mão) e o
+/// JSON do artefato. Assim, desfazer devolve também a versão detectada, não só o tempo.
+fn beatgrid_state(conn: &Connection, track: TrackId) -> Result<Option<String>> {
+    let Some(blob) = crate::suggestions::artifact(conn, track, "bpm", "beatgrid")? else {
+        return Ok(None);
+    };
+    let version =
+        crate::suggestions::artifact_version(conn, track, "bpm", "beatgrid")?.unwrap_or_default();
+    Ok(Some(
+        serde_json::json!({ "version": version, "blob": String::from_utf8_lossy(&blob) })
+            .to_string(),
+    ))
+}
+
+/// O usuário marca o tempo 1 (e o início de frase) da faixa, em ms do arquivo. Grava o beatgrid
+/// como ajuste manual e registra a ação (desfazível) na mesma transação. `Ok(None)` se nada mudou.
+///
+/// O BPM não é guardado aqui: o grid é `first_beat_ms` + múltiplos do período do BPM da faixa.
+/// Marcar como tempo 1 uma batida que já está no grid só muda qual batida abre o compasso.
+pub fn set_beatgrid(
+    conn: &mut Connection,
+    track: TrackId,
+    first_beat_ms: f64,
+    origin: &Origin,
+    now: i64,
+) -> Result<Option<ActionSummary>> {
+    if !first_beat_ms.is_finite() {
+        return Err(invalid("first_beat_ms", first_beat_ms));
+    }
+    let ms = first_beat_ms.max(0.0);
+    let tx = conn.transaction()?;
+    let old = beatgrid_state(&tx, track)?;
+    let blob = serde_json::json!({ "first_beat_ms": ms, "phrase_start_ms": ms, "manual": true })
+        .to_string();
+    crate::suggestions::save_artifact(&tx, track, "bpm", "user", "beatgrid", blob.as_bytes())?;
+    let current = beatgrid_state(&tx, track)?;
+    if old == current {
+        return Ok(None);
+    }
+    let id = record_in(
+        &tx,
+        &NewAction {
+            kind: ActionKind::Cue,
+            origin,
+            description_key: "history-beatgrid-set",
+            description_args_json: None,
+            screen: Some("library"),
+            at_unix: now,
+        },
+        &[Change {
+            entity: Entity::Track,
+            entity_id: track.0,
+            field: "beatgrid".into(),
+            old_value: old,
+            new_value: current,
+        }],
+    )?;
+    tx.commit()?;
+    Ok(Some(ActionSummary {
+        id,
+        description_key: "history-beatgrid-set".into(),
+        args_json: None,
+        tracks: vec![track],
+    }))
+}
+
+/// Desfaz (`back`) ou refaz uma alteração de beatgrid: devolve o estado guardado (`None` = a
+/// faixa não tinha beatgrid).
+pub(crate) fn replay_beatgrid(
+    tx: &Transaction<'_>,
+    track: i64,
+    old: Option<&str>,
+    new: Option<&str>,
+    back: bool,
+) -> Result<()> {
+    let target = if back { old } else { new };
+    let Some(state) = target.and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok()) else {
+        tx.execute(
+            "DELETE FROM analysis_artifact
+             WHERE track_id = ?1 AND module_id = 'bpm' AND kind = 'beatgrid'",
+            [track],
+        )?;
+        return Ok(());
+    };
+    let version = state
+        .get("version")
+        .and_then(|v| v.as_str())
+        .unwrap_or("user");
+    let blob = state.get("blob").and_then(|v| v.as_str()).unwrap_or("{}");
+    crate::suggestions::save_artifact(
+        tx,
+        TrackId(track),
+        "bpm",
+        version,
+        "beatgrid",
+        blob.as_bytes(),
+    )
+}
+
 /// Cria (ou move) o hot cue do slot `A`–`H` para a posição do playhead. Com `length_ms`, o slot
 /// guarda um *hot loop* daquela duração. O que ocupava o slot (cue ou loop) é substituído.
 pub fn set_hot(
@@ -683,6 +784,56 @@ mod tests {
         upsert_scanned(&tx, src, &[mk("a.wav"), mk("b.mp3")], 0).unwrap();
         tx.commit().unwrap();
         conn
+    }
+
+    fn first_beat(conn: &Connection, t: TrackId) -> Option<f64> {
+        let blob = crate::suggestions::artifact(conn, t, "bpm", "beatgrid").unwrap()?;
+        serde_json::from_slice::<serde_json::Value>(&blob).unwrap()["first_beat_ms"].as_f64()
+    }
+
+    #[test]
+    fn beatgrid_set_is_undoable_and_restores_the_detected_grid() {
+        let mut conn = seed();
+        let t = TrackId(1);
+        // Grid detectado pelo módulo de BPM (versão "1.0", não manual).
+        let detected = br#"{"first_beat_ms":120.5,"phrase_start_ms":120.5}"#;
+        crate::suggestions::save_artifact(&conn, t, "bpm", "1.0", "beatgrid", detected).unwrap();
+
+        let a = set_beatgrid(&mut conn, t, 120.5 + 4.0 * 480.0, &Origin::User, 1)
+            .unwrap()
+            .unwrap();
+        assert_eq!(a.description_key, "history-beatgrid-set");
+        assert_eq!(a.tracks, vec![t]);
+        assert_eq!(first_beat(&conn, t), Some(2040.5));
+        // Marcar o mesmo ponto de novo não registra outra ação.
+        assert!(
+            set_beatgrid(&mut conn, t, 2040.5, &Origin::User, 2)
+                .unwrap()
+                .is_none()
+        );
+
+        undo(&mut conn, 3).unwrap().unwrap();
+        assert_eq!(first_beat(&conn, t), Some(120.5));
+        assert_eq!(
+            crate::suggestions::artifact_version(&conn, t, "bpm", "beatgrid")
+                .unwrap()
+                .as_deref(),
+            Some("1.0")
+        );
+        redo(&mut conn, 4).unwrap().unwrap();
+        assert_eq!(first_beat(&conn, t), Some(2040.5));
+    }
+
+    #[test]
+    fn beatgrid_set_without_a_previous_grid_is_removed_by_undo() {
+        let mut conn = seed();
+        let t = TrackId(2);
+        set_beatgrid(&mut conn, t, 300.0, &Origin::User, 1)
+            .unwrap()
+            .unwrap();
+        assert_eq!(first_beat(&conn, t), Some(300.0));
+        undo(&mut conn, 2).unwrap().unwrap();
+        assert_eq!(first_beat(&conn, t), None);
     }
 
     #[test]

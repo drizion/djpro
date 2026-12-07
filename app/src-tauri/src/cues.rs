@@ -67,26 +67,30 @@ pub(crate) fn track_beatgrid(
     })
 }
 
-/// O usuário corrige o tempo 1 (e, com ele, o início das frases). Dado derivado: não entra no
-/// histórico.
+/// Resultado de marcar o tempo 1: a ação registrada (se algo mudou) e os botões de desfazer/refazer.
+#[derive(Debug, Serialize)]
+pub(crate) struct BeatgridResult {
+    action: Option<ActionSummary>,
+    can_undo: bool,
+    can_redo: bool,
+}
+
+/// O usuário corrige o tempo 1 (e, com ele, o início das frases). Entra no histórico como ação
+/// desfazível, na mesma transação da gravação do beatgrid.
 #[tauri::command]
 pub(crate) fn track_beatgrid_set(
     state: State<'_, AppState>,
     track: TrackId,
     first_beat_ms: f64,
-) -> IpcResult<()> {
-    let ms = first_beat_ms.max(0.0);
-    let blob = serde_json::json!({ "first_beat_ms": ms, "phrase_start_ms": ms, "manual": true });
+) -> IpcResult<BeatgridResult> {
     state.with_db(|c| {
-        suggestions::save_artifact(
-            c,
-            track,
-            "bpm",
-            "user",
-            "beatgrid",
-            blob.to_string().as_bytes(),
-        )?;
-        Ok(())
+        let action = djpro_db::cues::set_beatgrid(c, track, first_beat_ms, &Origin::User, now())?;
+        let (can_undo, can_redo) = edit::can_undo_redo(c)?;
+        Ok(BeatgridResult {
+            action,
+            can_undo,
+            can_redo,
+        })
     })
 }
 

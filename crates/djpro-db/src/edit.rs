@@ -523,6 +523,11 @@ fn replay(tx: &Transaction<'_>, action: i64, back: bool, now: i64) -> Result<Vec
             }
             continue;
         }
+        if entity == "track" && field == "beatgrid" {
+            crate::cues::replay_beatgrid(tx, id, old.as_deref(), new.as_deref(), back)?;
+            tracks.push(TrackId(id));
+            continue;
+        }
         if entity == "track" && field == genre_state::FIELD {
             genre_state::replay_change(tx, id, old.as_deref(), new.as_deref(), back)?;
             tracks.push(TrackId(id));

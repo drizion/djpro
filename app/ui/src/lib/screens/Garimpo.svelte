@@ -9,7 +9,7 @@
   import Icon from '../components/ui/Icon.svelte';
   import WaveformPanel from '../components/library/WaveformPanel.svelte';
   import { fmt, t } from '../i18n';
-  import { isFirstBeatKey } from '../shortcuts';
+  import { isFirstBeatKeepGridKey, isFirstBeatKey } from '../shortcuts';
   import { ipc, onBpmEvents, type ArtistCount, type GenreCount } from '../ipc';
   import { familyOf, findGenre, isUnused, stylesOf } from '../genres';
   import { labelOf, shown } from '../stores/families.svelte';
@@ -291,6 +291,10 @@
     if (isFirstBeatKey(e)) {
       e.preventDefault();
       return void setFirstBeat();
+    }
+    if (isFirstBeatKeepGridKey(e)) {
+      e.preventDefault();
+      return void setFirstBeat(true);
     }
     const star = RATING_KEYS.indexOf(e.code);
     if (star >= 0) return void setRating(star + 1);

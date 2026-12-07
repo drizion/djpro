@@ -1,8 +1,8 @@
 /** Estado do painel de waveform: faixa carregada, posição do playhead e zoom (spec §10.7.1). */
 import { t } from '../i18n';
 import { ipc, isIpcError, type Cue, type CueResult } from '../ipc';
-import { DEFAULT_LOOP_BEATS, loopDigits, loopMs, snapToBeat, stepLoop, wrapLoop } from '../beatgrid';
-import type { Waveform } from '../waveform';
+import { DEFAULT_LOOP_BEATS, loopDigits, loopMs, planFirstBeat, snapToBeat, stepLoop, wrapLoop } from '../beatgrid';
+import { formatTime, type Waveform } from '../waveform';
 import { lib, onBpmFinished, onRowsChanged } from './library.svelte';
 import { toast } from './toast.svelte';
 
@@ -51,15 +51,35 @@ export function cuePosition(ms: number): number {
   return wave.snap && hasGrid() ? snapToBeat(ms, gridStart(), wave.bpm as number) : ms;
 }
 
-/** O usuário marca o primeiro tempo no playhead (corrige um grid detectado errado). */
-export async function setFirstBeat(): Promise<void> {
+/**
+ * O usuário marca o tempo 1 (corrige o compasso). Com Quantizar ligado e a música tocando — ou com
+ * `keepGrid` (Shift+', o jeito de fazer isso parado) — o clique/cursor vira o tempo 1 da batida do
+ * grid mais próxima: BPM e fase não mudam, só qual batida abre o compasso. Nos outros casos o
+ * playhead vira o tempo 1 exato e a grade se desloca até ele. A posição é lida no instante da chamada.
+ */
+export async function setFirstBeat(keepGrid = false): Promise<void> {
   const id = wave.trackId;
   if (id === null || !wave.data) return;
-  const ms = Math.round(wave.position);
+  const plan = planFirstBeat({
+    positionMs: wave.position,
+    firstMs: gridStart(),
+    bpm: wave.bpm,
+    quantize: wave.snap,
+    playing: playback.playing,
+    keepGrid,
+  });
+  if (plan.keepsGrid && wave.firstBeat !== null && Math.abs(plan.firstMs - wave.firstBeat) < 0.001) {
+    toast(t('grid-first-already'));
+    return;
+  }
   try {
-    await ipc.trackBeatgridSet(id, ms);
-    wave.firstBeat = ms;
-    wave.phraseStart = ms;
+    const res = await ipc.trackBeatgridSet(id, plan.firstMs);
+    if (id !== wave.trackId) return; // trocou de faixa durante a gravação
+    wave.firstBeat = plan.firstMs;
+    wave.phraseStart = plan.firstMs;
+    lib.canUndo = res.can_undo;
+    lib.canRedo = res.can_redo;
+    if (plan.keepsGrid) toast(t('grid-first-kept', { time: formatTime(plan.firstMs) }));
   } catch (e) {
     toast(isIpcError(e) ? t(`erro-${e.code}`) : t('erro-desconhecido'), 'error');
   }
@@ -359,9 +379,11 @@ onBpmFinished(() => void reloadBeatgrid());
 // Desfazer/refazer global que mexe nos cues da faixa aberta: recarrega a lista.
 onRowsChanged((rows) => {
   const id = wave.trackId;
-  if (id !== null && rows.some((r) => r.id === id))
+  if (id !== null && rows.some((r) => r.id === id)) {
+    void reloadBeatgrid();
     void ipc.cueList(id).then((c) => {
       wave.cues = c;
       if (!activeLoop()) wave.activeLoop = null;
     });
+  }
 });
