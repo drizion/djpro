@@ -66,6 +66,10 @@ export type Drive = {
   status: DriveStatus;
   reason: string | null;
   created: string | null;
+  /** Faixas na última aplicação deste computador (registro local). */
+  tracks: number | null;
+  /** Instante UTC da última aplicação (`AAAA-MM-DDTHH:MM:SSZ`; registros antigos só a data). */
+  last_applied: string | null;
 };
 export type PlanRow = { kind: 'new' | 'updated' | 'trash' | 'conflict'; path: string; size: number; wanted: string | null };
 export type PlanSummary = {

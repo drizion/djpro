@@ -8,6 +8,7 @@
   import PendriveApply from '../components/PendriveApply.svelte';
   import { fmt, t, tError } from '../i18n';
   import { ipc, isIpcError, type Drive } from '../ipc';
+  import { whenParts } from '../pendriveWhen';
   import { go } from '../stores/router.svelte';
   import { isExperimentalOn, loadExperimental, experimental } from '../stores/pendrive.svelte';
   import { toast } from '../stores/toast.svelte';
@@ -56,6 +57,25 @@
 
   const label = (d: Drive): string => d.mount.replace(/[\\/]+$/, '');
   const reasonText = (d: Drive): string => (d.reason ? tError(d.reason) : '');
+
+  function whenText(value: string): string | null {
+    const w = whenParts(value);
+    if (!w) return null;
+    if (w.kind === 'date') {
+      return w.time ? t('pd-when-date-time', { date: w.date, time: w.time }) : t('pd-when-date', { date: w.date });
+    }
+    return t(w.kind === 'today' ? 'pd-when-today' : 'pd-when-yesterday', { time: w.time });
+  }
+
+  /** "1.020 faixas · última aplicação ontem 22:10"; sem aplicação ainda, "preparado em …". */
+  function djproInfo(d: Drive): string {
+    const parts: string[] = [];
+    if (d.tracks !== null) parts.push(t('pd-drive-tracks', { count: d.tracks }));
+    const when = d.last_applied ? whenText(d.last_applied) : null;
+    if (when) parts.push(t('pd-drive-last', { when }));
+    else if (d.created) parts.push(t('pd-prepared-on', { date: d.created }));
+    return parts.length ? ` · ${parts.join(' · ')}` : '';
+  }
 
   const reasons = [
     { key: 'traces', fixAction: false },
@@ -123,7 +143,7 @@
                 <b>{d.label || label(d)} <span class="mono">{label(d)}</span></b>
                 <span class="muted">
                   {fmt.bytes(d.total)} · {d.filesystem}
-                  {#if d.status === 'djpro' && d.created} · {t('pd-prepared-on', { date: d.created })}{/if}
+                  {#if d.status === 'djpro'}{djproInfo(d)}{/if}
                   {#if d.status === 'refused'} · {reasonText(d)}{/if}
                 </span>
               </span>

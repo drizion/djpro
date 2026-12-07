@@ -85,6 +85,15 @@ pd-status-djpro = Pendrive DJPro
 pd-status-new = Pode ser preparado
 pd-status-refused = Recusado
 pd-prepared-on = preparado em { $date }
+pd-drive-tracks = { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+pd-drive-last = última aplicação { $when }
+pd-when-today = hoje { $time }
+pd-when-yesterday = ontem { $time }
+pd-when-date-time = { $date } { $time }
+pd-when-date = { $date }
 pd-refused-hint = Os recusados aparecem só para você saber o motivo; não existe “forçar”.
 pd-reasons-open = Ver os motivos
 pd-reasons-close = Esconder os motivos
