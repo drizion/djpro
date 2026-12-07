@@ -37,7 +37,7 @@ use rustfft::{FftPlanner, num_complex::Complex};
 use crate::Error;
 
 /// Versão do algoritmo. Mudou → as detecções antigas podem ser refeitas.
-pub const BPM_VERSION: &str = "bpm-3";
+pub const BPM_VERSION: &str = "bpm-4";
 
 const FFT_SIZE: usize = 1024;
 const HOP: usize = 128;
@@ -62,9 +62,13 @@ const RISE_LAG_MS: f64 = 3.0;
 /// amostra conhecida (25,1 ms, o atraso do codificador).
 const RISE_TO_START_MS: f64 = 6.5;
 /// Em volta de cada batida da grade grossa, até onde procurar o ataque.
-const REFINE_WINDOW_MS: f64 = 35.0;
+const REFINE_WINDOW_MS: f64 = 60.0;
+/// Corte (Hz) da envoltória larga do ajuste fino, que enxerga também caixa, palma e corpo da batida.
+const BROAD_HZ: f64 = 3_000.0;
+/// Se o ataque no grave vem mais de tantos ms depois do ataque largo, o grave tem subida lenta.
+const SLOW_BASS_MS: f64 = 10.0;
 /// Maior deslocamento que o ajuste fino aplica.
-const REFINE_MAX_SHIFT_MS: f64 = 25.0;
+const REFINE_MAX_SHIFT_MS: f64 = 50.0;
 /// Mínimo de batidas com ataque claro para medir.
 const REFINE_MIN_BEATS: usize = 12;
 /// O pico das subidas somadas precisa passar a média da janela por este fator para valer como ataque.
@@ -396,10 +400,10 @@ fn near(a: f64, b: f64, tolerance: f64) -> bool {
 /// Envoltória do grave (passa-baixas de 2 polos, retificada, média de ~1 ms) a ~11 kHz, e a taxa
 /// dela em Hz. É nela que se enxerga o começo do ataque do bumbo com precisão de milissegundos,
 /// muito mais fina que o passo de 11,6 ms do STFT.
-fn kick_envelope(pcm: &[f32], rate: u32) -> (Vec<f32>, f64) {
+fn kick_envelope(pcm: &[f32], rate: u32, cutoff_hz: f64) -> (Vec<f32>, f64) {
     let factor = (rate / TARGET_RATE).max(1) as usize;
     let eff_rate = f64::from(rate) / factor as f64;
-    let a = 1.0 - (-std::f64::consts::TAU * KICK_LOW_HZ / eff_rate).exp();
+    let a = 1.0 - (-std::f64::consts::TAU * cutoff_hz / eff_rate).exp();
     let (mut y1, mut y2) = (0.0f64, 0.0f64);
     let rectified: Vec<f32> = pcm
         .chunks_exact(factor)
@@ -433,11 +437,11 @@ fn kick_envelope(pcm: &[f32], rate: u32) -> (Vec<f32>, f64) {
 /// subidas se reforçam no mesmo ponto; baixos e síncopes fora do tempo se espalham. O pico da soma
 /// é o ataque. Sem pico claro (faixa sem bumbo marcado) ou colado na borda da janela, devolve 0 e
 /// fica a grade grossa. O deslocamento é limitado: um engano nunca passa de [`REFINE_MAX_SHIFT_MS`].
-fn attack_correction_ms(pcm: &[f32], rate: u32, beats_ms: &[f64]) -> f64 {
+fn attack_delta_ms(pcm: &[f32], rate: u32, beats_ms: &[f64], cutoff_hz: f64) -> Option<f64> {
     if beats_ms.len() < REFINE_MIN_BEATS {
-        return 0.0;
+        return None;
     }
-    let (env, env_rate) = kick_envelope(pcm, rate);
+    let (env, env_rate) = kick_envelope(pcm, rate, cutoff_hz);
     let per_ms = env_rate / 1000.0;
     let lag = ((RISE_LAG_MS * per_ms).round() as usize).max(1);
     let half = (REFINE_WINDOW_MS * per_ms).round() as usize;
@@ -461,7 +465,7 @@ fn attack_correction_ms(pcm: &[f32], rate: u32, beats_ms: &[f64]) -> f64 {
         used += 1;
     }
     if used < REFINE_MIN_BEATS {
-        return 0.0;
+        return None;
     }
     let mean = folded.iter().sum::<f64>() / folded.len() as f64;
     let (at, peak) = folded
@@ -480,8 +484,24 @@ fn attack_correction_ms(pcm: &[f32], rate: u32, beats_ms: &[f64]) -> f64 {
         .unwrap_or(at);
     let delta = (at as f64 - lag as f64 / 2.0) / per_ms - REFINE_WINDOW_MS - RISE_TO_START_MS;
     if peak < REFINE_MIN_PEAK_RATIO * mean || delta.abs() > 0.9 * REFINE_WINDOW_MS {
-        return 0.0;
+        return None;
     }
+    Some(delta)
+}
+
+/// Quanto (ms, com sinal) somar à grade grossa para ela bater com o começo do ataque.
+///
+/// Mede-se o ataque no grave (bumbo) e na faixa larga. Se o grave chega bem depois do ataque
+/// largo, é um grave de subida lenta (baixo sintetizado rolando sob a batida): vale o ataque largo,
+/// que é o que se ouve como "a batida". Fora isso vale o grave, que tem a calibração fina do bumbo.
+fn attack_correction_ms(pcm: &[f32], rate: u32, beats_ms: &[f64]) -> f64 {
+    let low = attack_delta_ms(pcm, rate, beats_ms, KICK_LOW_HZ);
+    let broad = attack_delta_ms(pcm, rate, beats_ms, BROAD_HZ);
+    let delta = match (low, broad) {
+        (Some(l), Some(b)) if l - b > SLOW_BASS_MS => b,
+        (Some(l), _) => l,
+        (None, b) => b.unwrap_or(0.0),
+    };
     delta.clamp(-REFINE_MAX_SHIFT_MS, REFINE_MAX_SHIFT_MS)
 }
 
@@ -974,9 +994,13 @@ mod tests {
         let bpm = 126.0;
         let period_ms = 60_000.0 / bpm;
         // Bumbo seco, com estalo e de subida mais lenta (3 ms): a linha cai na borda do ataque.
-        for (attack_ms, click, tolerance) in
-            [(0.5, true, 12.0), (0.5, false, 12.0), (3.0, false, 12.0)]
-        {
+        // Grave de subida muito lenta (25 ms) com estalo: vale o estalo, que é o que se ouve.
+        for (attack_ms, click, tolerance) in [
+            (0.5, true, 12.0),
+            (0.5, false, 12.0),
+            (3.0, false, 12.0),
+            (25.0, true, 16.0),
+        ] {
             for offset in [0.0, 0.1, 0.21, 0.33, 0.47] {
                 let r = bpm_of(
                     &kicks(bpm, 40.0, offset, attack_ms, click),
