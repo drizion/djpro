@@ -187,3 +187,6 @@ erro-pendrive-bad-backup = O backup não é deste pendrive ou está ilegível.
 erro-pendrive-rolled-back = A gravação falhou e o DJPro voltou o pendrive ao que estava antes.
 erro-pendrive-rollback-failed = A gravação falhou e não foi possível voltar tudo. Os backups estão guardados; use Desfazer.
 erro-pendrive-compose = Não foi possível montar a biblioteca do pendrive.
+
+pda-ck-cache = { $count } análises reaproveitadas
+pda-ck-cache-hint = Faixas que não mudaram não são analisadas de novo; por isso as próximas prévias são bem mais rápidas.
