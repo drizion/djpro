@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isFirstBeatKey } from './shortcuts';
+import { isFirstBeatKeepGridKey, isFirstBeatKey } from './shortcuts';
 
 const key = (o: Partial<KeyboardEvent>): Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey'> => ({
   code: '',
@@ -22,5 +22,18 @@ describe('isFirstBeatKey', () => {
     expect(isFirstBeatKey(key({ code: 'Backquote', key: '"', shiftKey: true }))).toBe(false);
     expect(isFirstBeatKey(key({ code: 'Backquote', ctrlKey: true }))).toBe(false);
     expect(isFirstBeatKey(key({ code: 'Digit1', key: '1' }))).toBe(false);
+  });
+});
+
+describe('isFirstBeatKeepGridKey', () => {
+  it('é o mesmo botão com Shift (sai como " no ABNT2)', () => {
+    expect(isFirstBeatKeepGridKey(key({ code: 'Backquote', key: '"', shiftKey: true }))).toBe(true);
+    expect(isFirstBeatKeepGridKey(key({ code: 'Quote', key: '"', shiftKey: true }))).toBe(true);
+  });
+
+  it('sem Shift ou com outros modificadores não vale', () => {
+    expect(isFirstBeatKeepGridKey(key({ code: 'Backquote', key: "'" }))).toBe(false);
+    expect(isFirstBeatKeepGridKey(key({ code: 'Backquote', shiftKey: true, ctrlKey: true }))).toBe(false);
+    expect(isFirstBeatKeepGridKey(key({ code: 'Digit1', key: '!', shiftKey: true }))).toBe(false);
   });
 });

@@ -4,7 +4,7 @@
   import { untrack } from 'svelte';
   import Icon from '../ui/Icon.svelte';
   import { t } from '../../i18n';
-  import { isFirstBeatKey } from '../../shortcuts';
+  import { isFirstBeatKeepGridKey, isFirstBeatKey } from '../../shortcuts';
   import type { TrackRow } from '../../ipc';
   import {
     activeLoop,
@@ -321,10 +321,16 @@
       return;
     }
     // ' (a tecla à esquerda do 1 no teclado ABNT2; `Backquote` é a posição física): o playhead
-    // vira o primeiro tempo do compasso.
+    // vira o primeiro tempo do compasso. Com Quantizar ligado e tocando, vai para a batida mais
+    // próxima sem mexer na grade; Shift+' faz isso também com a música parada.
     if (isFirstBeatKey(e)) {
       e.preventDefault();
       void setFirstBeat();
+      return;
+    }
+    if (isFirstBeatKeepGridKey(e)) {
+      e.preventDefault();
+      void setFirstBeat(true);
       return;
     }
     if (e.code === 'KeyM' && !e.shiftKey && !e.altKey) {
@@ -372,7 +378,7 @@
         <span class="grid">
           <button class:on={wave.showGrid} aria-pressed={wave.showGrid} title={t('grid-show')} onclick={() => (wave.showGrid = !wave.showGrid)}>{t('grid-label')}</button>
           <button class:on={wave.snap} aria-pressed={wave.snap} title={t('grid-snap-hint')} onclick={() => (wave.snap = !wave.snap)}>{t('grid-snap')}</button>
-          <button title={t('grid-first-hint')} disabled={!wave.data} onclick={setFirstBeat}>{t('grid-first')}</button>
+          <button title={t('grid-first-hint')} disabled={!wave.data} onclick={() => setFirstBeat()}>{t('grid-first')}</button>
         </span>
       {/if}
       <span class="zoom">

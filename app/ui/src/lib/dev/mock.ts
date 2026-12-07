@@ -685,7 +685,7 @@ export function installMockBackend(): void {
         case 'track_beatgrid':
           return { first_beat_ms: 120 + (Number(a.track) % 7) * 11, phrase_start_ms: 120 + (Number(a.track) % 7) * 11 + 8 * 480 };
         case 'track_beatgrid_set':
-          return null;
+          return { action: null, can_undo: true, can_redo: false };
         case 'cue_list':
           return mockLibrary.cues(Number(a.track));
         case 'cue_set_hot':

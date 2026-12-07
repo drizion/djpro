@@ -482,6 +482,8 @@ export type Cue = {
   color: string | null;
   state: 'active' | 'suggested';
 };
+/** Resultado de marcar o tempo 1: a ação registrada (nula se nada mudou) e o estado de desfazer/refazer. */
+export type BeatgridResult = { action: ActionSummary | null; can_undo: boolean; can_redo: boolean };
 export type CueResult = { cues: Cue[]; action: ActionSummary | null; can_undo: boolean; can_redo: boolean };
 
 /** Verificar pasta antes de importar (spec §7.5). */
@@ -852,7 +854,7 @@ export const ipc = {
     invoke<RekordboxReport>('rekordbox_export', { config, copiesRoot, output }),
   trackBeatgrid: (track: number) => invoke<Beatgrid | null>('track_beatgrid', { track }),
   trackBeatgridSet: (track: number, firstBeatMs: number) =>
-    invoke<void>('track_beatgrid_set', { track, firstBeatMs }),
+    invoke<BeatgridResult>('track_beatgrid_set', { track, firstBeatMs }),
   cueList: (track: number) => invoke<Cue[]>('cue_list', { track }),
   cueSetHot: (track: number, slot: string, positionMs: number, lengthMs: number | null = null) =>
     invoke<CueResult>('cue_set_hot', {

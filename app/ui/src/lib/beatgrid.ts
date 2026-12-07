@@ -27,6 +27,40 @@ export function snapToBeat(ms: number, firstMs: number, bpm: number): number {
   return Math.max(0, firstMs + n * step);
 }
 
+/**
+ * Batida do grid mais próxima de `ms`, mantendo a fase (nunca antes do início da faixa: se a mais
+ * próxima cai antes de 0, vale a primeira depois dele). Sem BPM, não há grid: `null`.
+ */
+export function nearestBeat(ms: number, firstMs: number, bpm: number): number | null {
+  if (!(bpm > 0)) return null;
+  const step = beatMs(bpm);
+  let at = firstMs + Math.round((ms - firstMs) / step) * step;
+  if (at < 0) at += Math.ceil(-at / step) * step;
+  return at;
+}
+
+/** Como marcar o tempo 1 (spec §10.7): onde fica o novo primeiro tempo e se o grid se mantém. */
+export type FirstBeatPlan = { firstMs: number; keepsGrid: boolean };
+
+/**
+ * "1º tempo aqui". A grade se mantém (só muda qual batida abre o compasso) quando há grid e o
+ * usuário pediu isso: com **Quantizar** ligado e a música tocando — onde o clique cai perto da
+ * batida, não nela —, ou com `Shift+'`, que é o pedido explícito quando está parado. Nos outros
+ * casos o playhead vira o tempo 1 exato e a grade se desloca até ele.
+ */
+export function planFirstBeat(args: {
+  positionMs: number;
+  firstMs: number;
+  bpm: number | null;
+  quantize: boolean;
+  playing: boolean;
+  keepGrid: boolean;
+}): FirstBeatPlan {
+  const { positionMs, firstMs, bpm, quantize, playing, keepGrid } = args;
+  const near = bpm && (keepGrid || (quantize && playing)) ? nearestBeat(positionMs, firstMs, bpm) : null;
+  return near === null ? { firstMs: Math.round(positionMs), keepsGrid: false } : { firstMs: near, keepsGrid: true };
+}
+
 // ---- Loops (spec §10.7.2): duração em tempos, de 1/4 a 64 ----
 
 export const LOOP_BEATS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64] as const;
