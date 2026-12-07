@@ -38,6 +38,11 @@ let usage: 'unset' | 'on' | 'off' = 'unset';
 const mockExperimental: Record<string, boolean> = { pendrive: false };
 let mockKey: string | null = null;
 const MOCK_KEY_TEXT = 'DJPRO-KEY-1:7f3a91c2e08b4d5a9c61f2b7a3d84e105f6c9b2a1d7e03c48b5f9a6d2e1c7b30:7f3a91c2';
+const mockKnown: import('../ipc').KnownPendrive[] = [
+  { id: 'a1', label: 'DJPRO-SET', prepared: '2026-12-06', tracks: 1020, last_applied: '2026-12-07', verified: true },
+  { id: 'a2', label: 'CLUB-A', prepared: '2026-11-18', tracks: 640, last_applied: '2026-12-01', verified: false },
+  { id: 'a3', label: 'RESERVA', prepared: '2026-10-02', tracks: null, last_applied: null, verified: false },
+];
 const mockDrives: import('../ipc').Drive[] = [
   { mount: 'E:/', label: 'DJPRO-SET', filesystem: 'exFAT', total: 59.6e9, free: 21.4e9, status: 'djpro', reason: null, created: '2026-12-06' },
   { mount: 'F:/', label: 'NOVO', filesystem: 'exFAT', total: 28.8e9, free: 28.8e9, status: 'new', reason: null, created: null },
@@ -347,7 +352,17 @@ export function installMockBackend(): void {
           mockExperimental[String(a.id)] = !!a.enabled;
           return null;
         case 'pendrive_key_status':
-          return { fingerprint: mockKey ? '7F3A-91C2' : null, created: mockKey ? '2026-12-06' : null };
+          return {
+            fingerprint: mockKey ? '7F3A-91C2' : null,
+            created: mockKey ? '2026-12-06' : null,
+            pendrives: mockKey ? mockKnown.length : 0,
+          };
+        case 'pendrive_known_list':
+          return mockKey ? mockKnown : [];
+        case 'pendrive_key_save_file':
+          return null;
+        case 'pendrive_key_read_file':
+          return MOCK_KEY_TEXT;
         case 'pendrive_key_export':
           mockKey = MOCK_KEY_TEXT;
           return MOCK_KEY_TEXT;
@@ -357,7 +372,7 @@ export function installMockBackend(): void {
         }
         case 'pendrive_key_import':
           mockKey = String(a.text);
-          return { fingerprint: 'B01D-44E7', created: '2026-12-06' };
+          return { fingerprint: 'B01D-44E7', created: '2026-12-06', pendrives: 0 };
         case 'pendrive_list':
           return mockDrives;
         case 'pendrive_prepare': {

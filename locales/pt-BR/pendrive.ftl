@@ -39,6 +39,26 @@ pd-key-has = Este computador tem uma chave
 pd-key-none = Este computador ainda não tem chave
 pd-key-none-hint = Ela é criada na primeira vez que você prepara um pendrive. Você também pode importar a de outro computador seu.
 pd-key-created = Criada em { $date } · impressão { $fingerprint }
+pd-key-count = { $count ->
+    [0] Nenhum pendrive assinado com ela ainda
+    [one] 1 pendrive assinado com ela
+   *[other] { $count } pendrives assinados com ela
+}
+pd-key-save-file = Salvar como arquivo…
+pd-key-save-title = Salvar a chave do pendrive
+pd-key-saved = Chave salva em arquivo.
+pd-key-pick-file = Escolher arquivo…
+pd-key-pick-title = Escolher o arquivo da chave
+pd-key-known-title = Pendrives que a chave de hoje reconhece
+pd-key-known-hint = Só os conectados têm a assinatura conferida agora; os outros aparecem como desconectados.
+pd-key-known-empty = Nenhum pendrive ainda. Prepare um na tela Pendrive e ele aparece aqui.
+pd-key-known-info = preparado em { $prepared }
+pd-key-known-tracks = { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+pd-key-known-valid = ✓ assinatura válida
+pd-key-known-offline = desconectado
 pd-key-export-title = Exportar chave
 pd-key-export-hint = Gera um texto que você guarda (gerenciador de senhas, por exemplo) ou leva para outro computador seu.
 pd-key-export-show = Mostrar a chave
