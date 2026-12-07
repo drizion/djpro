@@ -392,6 +392,47 @@ mod tests {
         );
     }
 
+    #[test]
+    fn folder_playlists_survive_both_databases() {
+        let mut input = input_with(vec![
+            track(1, "A", "C:/x/um.mp3"),
+            track(2, "B", "C:/y/dois.mp3"),
+        ]);
+        input.playlists = crate::playlists::from_folders(
+            "DJPro",
+            &[
+                crate::playlists::FolderTrack {
+                    id: 1,
+                    rel_path: "Sets/2026/um.mp3",
+                },
+                crate::playlists::FolderTrack {
+                    id: 2,
+                    rel_path: "Sets/dois.mp3",
+                },
+            ],
+        );
+        let c = compose(&input).unwrap();
+        let pdb = crate::pdb::library::read_export_pdb(files(&c, "PIONEER/rekordbox/export.pdb"))
+            .unwrap()
+            .to_export_library();
+        let one = crate::onelibrary::db::read_export_library(files(
+            &c,
+            "PIONEER/rekordbox/exportLibrary.db",
+        ))
+        .unwrap();
+        for lib in [pdb, one] {
+            assert_eq!(lib.playlists.len(), input.playlists.len());
+            let sets = lib
+                .playlists
+                .iter()
+                .find(|p| p.name == "Sets" && p.is_folder)
+                .unwrap();
+            let year = lib.playlists.iter().find(|p| p.name == "2026").unwrap();
+            assert_eq!(year.parent_id, sets.id);
+            assert_eq!(year.track_ids, vec![1]);
+        }
+    }
+
     fn files<'a>(c: &'a Composed, path: &str) -> &'a [u8] {
         &c.files.iter().find(|f| f.path == path).unwrap().bytes
     }
