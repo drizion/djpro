@@ -86,6 +86,7 @@ export type PlanSummary = {
   free: number;
   fits: boolean;
   backups: number;
+  external_changes: boolean;
   rows: PlanRow[];
   more: number;
 };

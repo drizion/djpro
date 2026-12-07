@@ -94,6 +94,8 @@ pub(crate) struct PlanSummary {
     fits: bool,
     /// Há backups além dos 10 que se guardam.
     backups: usize,
+    /// O pendrive mudou fora do DJPro desde a última vez (ex.: Rekordbox). Só aviso.
+    external_changes: bool,
     rows: Vec<PlanRow>,
     /// Linhas além das mostradas.
     more: usize,
@@ -576,6 +578,7 @@ fn make_plan(
         free: vol.free,
         fits: plan.bytes_to_write <= vol.free,
         backups: existing,
+        external_changes: plan.external_changes(),
         rows: all_rows,
         more,
     };
