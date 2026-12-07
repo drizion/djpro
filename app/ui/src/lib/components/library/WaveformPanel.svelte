@@ -153,6 +153,8 @@
     const beatColor = cs.getPropertyValue('--text');
     const barColor = cs.getPropertyValue('--danger');
     for (const b of beatsBetween(gridStart(), bpm, wave.position - half, wave.position + half)) {
+      // A grade não existe antes do começo do arquivo (a bandeira de frase caía no vazio).
+      if (b.ms < -1) continue;
       const bar = b.index === 0;
       const phrase = bar && isPhraseStart(b.ms, bpm);
       if (!bar && beatPx < 5) continue;
