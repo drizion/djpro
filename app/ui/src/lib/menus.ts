@@ -4,10 +4,12 @@ import { t, tError } from './i18n';
 import { ipc, isIpcError, type TrackRow } from './ipc';
 import { dialogs } from './stores/dialogs.svelte';
 import {
+  analyzeBpm,
   applyEdits,
   confirmGenres,
   genreUnconfirmed,
   isSelected,
+  lib,
   selectRow,
   selectedRows,
 } from './stores/library.svelte';
@@ -55,6 +57,12 @@ export function trackMenu(row: TrackRow): MenuItem[] {
       run: () => {
         dialogs.similar = rows;
       },
+    },
+    {
+      label: one ? t('menu-reanalyze-bpm') : t('menu-reanalyze-bpm-many', { count: rows.length }),
+      icon: 'waveform',
+      disabled: !!lib.bpmJob || rows.every((r) => r.status === 'missing'),
+      run: () => analyzeBpm('default', rows.filter((r) => r.status !== 'missing').map((r) => r.id)),
     },
     one && { label: t('menu-history'), icon: 'history', shortcut: 'Ctrl+Alt+H', run: () => void (dialogs.history = row) },
     one && { label: t('menu-reveal'), icon: 'folder', disabled: missing, run: () => reveal(row) },
