@@ -117,9 +117,11 @@ pelo exemplo `montar_pendrive`. **Nenhum aparelho nem Rekordbox abriu esse resul
 
 ## O que falta antes de prometer "toca no CDJ"
 
-1. Gravar na cópia de trabalho do Pendrive DJPro, com backup automático e "Aplicar no pendrive"
-   (spec §14.2.8). A parte de **preparar e abrir** (marcador, chave, vestígios) já existe no crate
-   `djpro-pendrive-guard`.
+1. Cópia de trabalho do Pendrive DJPro na pasta de dados (a edição acontece nela, o pendrive só
+   recebe o "Aplicar"), registro de cada aplicação e dos backups no histórico (§4.4) e a tela
+   (prévia, confirmação, desfazer). O núcleo já existe no crate `djpro-pendrive-guard`: marcador,
+   chave, vestígios, `sync::plan`, `sync::apply` (backup automático, `.djpro/trash/`, volta sozinho
+   se falhar) e `sync::restore`.
 2. Ligar a composição ao fluxo de exportação do app (catálogo do DJPro → `ComposeInput`).
 3. Testar em aparelhos reais (CDJ/XDJ) e no Rekordbox do PC; hoje só o emulador do rbxport serviu de
    referência.

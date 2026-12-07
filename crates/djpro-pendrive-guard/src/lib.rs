@@ -20,6 +20,7 @@ pub mod filesystem;
 mod hex;
 pub mod key;
 pub mod marker;
+pub mod sync;
 pub mod traces;
 pub mod volume;
 
