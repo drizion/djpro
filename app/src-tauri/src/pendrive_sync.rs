@@ -507,7 +507,7 @@ fn make_plan(
         })
         .collect();
     let playlists = playlists::from_folders(ALL_PLAYLIST, &folder_tracks);
-    // Arquivos do DJ em `Contents/`: nenhum áudio cai em cima deles (entra com o sufixo (2)).
+    // Arquivos do DJ em `Contents/`: nenhum áudio cai em cima deles (sufixo (2)).
     let reserved_paths = foreign_audio(&vol.root, &key).map_err(|e| plan_failed(&e))?;
     let track_count = tracks.len();
     let composed = compose(&ComposeInput {
@@ -524,8 +524,7 @@ fn make_plan(
         volume_root: std::fs::canonicalize(&vol.root).ok(),
     })
     .map_err(|e| failed("pendrive-compose", &e.to_string(), Vec::new()))?;
-    let renamed = composed.renamed.clone();
-    let in_place = composed.in_place.len();
+    let (renamed, in_place) = (composed.renamed.clone(), composed.in_place.len());
 
     let desired = Desired {
         files: composed
