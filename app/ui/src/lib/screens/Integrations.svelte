@@ -18,6 +18,8 @@
     type RekordboxReport,
   } from '../ipc';
   import { exp } from '../stores/export.svelte';
+  import { go } from '../stores/router.svelte';
+  import { isExperimentalOn, loadExperimental } from '../stores/pendrive.svelte';
   import { toast } from '../stores/toast.svelte';
 
   let list = $state<IntegrationDto[]>([]);
@@ -27,6 +29,7 @@
   let report = $state<RekordboxReport | null>(null);
 
   onMount(() => {
+    void loadExperimental();
     void ipc.integrationsList().then((l) => (list = l)).catch(() => {});
   });
 
@@ -301,6 +304,18 @@
       </div>
     </section>
 
+    {#if isExperimentalOn('pendrive')}
+      <section class="card main import">
+        <header>
+          <Icon name="export" size={20} />
+          <h2>{t('pd-card-title')}</h2>
+          <span class="exp-badge">{t('exp-badge')}</span>
+        </header>
+        <p class="muted">{t('pd-card-text')}</p>
+        <Button kind="outline" onclick={() => go('pendrive')}>{t('pd-card-open')}</Button>
+      </section>
+    {/if}
+
     <div class="soon">
       {#each list.filter((i) => !i.available) as i (i.id)}
         <section class="card dim">
@@ -475,5 +490,16 @@
   }
   .dim {
     opacity: 0.6;
+  }
+  .exp-badge {
+    padding: 1px 8px;
+    border: 1px solid color-mix(in srgb, var(--warning) 50%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--warning) 14%, transparent);
+    color: var(--warning);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
   }
 </style>

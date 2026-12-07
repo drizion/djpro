@@ -43,6 +43,21 @@ export type UpdateProgress = { downloaded: number; total: number | null };
 export type TelemetryState = { available: boolean; consent: 'unset' | 'on' | 'off' };
 /** Contagem anônima de uso (`src-tauri/src/usage.rs`): mesma forma da telemetria. */
 export type UsageState = TelemetryState;
+/** Recursos experimentais e Pendrive DJPro (`src-tauri/src/pendrive.rs`). */
+export type ExperimentalItem = { id: 'pendrive' | 'device_library' | 'master_db'; available: boolean; enabled: boolean };
+export type KeyStatus = { fingerprint: string | null; created: string | null };
+export type KeyImportPreview = { current: string | null; incoming: string; replaces: boolean };
+export type DriveStatus = 'djpro' | 'new' | 'refused';
+export type Drive = {
+  mount: string;
+  label: string;
+  filesystem: string;
+  total: number;
+  free: number;
+  status: DriveStatus;
+  reason: string | null;
+  created: string | null;
+};
 export type IntegrationDto = { id: string; name: string; available: boolean };
 export type FolderPreview = { audio_files: number; bytes: number };
 
@@ -651,6 +666,14 @@ export const ipc = {
     invoke<WorkspaceDto>('workspace_remove_source_by_root', { root }),
   folderPreview: (path: string, recursive: boolean) =>
     invoke<FolderPreview>('folder_preview', { path, recursive }),
+  experimentalState: () => invoke<ExperimentalItem[]>('experimental_state'),
+  experimentalSet: (id: string, enabled: boolean) => invoke<void>('experimental_set', { id, enabled }),
+  pendriveKeyStatus: () => invoke<KeyStatus>('pendrive_key_status'),
+  pendriveKeyExport: () => invoke<string>('pendrive_key_export'),
+  pendriveKeyImportPreview: (text: string) => invoke<KeyImportPreview>('pendrive_key_import_preview', { text }),
+  pendriveKeyImport: (text: string, replace: boolean) => invoke<KeyStatus>('pendrive_key_import', { text, replace }),
+  pendriveList: () => invoke<Drive[]>('pendrive_list'),
+  pendrivePrepare: (mount: string) => invoke<Drive>('pendrive_prepare', { mount }),
   integrationsList: () => invoke<IntegrationDto[]>('integrations_list'),
   scanStart: () => invoke<void>('scan_start'),
   scanCancel: () => invoke<void>('scan_cancel'),

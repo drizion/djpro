@@ -24,6 +24,7 @@ blake3.workspace = true
 djpro-core.workspace = true
 djpro-db.workspace = true
 djpro-integrations.workspace = true
+djpro-pendrive-guard.workspace = true
 djpro-scan.workspace = true
 djpro-tags.workspace = true
 jiff.workspace = true
@@ -43,6 +44,7 @@ open = "5"
 uuid = { workspace = true, features = ["v4"] }
 # Mesma versão e TLS que o Sentry e o atualizador já usam (nada novo na compilação).
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
+sysinfo = { version = "0.38.4", default-features = false, features = ["disk"] }
 
 
 [dev-dependencies]
