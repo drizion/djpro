@@ -78,6 +78,7 @@ export type PlanSummary = {
 export type PlanFailed = { code: string; detail: string; items: string[] };
 export type PendriveApplied = { added: number; replaced: number; trashed: number; bytes: number; stamp: string; seconds: number };
 export type PendriveBackup = { stamp: string; bytes: number; items: number; excess: boolean };
+export type TrashItem = { stamp: string; path: string; size: number };
 export type IntegrationDto = { id: string; name: string; available: boolean };
 export type FolderPreview = { audio_files: number; bytes: number };
 
@@ -700,6 +701,9 @@ export const ipc = {
   pendriveBackups: (mount: string) => invoke<PendriveBackup[]>('pendrive_backups', { mount }),
   pendriveRestore: (mount: string, stamp: string) => invoke<void>('pendrive_restore', { mount, stamp }),
   pendriveBackupDelete: (mount: string, stamp: string) => invoke<void>('pendrive_backup_delete', { mount, stamp }),
+  pendriveTrashList: (mount: string) => invoke<TrashItem[]>('pendrive_trash_list', { mount }),
+  pendriveTrashRestore: (mount: string, stamp: string, path: string) =>
+    invoke<void>('pendrive_trash_restore', { mount, stamp, path }),
   integrationsList: () => invoke<IntegrationDto[]>('integrations_list'),
   scanStart: () => invoke<void>('scan_start'),
   scanCancel: () => invoke<void>('scan_cancel'),

@@ -107,6 +107,12 @@ async function fakeSignature(): Promise<void> {
   await emit('signature://done', { computed: SIG_TOTAL - 1200, failed: 0, canceled: false });
 }
 
+let mockTrash = [
+  { stamp: '2026-12-07T21-45-00', path: 'Contents/Rampa/Tangerine.mp3', size: 8.6e6 },
+  { stamp: '2026-12-07T21-45-00', path: 'Contents/Fisher/Atmosphere.mp3', size: 10.2e6 },
+  { stamp: '2026-12-05T19-32-00', path: 'Contents/Mau P/Gimme That Bass.mp3', size: 9.1e6 },
+];
+
 const mockBackups = [
   { stamp: '2026-12-07T21-45-00', bytes: 412e6, items: 360, excess: false },
   { stamp: '2026-12-06T22-10-00', bytes: 340e6, items: 298, excess: false },
@@ -380,6 +386,11 @@ export function installMockBackend(): void {
           return mockBackups;
         case 'pendrive_restore':
         case 'pendrive_backup_delete':
+          return null;
+        case 'pendrive_trash_list':
+          return mockTrash;
+        case 'pendrive_trash_restore':
+          mockTrash = mockTrash.filter((i) => !(i.stamp === a.stamp && i.path === a.path));
           return null;
         case 'library_query':
           return mockLibrary.query(a.query as TrackQuery);

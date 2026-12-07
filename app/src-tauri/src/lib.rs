@@ -92,6 +92,8 @@ pub fn run() {
             pendrive_sync::pendrive_backups,
             pendrive_sync::pendrive_restore,
             pendrive_sync::pendrive_backup_delete,
+            pendrive_sync::pendrive_trash_list,
+            pendrive_sync::pendrive_trash_restore,
             commands::workspace_create,
             commands::workspace_open,
             commands::workspace_current,
