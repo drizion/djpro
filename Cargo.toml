@@ -29,6 +29,7 @@ djpro-integrations = { path = "crates/djpro-integrations" }
 djpro-scan = { path = "crates/djpro-scan" }
 djpro-export = { path = "crates/djpro-export" }
 djpro-pendrive = { path = "crates/djpro-pendrive" }
+djpro-pendrive-guard = { path = "crates/djpro-pendrive-guard" }
 unicode-normalization = "0.1"
 quick-xml = "0.42"
 
