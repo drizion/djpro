@@ -25,7 +25,7 @@ use djpro_core::jobs::{CancelToken, JobProgress};
 use djpro_db::{cues as db_cues, export};
 use djpro_pendrive::{
     anlz::BeatGrid,
-    compose::{ComposeInput, ComposeTrack, RenamedAudio, compose},
+    compose::{AudioCopy, ComposeInput, ComposeTrack, ComposedFile, RenamedAudio, compose},
     cues::Cue as PdCue,
     model::{ExportTrack, KEYS},
     mp3,
@@ -480,6 +480,26 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
     }))
 }
 
+/// O que o plano deve deixar no pendrive: arquivos gerados e cópias de áudio.
+fn desired_of(files: Vec<ComposedFile>, copies: Vec<AudioCopy>) -> Desired {
+    Desired {
+        files: files
+            .into_iter()
+            .map(|f| DesiredFile {
+                path: f.path,
+                bytes: f.bytes,
+            })
+            .collect(),
+        copies: copies
+            .into_iter()
+            .map(|c| DesiredCopy {
+                from: c.from,
+                to: c.to,
+            })
+            .collect(),
+    }
+}
+
 fn make_plan(
     app: &AppHandle,
     mount: &str,
@@ -528,24 +548,7 @@ fn make_plan(
     .map_err(|e| failed("pendrive-compose", &e.to_string(), Vec::new()))?;
     let (renamed, in_place) = (composed.renamed.clone(), composed.in_place.len());
 
-    let desired = Desired {
-        files: composed
-            .files
-            .into_iter()
-            .map(|f| DesiredFile {
-                path: f.path,
-                bytes: f.bytes,
-            })
-            .collect(),
-        copies: composed
-            .audio_copies
-            .into_iter()
-            .map(|c| DesiredCopy {
-                from: c.from,
-                to: c.to,
-            })
-            .collect(),
-    };
+    let desired = desired_of(composed.files, composed.audio_copies);
     let expected = read_fingerprints(app).get(&marker.id).cloned();
     let plan = djpro_pendrive_guard::sync::plan(
         &vol.root,
