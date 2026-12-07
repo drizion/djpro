@@ -16,7 +16,7 @@ use crate::marker::DJPRO_DIR;
 use crate::volume::{OpenError, open};
 
 use super::manifest::{self, Manifest};
-use super::plan::{ChangeKind, Plan, Source};
+use super::plan::{Change, ChangeKind, Plan, Source};
 
 const BACKUP_RECORD: &str = "backup.json";
 const BACKUP_FILES: &str = "files";
@@ -30,6 +30,59 @@ pub struct ApplyOptions<'a> {
     pub stamp: &'a str,
     /// Pasta de backups na pasta de dados do DJPro (nunca no pendrive).
     pub backup_root: &'a Path,
+}
+
+/// Etapa da aplicação, na ordem em que acontecem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// Backup do que vai ser substituído.
+    Backup,
+    /// O que sai vai para `.djpro/trash/`.
+    Trash,
+    /// Cópia dos áudios (`Contents/`).
+    Audio,
+    /// Análises de cada faixa (`PIONEER/USBANLZ/`: grade, ondas e cues).
+    Analysis,
+    /// Biblioteca (`export.pdb` e `exportLibrary.db`).
+    Library,
+    /// Conferência do que foi gravado.
+    Verify,
+}
+
+impl Phase {
+    /// Código estável para a UI.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Backup => "backup",
+            Self::Trash => "trash",
+            Self::Audio => "audio",
+            Self::Analysis => "analysis",
+            Self::Library => "library",
+            Self::Verify => "verify",
+        }
+    }
+}
+
+/// Andamento de uma etapa: `done` de `total` itens e os bytes correspondentes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    pub phase: Phase,
+    pub done: usize,
+    pub total: usize,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+}
+
+/// Etapa de gravação a que o caminho pertence.
+fn write_phase(path: &str) -> Phase {
+    if path.starts_with("Contents/") {
+        Phase::Audio
+    } else if path.starts_with("PIONEER/USBANLZ/") {
+        Phase::Analysis
+    } else {
+        Phase::Library
+    }
 }
 
 /// O que foi feito.
@@ -156,6 +209,24 @@ pub fn apply(
     plan: &Plan,
     options: &ApplyOptions<'_>,
 ) -> Result<Applied, ApplyError> {
+    apply_with_progress(root, key, plan, options, &mut |_| {})
+}
+
+/// Como [`apply`], avisando o andamento de cada etapa em `on_progress` (no começo de cada etapa e
+/// a cada item concluído). Os áudios são gravados primeiro, depois as análises e, por último, a
+/// biblioteca: se algo falhar no meio, o banco nunca aponta para o que não chegou.
+///
+/// # Errors
+///
+/// Os mesmos de [`apply`]. Depois de gravar, cada arquivo é conferido pelo tamanho; se algum não
+/// bater, o backup é restaurado.
+pub fn apply_with_progress(
+    root: &Path,
+    key: &PendriveKey,
+    plan: &Plan,
+    options: &ApplyOptions<'_>,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<Applied, ApplyError> {
     let marker = open(root, key)?;
     check_stamp(options.stamp)?;
     if manifest::fingerprint(root)? != plan.fingerprint {
@@ -173,9 +244,9 @@ pub fn apply(
         trashed: plan.trash.clone(),
         had_manifest: manifest::manifest_path(root).is_file(),
     };
-    write_backup(root, &backup_dir, &record)?;
+    write_backup(root, &backup_dir, &record, on_progress)?;
 
-    if let Err(error) = run(root, plan, options.stamp) {
+    if let Err(error) = run(root, plan, options.stamp, on_progress) {
         return match restore_from(root, &backup_dir, &record) {
             Ok(_) => Err(ApplyError::RolledBack(error.to_string())),
             Err(restore_error) => Err(ApplyError::RollbackFailed(format!(
@@ -201,11 +272,33 @@ fn paths(plan: &Plan, kind: ChangeKind) -> Vec<String> {
 }
 
 /// Guarda o que vai ser substituído e o manifesto antes de tocar no pendrive.
-fn write_backup(root: &Path, backup_dir: &Path, record: &BackupRecord) -> std::io::Result<()> {
+fn write_backup(
+    root: &Path,
+    backup_dir: &Path,
+    record: &BackupRecord,
+    on_progress: &mut dyn FnMut(Progress),
+) -> std::io::Result<()> {
     let files = backup_dir.join(BACKUP_FILES);
     std::fs::create_dir_all(&files)?;
+    let total = record.replaced.len();
+    let (mut bytes_done, mut bytes_total) = (0, 0);
     for path in &record.replaced {
+        bytes_total += std::fs::metadata(root.join(path)).map_or(0, |m| m.len());
+    }
+    let mut report = |done: usize, bytes_done: u64| {
+        on_progress(Progress {
+            phase: Phase::Backup,
+            done,
+            total,
+            bytes_done,
+            bytes_total,
+        });
+    };
+    report(0, 0);
+    for (n, path) in record.replaced.iter().enumerate() {
         copy_file(&root.join(path), &files.join(path))?;
+        bytes_done += std::fs::metadata(files.join(path)).map_or(0, |m| m.len());
+        report(n + 1, bytes_done);
     }
     if record.had_manifest {
         std::fs::copy(
@@ -218,22 +311,91 @@ fn write_backup(root: &Path, backup_dir: &Path, record: &BackupRecord) -> std::i
     std::fs::write(backup_dir.join(BACKUP_RECORD), json)
 }
 
-fn run(root: &Path, plan: &Plan, stamp: &str) -> std::io::Result<()> {
+fn run(
+    root: &Path,
+    plan: &Plan,
+    stamp: &str,
+    on_progress: &mut dyn FnMut(Progress),
+) -> std::io::Result<()> {
     let trash = trash_dir(root, stamp);
-    for path in &plan.trash {
+    let trash_total = plan.trash.len();
+    on_progress(Progress {
+        phase: Phase::Trash,
+        done: 0,
+        total: trash_total,
+        bytes_done: 0,
+        bytes_total: 0,
+    });
+    for (n, path) in plan.trash.iter().enumerate() {
         move_file(&root.join(path), &trash.join(path))?;
+        on_progress(Progress {
+            phase: Phase::Trash,
+            done: n + 1,
+            total: trash_total,
+            bytes_done: 0,
+            bytes_total: 0,
+        });
     }
     let tmp = tmp_dir(root);
     std::fs::create_dir_all(&tmp)?;
-    for (index, change) in plan.changes.iter().enumerate() {
-        let staged = tmp.join(index.to_string());
-        match &change.source {
-            Source::Bytes(bytes) => std::fs::write(&staged, bytes)?,
-            Source::File(from) => {
-                std::fs::copy(from, &staged)?;
+    // Áudios, depois análises, por último a biblioteca (o índice só aparece com tudo no lugar).
+    for phase in [Phase::Audio, Phase::Analysis, Phase::Library] {
+        let step: Vec<(usize, &Change)> = plan
+            .changes
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| write_phase(&c.path) == phase)
+            .collect();
+        let bytes_total: u64 = step.iter().map(|(_, c)| c.size).sum();
+        let mut bytes_done = 0;
+        let mut report = |done: usize, bytes_done: u64| {
+            on_progress(Progress {
+                phase,
+                done,
+                total: step.len(),
+                bytes_done,
+                bytes_total,
+            });
+        };
+        report(0, 0);
+        for (n, (index, change)) in step.iter().enumerate() {
+            let staged = tmp.join(index.to_string());
+            match &change.source {
+                Source::Bytes(bytes) => std::fs::write(&staged, bytes)?,
+                Source::File(from) => {
+                    std::fs::copy(from, &staged)?;
+                }
             }
+            move_into_place(&staged, &root.join(&change.path))?;
+            bytes_done += change.size;
+            report(n + 1, bytes_done);
         }
-        move_into_place(&staged, &root.join(&change.path))?;
+    }
+    // Conferência: tudo que entrou está no pendrive com o tamanho esperado.
+    on_progress(Progress {
+        phase: Phase::Verify,
+        done: 0,
+        total: plan.changes.len(),
+        bytes_done: 0,
+        bytes_total: plan.bytes_to_write,
+    });
+    let mut bytes_checked = 0;
+    for (n, change) in plan.changes.iter().enumerate() {
+        let on_disk = std::fs::metadata(root.join(&change.path))?.len();
+        if on_disk != change.size {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("a gravação não confere: {}", change.path),
+            ));
+        }
+        bytes_checked += change.size;
+        on_progress(Progress {
+            phase: Phase::Verify,
+            done: n + 1,
+            total: plan.changes.len(),
+            bytes_done: bytes_checked,
+            bytes_total: plan.bytes_to_write,
+        });
     }
     manifest::save(
         root,
@@ -573,5 +735,93 @@ mod tests {
         let err = apply(pen.path(), &wrong, &plan, &options("s1", backups.path())).unwrap_err();
         assert_eq!(err.code(), "pendrive-marker-signature");
         assert!(!pen.path().join("Contents").exists());
+    }
+
+    fn progress_of(
+        pen: &Path,
+        backups: &Path,
+        plan: &Plan,
+        stamp: &str,
+    ) -> (Result<Applied, ApplyError>, Vec<Progress>) {
+        let mut seen = Vec::new();
+        let result = apply_with_progress(pen, &key(), plan, &options(stamp, backups), &mut |p| {
+            seen.push(p);
+        });
+        (result, seen)
+    }
+
+    #[test]
+    fn progress_goes_phase_by_phase_with_the_library_last() {
+        let pen = prepared();
+        let backups = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(src.path().join("a.mp3"), b"audio!").unwrap();
+        let wanted = Desired {
+            files: desired(&[
+                ("PIONEER/rekordbox/export.pdb", b"db"),
+                ("PIONEER/USBANLZ/P001/00000001/ANLZ0000.DAT", b"dat"),
+            ])
+            .files,
+            copies: vec![DesiredCopy {
+                from: src.path().join("a.mp3"),
+                to: "Contents/A/a.mp3".into(),
+            }],
+        };
+        let plan = make_plan(pen.path(), &wanted);
+        let (result, seen) = progress_of(pen.path(), backups.path(), &plan, "s1");
+        result.unwrap();
+
+        // Ordem das etapas, sem repetir.
+        let mut order: Vec<Phase> = Vec::new();
+        for p in &seen {
+            if order.last() != Some(&p.phase) {
+                order.push(p.phase);
+            }
+        }
+        assert_eq!(
+            order,
+            [
+                Phase::Backup,
+                Phase::Trash,
+                Phase::Audio,
+                Phase::Analysis,
+                Phase::Library,
+                Phase::Verify
+            ]
+        );
+        let last = |phase: Phase| *seen.iter().rev().find(|p| p.phase == phase).unwrap();
+        let audio = last(Phase::Audio);
+        assert_eq!((audio.done, audio.total, audio.bytes_done), (1, 1, 6));
+        assert_eq!(last(Phase::Analysis).total, 1);
+        assert_eq!(last(Phase::Library).total, 1);
+        let verify = last(Phase::Verify);
+        assert_eq!((verify.done, verify.total), (3, 3));
+    }
+
+    #[test]
+    fn a_write_that_does_not_match_the_plan_is_rolled_back() {
+        let pen = prepared();
+        let backups = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let file = src.path().join("a.mp3");
+        std::fs::write(&file, b"audio").unwrap();
+        let wanted = Desired {
+            files: Vec::new(),
+            copies: vec![DesiredCopy {
+                from: file.clone(),
+                to: "Contents/A/a.mp3".into(),
+            }],
+        };
+        let plan = make_plan(pen.path(), &wanted);
+        // O arquivo de origem muda depois da prévia: o que chega ao pendrive não é o planejado.
+        std::fs::write(&file, b"audio bem maior").unwrap();
+        let (result, _) = progress_of(pen.path(), backups.path(), &plan, "s1");
+
+        assert_eq!(result.unwrap_err().code(), "pendrive-rolled-back");
+        assert!(!pen.path().join("Contents/A/a.mp3").exists());
+        assert!(
+            manifest::load(pen.path()).is_err()
+                || manifest::load(pen.path()).unwrap().files.is_empty()
+        );
     }
 }

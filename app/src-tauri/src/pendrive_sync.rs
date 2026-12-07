@@ -35,8 +35,8 @@ use djpro_pendrive::{
 use djpro_pendrive_guard::{
     PendriveKey, key, open,
     sync::{
-        ApplyOptions, Desired, DesiredCopy, DesiredFile, Plan, PlanError, apply, backup,
-        foreign_audio, manifest, plan::ChangeKind, restore, trash,
+        ApplyOptions, Desired, DesiredCopy, DesiredFile, Plan, PlanError, Progress,
+        apply_with_progress, backup, foreign_audio, manifest, plan::ChangeKind, restore, trash,
     },
 };
 use serde::Serialize;
@@ -339,6 +339,30 @@ fn emit_progress(app: &AppHandle, done: usize, total: usize) {
     );
 }
 
+/// Andamento de uma etapa da aplicação (`pendrive://apply-progress`).
+#[derive(Debug, Clone, Serialize)]
+struct ApplyProgress {
+    /// `backup`, `trash`, `audio`, `analysis`, `library` ou `verify`.
+    phase: &'static str,
+    done: usize,
+    total: usize,
+    bytes_done: u64,
+    bytes_total: u64,
+}
+
+fn emit_apply_progress(app: &AppHandle, p: Progress) {
+    let _ = app.emit(
+        "pendrive://apply-progress",
+        ApplyProgress {
+            phase: p.phase.code(),
+            done: p.done,
+            total: p.total,
+            bytes_done: p.bytes_done,
+            bytes_total: p.bytes_total,
+        },
+    );
+}
+
 /// Contagens e linhas da prévia (as `SAMPLE_ROWS` primeiras).
 fn rows_of(plan: &Plan, renamed: &[RenamedAudio]) -> RowsOf {
     let (mut added, mut replaced) = (0, 0);
@@ -631,7 +655,7 @@ fn run_apply(app: &AppHandle, pending: &PendingPlan) -> Result<Applied, PlanFail
         .collect();
     let root = backup_root(app)?;
     let started = std::time::Instant::now();
-    let done = apply(
+    let done = apply_with_progress(
         &vol.root,
         &key,
         &pending.plan,
@@ -639,6 +663,7 @@ fn run_apply(app: &AppHandle, pending: &PendingPlan) -> Result<Applied, PlanFail
             stamp: &stamp,
             backup_root: &root,
         },
+        &mut |p| emit_apply_progress(app, p),
     )
     .map_err(|e| {
         tracing::warn!(error = %e, "não foi possível aplicar no pendrive");

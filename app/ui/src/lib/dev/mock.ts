@@ -165,7 +165,20 @@ async function fakePendrivePlan(): Promise<void> {
 }
 
 async function fakePendriveApply(): Promise<void> {
-  await new Promise((r) => setTimeout(r, 600));
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const step = (phase: string, done: number, total: number, bytes_done: number, bytes_total: number) =>
+    emit('pendrive://apply-progress', { phase, done, total, bytes_done, bytes_total });
+  await step('backup', 0, 48, 0, 412e6);
+  await wait(300);
+  await step('backup', 48, 48, 412e6, 412e6);
+  await step('trash', 7, 7, 0, 0);
+  for (let n = 0; n <= 312; n += 52) {
+    await step('audio', n, 312, (n / 312) * 2.1e9, 2.1e9);
+    await wait(260);
+  }
+  await step('analysis', 360, 360, 5e6, 5e6);
+  await step('library', 2, 2, 3.2e6, 3.2e6);
+  await step('verify', 674, 674, 2.1e9, 2.1e9);
   await emit('pendrive://applied', { added: 312, replaced: 48, trashed: 7, bytes: 2.1e9, stamp: '2026-12-07T21-48-12', seconds: 192 });
 }
 

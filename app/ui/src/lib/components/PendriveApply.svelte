@@ -8,6 +8,8 @@
     ipc,
     isIpcError,
     onPendriveEvents,
+    type ApplyProgress,
+    type ApplyStep,
     type JobProgress,
     type PendriveApplied,
     type PendriveBackup,
@@ -24,6 +26,9 @@
   /* svelte-ignore state_referenced_locally */
   let phase = $state<Phase>(startAt === 'backups' ? 'backups' : 'planning');
   let progress = $state<JobProgress | null>(null);
+  // Andamento de cada etapa da gravação e a que está acontecendo agora.
+  let steps = $state<Partial<Record<ApplyStep, ApplyProgress>>>({});
+  let currentStep = $state<ApplyStep | null>(null);
   let summary = $state<PlanSummary | null>(null);
   let applied = $state<PendriveApplied | null>(null);
   let error = $state<PlanFailed | null>(null);
@@ -61,6 +66,10 @@
     let off: (() => void) | undefined;
     void onPendriveEvents({
       progress: (p) => (progress = p),
+      applyProgress: (p) => {
+        steps[p.phase] = p;
+        currentStep = p.phase;
+      },
       plan: (p) => {
         summary = p;
         phase = 'preview';
@@ -90,6 +99,8 @@
   }
 
   async function apply(): Promise<void> {
+    steps = {};
+    currentStep = null;
     phase = 'applying';
     try {
       await ipc.pendriveApplyStart();
@@ -128,6 +139,19 @@
   // O mais antigo é o último da lista (do mais novo ao mais antigo).
   const oldest = $derived(backups.filter((b) => b.excess).slice(-1)[0]);
   const pct = $derived(progress?.total ? Math.round((progress.done / progress.total) * 100) : 0);
+
+  // As três etapas de gravação mostradas ao DJ, na ordem do protótipo.
+  const writeSteps = ['audio', 'library', 'analysis'] as const;
+  const stepWidth = (s: ApplyProgress | undefined): number => {
+    if (!s) return 0;
+    if (s.total === 0) return 100;
+    return Math.round((s.bytes_total > 0 ? s.bytes_done / s.bytes_total : s.done / s.total) * 100);
+  };
+  const stepDone = (s: ApplyProgress | undefined): boolean => !!s && s.done >= s.total;
+  const duration = (seconds: number): string =>
+    seconds < 60
+      ? t('pda-time-seconds', { s: seconds })
+      : t('pda-time-minutes', { m: Math.floor(seconds / 60), s: seconds % 60 });
   const kindKey = {
     new: 'pda-kind-new',
     updated: 'pda-kind-updated',
@@ -138,6 +162,35 @@
   const trashBytes = $derived(trash.reduce((sum, i) => sum + i.size, 0));
   const trashDates = $derived(new Set(trash.map((i) => i.stamp.slice(0, 10))).size);
 </script>
+
+{#snippet stepsCard()}
+  <section class="steps">
+    {#each writeSteps as key (key)}
+      {@const s = steps[key]}
+      <div class="step">
+        <div class="step-head">
+          <span>{t(`pda-step-${key}`)}</span>
+          <span class="num" class:ok={stepDone(s)}>
+            {#if !s}
+              <span class="dim">{t('pda-step-waiting')}</span>
+            {:else if s.total === 0}
+              <span class="dim">{t('pda-step-none')}</span>
+            {:else if key === 'library' && stepDone(s)}
+              {t('pda-step-written')}
+            {:else if key === 'library'}
+              <span class="dim">{fmt.bytes(s.bytes_done)} / {fmt.bytes(s.bytes_total)}</span>
+            {:else if key === 'audio'}
+              {t('pda-step-count-size', { done: s.done, total: s.total, size: fmt.bytes(s.bytes_total) })}
+            {:else}
+              {t('pda-step-count', { done: s.done, total: s.total })}
+            {/if}
+          </span>
+        </div>
+        <div class="bar"><i class:full={stepDone(s)} style:width="{stepWidth(s)}%"></i></div>
+      </div>
+    {/each}
+  </section>
+{/snippet}
 
 <div class="wrap">
   <div class="head">
@@ -207,8 +260,12 @@
       </aside>
     </div>
   {:else if phase === 'applying'}
-    <p class="muted">{t('pda-applying')}</p>
-    <div class="bar indeterminate"><i></i></div>
+    <p class="muted">
+      {currentStep === 'backup' || currentStep === 'trash' || currentStep === 'verify'
+        ? t(`pda-step-${currentStep}`)
+        : t('pda-applying')}
+    </p>
+    {@render stepsCard()}
     <p class="muted">{t('pda-dont-remove')}</p>
   {:else if phase === 'failed' && error}
     <div class="error">
@@ -223,7 +280,7 @@
     {#if phase === 'done' && applied}
       <section class="done">
         <b>✓ {t('pda-done-title', { name })}</b>
-        <span class="muted">{t('pda-done-detail', { seconds: applied.seconds })}</span>
+        <span class="muted">{t('pda-done-detail', { time: duration(applied.seconds) })}</span>
         <div class="counts">
           <div><b class="num ok">{applied.added}</b><span>{t('pda-new')}</span></div>
           <div><b class="num up">{applied.replaced}</b><span>{t('pda-updated')}</span></div>
@@ -231,6 +288,7 @@
         </div>
         <p class="muted">{t('pda-eject')}</p>
       </section>
+      {@render stepsCard()}
     {/if}
     <section class="backups">
       <div class="lbl">{t('pda-backups')}</div>
@@ -364,17 +422,31 @@
     background: var(--accent);
     transition: width 0.15s;
   }
-  .bar.indeterminate i {
-    width: 40%;
-    animation: slide 1.2s ease-in-out infinite alternate;
+  .bar i.full {
+    background: var(--success);
   }
-  @keyframes slide {
-    from {
-      margin-left: 0;
-    }
-    to {
-      margin-left: 60%;
-    }
+  .steps {
+    display: flex;
+    flex-direction: column;
+    padding: 4px 20px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+  .step {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 0;
+    font-size: 12.5px;
+  }
+  .step + .step {
+    border-top: 1px solid var(--border);
+  }
+  .step-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
   }
   .counts {
     display: grid;
