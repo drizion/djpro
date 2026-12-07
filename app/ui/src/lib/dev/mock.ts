@@ -278,11 +278,61 @@ const mockSources = [
   { id: 2, root: 'E:/Pendrive/Musicas', reachable: false, tracks: 412, missing: 0 },
 ];
 
+/**
+ * Demonstração da fila de processos (`/?mock&fila`): alguns trabalhos ficam "rodando" para dar
+ * para ver a aba, e o botão Cancelar de cada um encerra o trabalho de mentira.
+ */
+const demoCancel = new Map<string, () => void>();
+
+async function fakeQueueDemo(): Promise<void> {
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const slow = async (
+    event: string,
+    cancelCmd: string,
+    total: number | null,
+    stage: string,
+    startAt: number,
+    done: () => Promise<void>,
+    canceled: () => Promise<void>,
+  ): Promise<void> => {
+    let stop = false;
+    demoCancel.set(cancelCmd, () => (stop = true));
+    for (let n = startAt; total === null || n < total; n += Math.max(1, Math.round((total ?? 400) / 60))) {
+      await emit(`${event}://progress`, { done: n, total, stage_key: stage });
+      await wait(500);
+      if (stop) return canceled();
+    }
+    await done();
+  };
+  // Já terminados: um com sucesso, um com falhas e um cancelado.
+  await emit('key://progress', { done: 120, total: 120, stage_key: 'job-key' });
+  await emit('key://done', { analyzed: 120, failed: 0, canceled: false, action: null });
+  await emit('convert://progress', { done: 100, total: 312, stage_key: 'job-convert' });
+  await emit('convert://done', { converted: 308, failed: [{ id: 5, code: 'exists' }, { id: 9, code: 'decode' }, { id: 11, code: 'decode' }, { id: 14, code: 'io' }], canceled: false, bytes_in: 1, bytes_out: 1, can_undo: true });
+  await emit('signature://progress', { done: 40, total: 2847, stage_key: 'job-signature' });
+  await emit('signature://done', { computed: 1180, failed: 0, canceled: true });
+  await emit('energy://progress', { done: 3, total: 120, stage_key: 'job-energy' });
+  await emit('energy://failed', { code: 'io', detail: 'demo' });
+  // Em andamento (ficam assim até cancelar, para dar tempo de olhar).
+  void slow('bpm', 'bpm_cancel', 2847, 'job-bpm', 1180, async () => emit('bpm://done', { analyzed: 2847, failed: 0, canceled: false }), async () => emit('bpm://done', { analyzed: 1300, failed: 0, canceled: true }));
+  void slow('export', 'export_cancel', 1020, 'job-export', 340, async () => emit('export://done', { copied: 1020, unchanged: 0, replaced: 0, failed: [], canceled: false, bytes: 1, can_undo: true }), async () => emit('export://done', { copied: 400, unchanged: 0, replaced: 0, failed: [], canceled: true, bytes: 1, can_undo: true }));
+  void slow('scan', 'scan_cancel', null, 'scan-stage-read', 1500, async () => undefined, async () => undefined);
+  await emit('pendrive://apply-progress', { phase: 'audio', done: 96, total: 312, bytes_done: 6e8, bytes_total: 2.1e9 });
+  demoCancel.set('pendrive_cancel', () => void emit('pendrive://canceled', {}));
+}
+
 export function installMockBackend(): void {
   mockWindows('main');
+  if (params.has('fila')) setTimeout(() => void fakeQueueDemo(), 1500);
   mockIPC(
     async (cmd, args) => {
       const a = (args ?? {}) as Record<string, unknown>;
+      const demo = demoCancel.get(cmd);
+      if (demo) {
+        demo();
+        demoCancel.delete(cmd);
+        return null;
+      }
       switch (cmd) {
         case 'plugin:dialog|save':
           return 'D:/DJ/Sets 2026.djpro';

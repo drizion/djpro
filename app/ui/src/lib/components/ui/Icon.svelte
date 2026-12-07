@@ -36,6 +36,7 @@
     panelRight: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM15 5v14',
     panelBottom: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3 14h18',
     reset: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
+    activity: 'M3 12h4l3-8 4 16 3-8h4',
     help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01',
   } as const;
   export type IconName = keyof typeof icons;
