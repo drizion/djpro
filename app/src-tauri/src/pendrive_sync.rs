@@ -18,6 +18,7 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
 };
 
 use djpro_analysis::bpm::{self, BpmConfig};
@@ -39,6 +40,7 @@ use djpro_pendrive_guard::{
         apply_with_progress, backup, foreign_audio, manifest, plan::ChangeKind, restore, trash,
     },
 };
+use rayon::prelude::*;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -444,25 +446,77 @@ struct Collected {
     reused: usize,
 }
 
+/// Memória reservada por faixa em análise (o andamento guarda a faixa inteira em mono).
+const MEM_PER_WORKER: u64 = 512 * 1024 * 1024;
+/// Teto de faixas analisadas ao mesmo tempo: acima disso o disco vira o gargalo.
+const MAX_WORKERS: usize = 8;
+
+/// Quantas faixas analisar em paralelo, conforme a máquina: deixa um núcleo livre para a
+/// interface e o resto do sistema, e não passa do que a memória livre comporta. Em PC fraco
+/// (1–2 núcleos ou pouca memória) fica em 1, igual ao comportamento sequencial de antes.
+fn workers_for(cores: usize, free_mem: Option<u64>) -> usize {
+    let by_cpu = cores.saturating_sub(1).clamp(1, MAX_WORKERS);
+    let by_mem = free_mem.map_or(MAX_WORKERS, |m| {
+        usize::try_from(m / MEM_PER_WORKER).unwrap_or(MAX_WORKERS)
+    });
+    by_cpu.min(by_mem).max(1)
+}
+
+fn worker_count() -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let mut sys = sysinfo::System::new();
+    sys.refresh_memory();
+    let free = sys.available_memory();
+    workers_for(cores, (free > 0).then_some(free))
+}
+
 fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collected>, IpcError> {
     let state = app.state::<AppState>();
     let rows = state.with_db(|c| export::tracks(c, None))?;
     let total = rows.len();
-    let mut tracks = Vec::with_capacity(total);
-    let mut rels = Vec::with_capacity(total);
     let cache_dir = guard(&state.workspace)
         .as_ref()
         .map(|w| w.cache_dir().join("pendrive-analise"));
+    // O banco é uma conexão só: lê as marcações antes, em série; o trabalho pesado vai em paralelo.
+    let cues: Vec<Vec<db_cues::Cue>> = rows
+        .iter()
+        .map(|row| {
+            state
+                .with_db(|c| db_cues::list(c, row.id))
+                .unwrap_or_default()
+        })
+        .collect();
+    // Pool próprio e limitado: não disputa com o pool global nem satura a máquina.
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(worker_count())
+        .thread_name(|i| format!("pendrive-analise-{i}"))
+        .build()
+        .map_err(|e| IpcError::internal(&e.to_string()))?;
+    let done = AtomicUsize::new(0);
+    // `collect` em iterador indexado mantém a ordem do catálogo.
+    let built: Vec<Option<(ComposeTrack, bool)>> = pool.install(|| {
+        rows.par_iter()
+            .zip(cues.par_iter())
+            .enumerate()
+            .map(|(n, (row, cues))| {
+                if cancel.is_canceled() {
+                    return None;
+                }
+                let id = u32::try_from(n + 1).unwrap_or(u32::MAX);
+                let out = build_track(row, id, cues, cache_dir.as_deref());
+                emit_progress(app, done.fetch_add(1, Ordering::Relaxed) + 1, total);
+                out
+            })
+            .collect()
+    });
+    if cancel.is_canceled() {
+        return Ok(None);
+    }
+    let mut tracks = Vec::with_capacity(total);
+    let mut rels = Vec::with_capacity(total);
     let (mut skipped, mut reused) = (0, 0);
-    for (n, row) in rows.iter().enumerate() {
-        if cancel.is_canceled() {
-            return Ok(None);
-        }
-        let id = u32::try_from(n + 1).unwrap_or(u32::MAX);
-        let cues = state
-            .with_db(|c| db_cues::list(c, row.id))
-            .unwrap_or_default();
-        match build_track(row, id, &cues, cache_dir.as_deref()) {
+    for (row, item) in rows.iter().zip(built) {
+        match item {
             Some((t, cached)) => {
                 reused += usize::from(cached);
                 tracks.push(t);
@@ -470,7 +524,6 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
             }
             None => skipped += 1,
         }
-        emit_progress(app, n + 1, total);
     }
     Ok(Some(Collected {
         tracks,
@@ -897,6 +950,100 @@ mod tests {
         assert_eq!(slots, vec![1, 3, 0, 0]);
         assert_eq!(cues[3].end_ms, Some(6000));
         assert_eq!(cues[0].comment, "Drop");
+    }
+
+    #[test]
+    fn workers_adapt_to_cpu_and_memory() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        assert_eq!(workers_for(1, None), 1);
+        assert_eq!(workers_for(2, Some(16 * GIB)), 1);
+        assert_eq!(workers_for(4, Some(16 * GIB)), 3);
+        assert_eq!(workers_for(32, Some(64 * GIB)), MAX_WORKERS);
+        // Muitos núcleos, pouca memória: a memória manda.
+        assert_eq!(workers_for(16, Some(GIB)), 2);
+        assert_eq!(workers_for(16, Some(100)), 1);
+    }
+
+    /// Medição manual: `cargo test -p djpro-app --release -- --ignored --nocapture bench_analise`.
+    /// Gera 24 WAVs de 3 min e compara a análise em série com a do pool adaptativo.
+    #[test]
+    #[ignore = "medição manual"]
+    #[allow(
+        clippy::unwrap_used,
+        clippy::print_stdout,
+        clippy::cast_possible_truncation
+    )]
+    fn bench_analise_serie_vs_pool() {
+        use std::time::Instant;
+        let dir = tempfile::tempdir().unwrap();
+        let (rate, secs) = (44_100u32, 180u32);
+        let rows: Vec<export::ExportRow> = (0..24u32)
+            .map(|i| {
+                let n = rate * secs;
+                let mut data = Vec::with_capacity(n as usize * 4);
+                for k in 0..n {
+                    let t = f64::from(k) / f64::from(rate);
+                    let beat = (t * (2.0 + f64::from(i) * 0.01)).fract();
+                    let v = ((t * 110.0 * std::f64::consts::TAU).sin()
+                        * (-beat * 8.0).exp()
+                        * 20000.0) as i16;
+                    data.extend_from_slice(&v.to_le_bytes());
+                    data.extend_from_slice(&v.to_le_bytes());
+                }
+                let mut wav = b"RIFF".to_vec();
+                wav.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+                wav.extend_from_slice(b"WAVEfmt ");
+                wav.extend_from_slice(&16u32.to_le_bytes());
+                wav.extend_from_slice(&[1, 0, 2, 0]);
+                wav.extend_from_slice(&rate.to_le_bytes());
+                wav.extend_from_slice(&(rate * 4).to_le_bytes());
+                wav.extend_from_slice(&[4, 0, 16, 0]);
+                wav.extend_from_slice(b"data");
+                wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                wav.extend_from_slice(&data);
+                let path = dir.path().join(format!("t{i}.wav"));
+                fs::write(&path, wav).unwrap();
+                export::ExportRow {
+                    id: djpro_core::ids::TrackId(i64::from(i) + 1),
+                    path,
+                    rel_path: format!("t{i}.wav"),
+                    file_size: 0,
+                    title: None,
+                    artist: None,
+                    genre: None,
+                    bpm: None,
+                    key: None,
+                    rating: 0,
+                    year: None,
+                    version: None,
+                    album: None,
+                    comment: None,
+                    format: "wav".into(),
+                    bitrate: None,
+                    sample_rate: None,
+                    duration_ms: None,
+                    created_at: 0,
+                    first_beat_ms: None,
+                }
+            })
+            .collect();
+        let run = |workers: usize| {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(workers)
+                .build()
+                .unwrap();
+            let t = Instant::now();
+            let ok = pool.install(|| {
+                rows.par_iter()
+                    .filter_map(|r| analyze_audio(r, true))
+                    .count()
+            });
+            assert_eq!(ok, rows.len());
+            t.elapsed()
+        };
+        let auto = worker_count();
+        println!("série (1 worker): {:?}", run(1));
+        println!("pool adaptativo ({auto} workers): {:?}", run(auto));
     }
 
     #[test]
