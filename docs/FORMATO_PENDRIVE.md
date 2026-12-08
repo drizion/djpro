@@ -102,6 +102,12 @@ playlists e devolve **o que gravar** (`export.pdb`, `exportLibrary.db`, `ANLZ000
 cada faixa) e **o que copiar** (áudios), sem tocar em disco. Quem chama decide a pasta, faz o backup
 e registra no histórico (spec §14.2.8). Regras:
 
+- **Playlists** (`playlists::from_folders` + `playlists::with_manual`): a playlist `DJPro` com tudo, as
+  pastas da biblioteca como pastas/playlists e, depois delas, as playlists e pastas que o DJ criou
+  no DJPro, com a hierarquia e a ordem das faixas dele. Nome repetido entre irmãs ganha ` (2)`,
+  ` (3)`… Faixas que ficaram de fora da exportação somem da playlist; playlist vazia continua
+  existindo. Evidência: **Referência** (lido de volta pelos dois bancos nos testes; não conferido
+  num CDJ/XDJ).
 - Áudio em `Contents/<Artista>/<arquivo>` (sem artista: `Unknown Artist`, como o Rekordbox). Nomes
   seguros para FAT32/exFAT: sem `<>:"/\|?*` nem controle, sem ponto/espaço no fim, sem nome
   reservado do Windows, até 120 caracteres por componente (a extensão é preservada). Colisão, mesmo
