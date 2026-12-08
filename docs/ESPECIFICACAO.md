@@ -1281,8 +1281,9 @@ Só trocar o selo para **Disponível** quando **todos** forem verdadeiros:
 3. **Prévia antes de importar** (princípio 2): mostra "N faixas, N já estão na biblioteca, N novas, N com cues diferentes". Nada entra na biblioteca sem confirmação.
 4. **Reversível:** tudo que entra na biblioteca do DJPro é uma ação do histórico (§4.4) e pode ser desfeita. O pendrive de origem não muda, então não há o que desfazer nele.
 5. **Cues e grade** são convertidos para a linha do tempo canônica (§10.7), como na importação do XML. Se a faixa já tinha cues, o app mostra as diferenças e pergunta como mesclar.
-6. **O Pendrive DJPro novo** continua sendo criado do zero (§14.2.8): importar de um pendrive do Rekordbox **não** o torna um Pendrive DJPro.
-7. **Para sair do experimental**: conferência com pendrives reais do Rekordbox 6 e 7 (pdb e OneLibrary), ida e volta em CDJ/XDJ, e revisão deste texto.
+6. **Faixas novas** (que a biblioteca ainda não tem): só entram se o DJ marcar a opção de copiá-las. O áudio vai para `<pasta de músicas>/Rekordbox - <nome do pendrive>/`, com a estrutura de `Contents/`, **sem sobrescrever** (nome ocupado ganha ` (2)`), e o lote é uma ação `file_op` do histórico (desfazer manda as cópias para a lixeira). O pendrive de origem não muda.
+7. **O Pendrive DJPro novo** continua sendo criado do zero (§14.2.8): importar de um pendrive do Rekordbox **não** o torna um Pendrive DJPro.
+8. **Para sair do experimental**: conferência com pendrives reais do Rekordbox 6 e 7 (pdb e OneLibrary), ida e volta em CDJ/XDJ, e revisão deste texto.
 
 ### 14.3 Demais softwares
 

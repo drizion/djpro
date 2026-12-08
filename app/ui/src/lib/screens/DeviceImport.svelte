@@ -18,6 +18,7 @@
   let phase = $state<Phase>('pick');
   let summary = $state<DeviceImportSummary | null>(null);
   let overwrite = $state(false);
+  let copyNew = $state(false);
 
   const on = $derived(isExperimentalOn('device_library'));
   const current = $derived(drives.find((d) => d.mount === selected) ?? null);
@@ -54,7 +55,7 @@
     if (!current) return;
     phase = 'importing';
     try {
-      summary = await ipc.deviceImportApply(current.mount, overwrite);
+      summary = await ipc.deviceImportApply(current.mount, overwrite, copyNew);
       phase = 'done';
     } catch (e) {
       fail(e);
@@ -123,10 +124,14 @@
             <ul class="nums">
               <li><b>{t('di-tracks', { count: summary.tracks })}</b></li>
               <li>✓ {t('di-existing', { count: summary.existing })}</li>
-              <li>
-                • {t('di-new', { count: summary.new })}
-                {#if summary.new > 0}<span class="hint">{t('di-new-hint', { samples: summary.new_samples.join('; ') })}</span>{/if}
-              </li>
+              {#if phase === 'done' && summary.copied > 0}
+                <li>✓ {t('di-copied', { count: summary.copied })}</li>
+              {:else}
+                <li>
+                  • {t('di-new', { count: summary.new })}
+                  {#if summary.new > 0 && phase === 'preview'}<span class="hint">{t('di-new-hint', { samples: summary.new_samples.join('; '), size: fmt.bytes(summary.new_bytes) })}</span>{/if}
+                </li>
+              {/if}
               {#if summary.no_audio > 0}<li>• {t('di-no-audio', { count: summary.no_audio })}</li>{/if}
               <li>✓ {t('di-fields', { fields: summary.fields_changed, count: summary.tracks_changed })}</li>
               <li>✓ {t('di-cues', { count: summary.cues_new })}</li>
@@ -139,6 +144,12 @@
                 <input type="checkbox" bind:checked={overwrite} onchange={read} />
                 <span>{t('di-overwrite')}<small>{t('di-overwrite-hint')}</small></span>
               </label>
+              {#if summary.new > 0}
+                <label class="ow">
+                  <input type="checkbox" bind:checked={copyNew} />
+                  <span>{t('di-copy', { count: summary.new, size: fmt.bytes(summary.new_bytes) })}<small>{t('di-copy-hint')}</small></span>
+                </label>
+              {/if}
               <p class="muted">{t('di-never-writes')}</p>
               <div class="actions">
                 <Button kind="outline" onclick={() => (phase = 'pick')}>{t('di-back')}</Button>

@@ -95,20 +95,23 @@ pub(crate) fn device_import_preview(
 
 /// Importa para a biblioteca as faixas do pendrive que já estão nela: metadados (só o que está
 /// vazio, a menos que `overwrite`), cues, grade e playlists. Tudo no histórico, desfazível.
-/// O plano é refeito aqui, a partir do pendrive como está agora.
+/// O plano é refeito aqui, a partir do pendrive como está agora. Com `copy_new`, copia antes o
+/// áudio das faixas novas para a pasta de músicas da biblioteca (um lote no histórico) e as
+/// importa junto.
 #[tauri::command]
 pub(crate) fn device_import_apply(
     app: AppHandle,
     state: State<'_, AppState>,
     mount: String,
     overwrite: bool,
+    copy_new: bool,
 ) -> IpcResult<Summary> {
     require(&app, FEATURE)?;
     let source = removable_root(&mount)?;
     let now = jiff::Timestamp::now().as_second();
     let mut out = None;
     state.with_db(|c| {
-        out = Some(build_plan(c, &source, overwrite).and_then(|plan| apply(c, &plan, now)));
+        out = Some(import(c, &source, overwrite, copy_new, now));
         Ok(())
     })?;
     match out {
@@ -116,4 +119,22 @@ pub(crate) fn device_import_apply(
         Some(Err(e)) => Err(to_ipc(&e)),
         None => Err(IpcError::no_workspace()),
     }
+}
+
+fn import(
+    c: &mut rusqlite::Connection,
+    source: &djpro_pendrive_guard::RekordboxSource,
+    overwrite: bool,
+    copy_new: bool,
+    now: i64,
+) -> Result<Summary, Error> {
+    let mut plan = build_plan(c, source, overwrite)?;
+    let mut copied = 0;
+    if copy_new && plan.summary().new > 0 {
+        copied = djpro_device_import::copy_new(c, source, &plan, now)?.copied;
+        plan = build_plan(c, source, overwrite)?;
+    }
+    let mut summary = apply(c, &plan, now)?;
+    summary.copied = copied;
+    Ok(summary)
 }

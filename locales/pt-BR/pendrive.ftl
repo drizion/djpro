@@ -269,7 +269,7 @@ dl-warn-does = Abre o pendrive somente para leitura e mostra uma prévia. Depois
 dl-warn-never-title = O que ele nunca faz
 dl-warn-never = Gravar, renomear ou apagar qualquer coisa no pendrive do Rekordbox, nem na biblioteca do Rekordbox do computador. Sobrescrever um cue ou uma grade que você já marcou.
 dl-warn-risk-title = Riscos que ainda existem
-dl-warn-risk = O formato do Rekordbox não é documentado e a leitura ainda não foi conferida com muitos pendrives reais. Faixas que não estão na biblioteca não são importadas nesta versão. As alterações entram em várias ações do histórico, que você desfaz uma a uma.
+dl-warn-risk = O formato do Rekordbox não é documentado e a leitura ainda não foi conferida com muitos pendrives reais. Faixas que não estão na biblioteca só entram se você marcar a opção de copiá-las. As alterações entram em várias ações do histórico, que você desfaz uma a uma.
 dl-warn-ack = Entendi que o recurso é experimental e que o pendrive não é alterado.
 
 di-card-title = Importar pendrive do Rekordbox
@@ -291,8 +291,11 @@ di-tracks = { $count ->
    *[other] { $count } faixas no pendrive
 }
 di-existing = { $count } já estão na sua biblioteca
-di-new = { $count } não estão na biblioteca e não entram agora
-di-new-hint = Trazer faixas novas, com o áudio, ainda não está disponível. Exemplos: { $samples }
+di-new = { $count } não estão na biblioteca
+di-new-hint = Para trazê-las, marque a opção de copiar as faixas novas ({ $size }). Exemplos: { $samples }
+di-copy = Copiar também as { $count } faixas novas para a biblioteca ({ $size })
+di-copy-hint = O áudio vai para uma pasta “Rekordbox - nome do pendrive” dentro da sua pasta de músicas, sem sobrescrever nada, e as faixas entram na biblioteca com cues, grade e playlists. O pendrive não é alterado. Dá para desfazer a cópia pelo histórico.
+di-copied = { $count } faixas copiadas para a biblioteca
 di-no-audio = { $count } sem o arquivo de áudio no pendrive
 di-fields = { $fields } campos vazios preenchidos em { $count } faixas
 di-cues = { $count } cues novos (hot cues, memória e loops)
@@ -308,3 +311,5 @@ di-done = Tudo foi gravado na biblioteca do DJPro e está no histórico. Você p
 di-back = Voltar
 di-again = Ver de novo
 di-open-library = Abrir a biblioteca
+
+history-device-import-copy = Faixas do pendrive do Rekordbox copiadas para a biblioteca: { $count }

@@ -163,14 +163,24 @@ fn preview_then_apply_writes_only_the_library() {
         ws.to_str().unwrap(),
         usb.to_str().unwrap(),
         "--apply",
+        "--copy-new",
     ]);
+    assert!(
+        done.contains("Faixas novas copiadas para a biblioteca: 1"),
+        "{done}"
+    );
     assert!(done.contains("Importado na biblioteca do DJPro"), "{done}");
+    assert!(music.join("Rekordbox - TESTE/Artista/dois.wav").is_file());
     let again = djpro(&[
         "pendrive-import",
         ws.to_str().unwrap(),
         usb.to_str().unwrap(),
     ]);
     assert!(again.contains("0 cues novos"), "{again}");
+    assert!(
+        again.contains("Já estão na biblioteca 2 · novas 0"),
+        "{again}"
+    );
     assert_eq!(snapshot(&usb), before, "o pendrive não pode mudar");
 }
 

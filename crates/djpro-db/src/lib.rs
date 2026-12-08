@@ -19,6 +19,7 @@ pub mod export_profiles;
 pub mod genre_state;
 pub mod genres;
 pub mod history;
+pub mod imported_files;
 pub mod library;
 pub mod manifest;
 pub mod manual_playlists;

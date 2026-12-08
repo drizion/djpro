@@ -461,6 +461,8 @@ export function installMockBackend(): void {
             tracks: 1627,
             existing: 1480,
             new: 142,
+            new_bytes: 1.4e9,
+            copied: cmd === 'device_import_apply' && a.copyNew ? 142 : 0,
             no_audio: 5,
             with_grid: 1620,
             with_warnings: 3,
