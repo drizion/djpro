@@ -15,6 +15,7 @@
   import GenreReview from './lib/screens/GenreReview.svelte';
   import GenreTrain from './lib/screens/GenreTrain.svelte';
   import Integrations from './lib/screens/Integrations.svelte';
+  import DeviceImport from './lib/screens/DeviceImport.svelte';
   import Pendrive from './lib/screens/Pendrive.svelte';
   import Export from './lib/screens/Export.svelte';
   import Conversion from './lib/screens/Conversion.svelte';
@@ -68,6 +69,8 @@
   <Integrations />
 {:else if router.screen === 'pendrive' && workspace.current}
   <Pendrive />
+{:else if router.screen === 'device-import' && workspace.current}
+  <DeviceImport />
 {:else if router.screen === 'export' && workspace.current}
   <Export />
 {:else if router.screen === 'conversion' && workspace.current}

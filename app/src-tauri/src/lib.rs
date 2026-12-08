@@ -201,6 +201,7 @@ pub fn run() {
             rekordbox::rekordbox_export,
             rekordbox::rekordbox_import_preview,
             rekordbox::rekordbox_import_apply,
+            device_import::device_import_list,
             device_import::device_import_preview,
             device_import::device_import_apply,
             cues::cue_list,

@@ -524,6 +524,24 @@ export type ManifestPreview = {
 };
 export type ManifestImported = { changes: ManifestChanges; can_undo: boolean; can_redo: boolean };
 
+/** Importar pendrive do Rekordbox (`src-tauri/src/device_import.rs`, spec §14.2.9, experimental). */
+export type ImportDrive = { mount: string; label: string; filesystem: string; total: number; pdb: boolean; one_library: boolean };
+export type DeviceImportSummary = {
+  tracks: number;
+  existing: number;
+  new: number;
+  no_audio: number;
+  with_grid: number;
+  with_warnings: number;
+  tracks_changed: number;
+  fields_changed: number;
+  cues_new: number;
+  grids_new: number;
+  playlists: number;
+  playlists_new: number;
+  new_samples: string[];
+};
+
 /** Importação do rekordbox.xml (spec §14.2). */
 export type RekordboxImport = {
   total: number;
@@ -904,6 +922,11 @@ export const ipc = {
     invoke<ManifestPreview>('manifest_preview', { path, overwrite }),
   manifestImport: (path: string, overwrite: boolean) =>
     invoke<ManifestImported>('manifest_import', { path, overwrite }),
+  deviceImportList: () => invoke<ImportDrive[]>('device_import_list'),
+  deviceImportPreview: (mount: string, overwrite: boolean) =>
+    invoke<DeviceImportSummary>('device_import_preview', { mount, overwrite }),
+  deviceImportApply: (mount: string, overwrite: boolean) =>
+    invoke<DeviceImportSummary>('device_import_apply', { mount, overwrite }),
   rekordboxImportPreview: (file: string, overwrite: boolean) =>
     invoke<RekordboxImport>('rekordbox_import_preview', { file, overwrite }),
   rekordboxImportApply: (file: string, overwrite: boolean) =>

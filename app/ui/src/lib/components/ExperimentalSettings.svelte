@@ -176,6 +176,7 @@
               {/if}
             {/snippet}
             {#if item.id === 'pendrive'}<p class="where">{t('exp-pendrive-where')}</p>{/if}
+            {#if item.id === 'device_library'}<p class="where">{t('exp-device_library-where')}</p>{/if}
           </Card>
         </div>
       {/each}
@@ -254,20 +255,21 @@
 {/if}
 
 {#if part === 'features' && warning}
+  {@const w = warning === 'device_library' ? 'dl-warn' : 'pd-warn'}
   <div class="backdrop" role="presentation">
-    <div class="dialog" role="dialog" aria-modal="true" aria-label={t('pd-warn-title')}>
+    <div class="dialog" role="dialog" aria-modal="true" aria-label={t(`${w}-title`)}>
       <header>
-        <h2>{t('pd-warn-title')}</h2>
+        <h2>{t(`${w}-title`)}</h2>
         <span class="badge">{t('exp-badge')}</span>
       </header>
-      <p class="muted">{t('pd-warn-intro')}</p>
-      <h3>{t('pd-warn-does-title')}</h3>
-      <p>{t('pd-warn-does')}</p>
-      <h3>{t('pd-warn-never-title')}</h3>
-      <p>{t('pd-warn-never')}</p>
-      <h3>{t('pd-warn-risk-title')}</h3>
-      <p>{t('pd-warn-risk')}</p>
-      <label class="ack"><input type="checkbox" bind:checked={acknowledged} /> {t('pd-warn-ack')}</label>
+      <p class="muted">{t(`${w}-intro`)}</p>
+      <h3>{t(`${w}-does-title`)}</h3>
+      <p>{t(`${w}-does`)}</p>
+      <h3>{t(`${w}-never-title`)}</h3>
+      <p>{t(`${w}-never`)}</p>
+      <h3>{t(`${w}-risk-title`)}</h3>
+      <p>{t(`${w}-risk`)}</p>
+      <label class="ack"><input type="checkbox" bind:checked={acknowledged} /> {t(`${w}-ack`)}</label>
       <footer>
         <Button kind="outline" onclick={() => (warning = null)}>{t('pd-warn-cancel')}</Button>
         <Button kind="primary" disabled={!acknowledged} onclick={confirmWarning}>{t('pd-warn-confirm')}</Button>

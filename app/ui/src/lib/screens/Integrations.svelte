@@ -316,6 +316,18 @@
       </section>
     {/if}
 
+    {#if isExperimentalOn('device_library')}
+      <section class="card main import">
+        <header>
+          <Icon name="export" size={20} />
+          <h2>{t('di-card-title')}</h2>
+          <span class="exp-badge">{t('exp-badge')}</span>
+        </header>
+        <p class="muted">{t('di-card-text')}</p>
+        <Button kind="outline" onclick={() => go('device-import')}>{t('pd-card-open')}</Button>
+      </section>
+    {/if}
+
     <div class="soon">
       {#each list.filter((i) => !i.available) as i (i.id)}
         <section class="card dim">

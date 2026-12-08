@@ -318,7 +318,7 @@ pub fn apply(conn: &mut Connection, plan: &Plan, now: i64) -> Result<Summary, Er
     djpro_db::edit::apply_each(
         conn,
         &edits,
-        "history-rekordbox-device-import",
+        "history-rekordbox-import",
         &origin,
         Some("integrations"),
         now,
