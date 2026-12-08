@@ -26,6 +26,7 @@ djpro-db.workspace = true
 djpro-integrations.workspace = true
 djpro-pendrive.workspace = true
 djpro-pendrive-guard.workspace = true
+djpro-device-import.workspace = true
 djpro-scan.workspace = true
 djpro-tags.workspace = true
 jiff.workspace = true

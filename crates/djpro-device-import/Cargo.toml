@@ -1,0 +1,24 @@
+[package]
+name = "djpro-device-import"
+description = "Importar uma Device Library do Rekordbox (pendrive) para a biblioteca do DJPro: plano (prévia) e aplicação, spec §14.2.9."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+djpro-core.workspace = true
+djpro-db.workspace = true
+djpro-pendrive.workspace = true
+djpro-pendrive-guard.workspace = true
+djpro-scan.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

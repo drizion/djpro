@@ -1,4 +1,4 @@
-//! `djpro pendrive-preview` de ponta a ponta: um pendrive montado pelo compositor, uma biblioteca
+//! `djpro pendrive-import` de ponta a ponta: um pendrive montado pelo compositor, uma biblioteca
 //! escaneada e a prévia dizendo o que já existe e o que é novo, sem gravar nada.
 
 #![allow(clippy::unwrap_used)]
@@ -54,7 +54,8 @@ fn djpro(args: &[&str]) -> String {
 }
 
 #[test]
-fn preview_tells_existing_from_new_and_writes_nothing() {
+#[allow(clippy::too_many_lines)]
+fn preview_then_apply_writes_only_the_library() {
     let dir = tempfile::tempdir().unwrap();
     let music = dir.path().join("musicas");
     wav(&music.join("um.wav"), 3, 440.0);
@@ -144,18 +145,32 @@ fn preview_tells_existing_from_new_and_writes_nothing() {
     let before = snapshot(&usb);
 
     let text = djpro(&[
-        "pendrive-preview",
+        "pendrive-import",
         ws.to_str().unwrap(),
         usb.to_str().unwrap(),
     ]);
-    assert!(text.contains("Pendrive: 2 faixas"), "{text}");
+    assert!(text.contains("2 faixas"), "{text}");
     assert!(
-        text.contains("Já estão na biblioteca 1 · novas 1 · sem áudio no pendrive 0"),
+        text.contains("Já estão na biblioteca 1 · novas 1"),
         "{text}"
     );
-    assert!(text.contains("Com grade 2"), "{text}");
-    assert!(text.contains("1 cues novos em 1 faixas"), "{text}");
+    assert!(text.contains("1 cues novos"), "{text}");
     assert!(text.contains("Nada foi gravado"), "{text}");
+    assert_eq!(snapshot(&usb), before, "o pendrive não pode mudar");
+
+    let done = djpro(&[
+        "pendrive-import",
+        ws.to_str().unwrap(),
+        usb.to_str().unwrap(),
+        "--apply",
+    ]);
+    assert!(done.contains("Importado na biblioteca do DJPro"), "{done}");
+    let again = djpro(&[
+        "pendrive-import",
+        ws.to_str().unwrap(),
+        usb.to_str().unwrap(),
+    ]);
+    assert!(again.contains("0 cues novos"), "{again}");
     assert_eq!(snapshot(&usb), before, "o pendrive não pode mudar");
 }
 
