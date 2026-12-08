@@ -6,8 +6,9 @@
 //! - [`apply`] grava na biblioteca do **DJPro** (nunca no pendrive), cada passo como uma ação do
 //!   histórico (desfazível): metadados, cues, grade e playlists.
 //!
-//! Faixas que ainda não estão na biblioteca **não** entram aqui (precisam do áudio copiado e
-//! escaneado); a prévia só as conta.
+//! Faixas que ainda não estão na biblioteca entram por [`copy_new`], que copia o áudio do pendrive
+//! para uma pasta da biblioteca (nunca sobrescreve) e as registra como uma ação do histórico;
+//! depois disso o plano é refeito e elas passam a ser faixas "que já existem".
 
 use djpro_core::{history::Origin, ids::TrackId};
 use djpro_db::{
@@ -33,6 +34,8 @@ pub enum Error {
     Guard(#[from] ReadOnlyError),
     #[error(transparent)]
     Db(#[from] djpro_db::Error),
+    #[error("a área de trabalho não tem pasta de músicas para receber as faixas novas")]
+    NoDestination,
 }
 
 impl Error {
@@ -43,6 +46,7 @@ impl Error {
             Self::Pendrive(_) => "pendrive-unreadable",
             Self::Guard(e) => e.code(),
             Self::Db(e) => e.code(),
+            Self::NoDestination => "device-import-no-destination",
         }
     }
 }
@@ -54,6 +58,10 @@ pub struct PlanTrack {
     pub device_id: u32,
     pub title: String,
     pub artist: String,
+    /// Caminho do áudio no pendrive (`/Contents/Artista/faixa.mp3`).
+    pub file_path: String,
+    /// Tamanho do áudio no pendrive, se o arquivo existe.
+    pub size: Option<u64>,
     pub kind: Match,
     pub edits: Vec<Edit>,
     pub cues: Vec<NewCue>,
@@ -88,6 +96,10 @@ pub struct Summary {
     pub tracks: usize,
     pub existing: usize,
     pub new: usize,
+    /// Bytes de áudio das faixas novas (o que [`copy_new`] copiaria).
+    pub new_bytes: u64,
+    /// Faixas novas copiadas (só depois de [`copy_new`]).
+    pub copied: usize,
     pub no_audio: usize,
     pub with_grid: usize,
     pub with_warnings: usize,
@@ -122,6 +134,7 @@ impl Plan {
                 }
                 Match::New => {
                     s.new += 1;
+                    s.new_bytes += t.size.unwrap_or(0);
                     if s.new_samples.len() < 5 {
                         s.new_samples.push(format!("{} — {}", t.artist, t.title));
                     }
@@ -265,6 +278,8 @@ pub fn build_plan(
             device_id: m.id,
             title: m.title.clone(),
             artist: m.artist.clone(),
+            file_path: m.file_path.clone(),
+            size,
             kind,
             edits,
             cues,
@@ -409,4 +424,151 @@ fn import_playlists(conn: &mut Connection, plan: &Plan, now: i64) -> Result<(), 
         }
     }
     Ok(())
+}
+
+/// Resultado de [`copy_new`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CopyReport {
+    pub copied: usize,
+    /// Já havia um arquivo igual no destino (não foi copiado de novo).
+    pub already_there: usize,
+    /// Falhas, no formato "caminho: motivo". A faixa fica de fora, as demais seguem.
+    pub failed: Vec<String>,
+}
+
+/// Troca o que o sistema de arquivos não aceita em um nome.
+fn safe_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if "/\\:*?\"<>|".contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim().trim_end_matches('.').trim();
+    if cleaned.is_empty() {
+        "pendrive".into()
+    } else {
+        cleaned.into()
+    }
+}
+
+/// Caminho de destino de uma faixa: a estrutura de `Contents/` do pendrive, dentro de `dir`.
+/// Só aceita componentes normais (um banco adulterado não escapa da pasta).
+fn target_of(dir: &std::path::Path, file_path: &str) -> Option<std::path::PathBuf> {
+    let rel = file_path.trim_start_matches('/');
+    let rel = rel
+        .split_once('/')
+        .filter(|(first, _)| first.eq_ignore_ascii_case("Contents"))
+        .map_or(rel, |(_, rest)| rest);
+    let mut out = dir.to_path_buf();
+    let mut any = false;
+    for part in rel.split('/') {
+        if part.is_empty() || part == "." || part == ".." || part.contains(['\\', ':']) {
+            return None;
+        }
+        out.push(part);
+        any = true;
+    }
+    any.then_some(out)
+}
+
+/// Um nome livre: `faixa.mp3`, `faixa (2).mp3`…
+fn free_name(path: &std::path::Path) -> std::path::PathBuf {
+    if !path.exists() {
+        return path.to_path_buf();
+    }
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    (2..10_000)
+        .map(|n| path.with_file_name(format!("{stem} ({n}){ext}")))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+/// Copia o áudio das faixas **novas** do pendrive para uma pasta da biblioteca
+/// (`<primeira pasta de músicas>/Rekordbox - <nome do pendrive>/…`, com a estrutura de
+/// `Contents/`) e as registra como uma ação `file_op` do histórico (desfazer manda as cópias
+/// para a lixeira). Nunca sobrescreve: nome ocupado ganha ` (2)`, e arquivo igual já no destino
+/// não é copiado de novo.
+///
+/// Depois, refaça o plano ([`build_plan`]): as cópias passam a casar como faixas que já existem.
+///
+/// # Errors
+///
+/// Se a área de trabalho não tiver pasta de músicas, ou o banco recusar o registro. Falha ao
+/// copiar um arquivo não interrompe: entra em [`CopyReport::failed`].
+pub fn copy_new(
+    conn: &mut Connection,
+    source: &RekordboxSource,
+    plan: &Plan,
+    now: i64,
+) -> Result<CopyReport, Error> {
+    let (source_id, root) = djpro_db::relocate::source_roots(conn)?
+        .into_iter()
+        .map(|(id, root)| (id, std::path::PathBuf::from(root)))
+        .find(|(_, root)| root.is_dir())
+        .ok_or(Error::NoDestination)?;
+    let dir = root.join(format!("Rekordbox - {}", safe_name(&plan.device_name)));
+    let mut report = CopyReport::default();
+    let mut items = Vec::new();
+    for t in plan.tracks.iter().filter(|t| t.kind == Match::New) {
+        let fail = |report: &mut CopyReport, why: String| {
+            report.failed.push(format!("{}: {why}", t.file_path));
+        };
+        let (Some(wanted), Ok(from)) =
+            (target_of(&dir, &t.file_path), source.resolve(&t.file_path))
+        else {
+            fail(&mut report, "caminho inválido".into());
+            continue;
+        };
+        if let (Ok(a), Ok(b)) = (std::fs::metadata(&wanted), std::fs::metadata(&from))
+            && a.len() == b.len()
+        {
+            report.already_there += 1;
+            continue;
+        }
+        let target = free_name(&wanted);
+        if let Some(parent) = target.parent()
+            && let Err(e) = std::fs::create_dir_all(parent)
+        {
+            fail(&mut report, e.to_string());
+            continue;
+        }
+        if let Err(e) = std::fs::copy(&from, &target) {
+            // Só o que acabamos de criar.
+            let _ = std::fs::remove_file(&target);
+            fail(&mut report, e.to_string());
+            continue;
+        }
+        if let Some(scanned) = djpro_scan::scan_file(&root, &target) {
+            items.push(djpro_db::imported_files::Copied {
+                source_id,
+                scanned,
+                path: target,
+            });
+            report.copied += 1;
+        } else {
+            let _ = std::fs::remove_file(&target);
+            fail(&mut report, "formato de áudio desconhecido".into());
+        }
+    }
+    let origin = Origin::Integration("rekordbox".into());
+    djpro_db::imported_files::record_copied(
+        conn,
+        &items,
+        "history-device-import-copy",
+        &origin,
+        now,
+    )?;
+    Ok(report)
 }

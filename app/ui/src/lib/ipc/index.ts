@@ -530,6 +530,10 @@ export type DeviceImportSummary = {
   tracks: number;
   existing: number;
   new: number;
+  /** Bytes de áudio das faixas novas. */
+  new_bytes: number;
+  /** Faixas novas copiadas para a biblioteca (só depois de importar). */
+  copied: number;
   no_audio: number;
   with_grid: number;
   with_warnings: number;
@@ -925,8 +929,8 @@ export const ipc = {
   deviceImportList: () => invoke<ImportDrive[]>('device_import_list'),
   deviceImportPreview: (mount: string, overwrite: boolean) =>
     invoke<DeviceImportSummary>('device_import_preview', { mount, overwrite }),
-  deviceImportApply: (mount: string, overwrite: boolean) =>
-    invoke<DeviceImportSummary>('device_import_apply', { mount, overwrite }),
+  deviceImportApply: (mount: string, overwrite: boolean, copyNew: boolean) =>
+    invoke<DeviceImportSummary>('device_import_apply', { mount, overwrite, copyNew }),
   rekordboxImportPreview: (file: string, overwrite: boolean) =>
     invoke<RekordboxImport>('rekordbox_import_preview', { file, overwrite }),
   rekordboxImportApply: (file: string, overwrite: boolean) =>

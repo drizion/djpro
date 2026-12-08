@@ -64,9 +64,9 @@ fn files_of(dir: &Path) -> Vec<(String, u64)> {
     out
 }
 
-#[test]
+/// Biblioteca com `um.wav` e um pendrive com `um.wav` (cópia) e `dois.wav` (novo).
 #[allow(clippy::too_many_lines)]
-fn imports_metadata_cues_grid_and_playlists_and_undoes() {
+fn fixture() -> (tempfile::TempDir, rusqlite::Connection, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let music = dir.path().join("musicas");
     wav(&music.join("um.wav"), 440.0);
@@ -154,6 +154,14 @@ fn imports_metadata_cues_grid_and_playlists_and_undoes() {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::copy(&c.from, p).unwrap();
     }
+    (dir, conn, usb)
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn imports_metadata_cues_grid_and_playlists_and_undoes() {
+    let (dir, mut conn, usb) = fixture();
+    let _keep = &dir;
     let before = files_of(&usb);
 
     let source = djpro_pendrive_guard::open_readonly(&usb).unwrap();
@@ -200,4 +208,47 @@ fn imports_metadata_cues_grid_and_playlists_and_undoes() {
     // O histórico desfaz (a última ação é a criação das playlists).
     let undone = djpro_db::edit::undo(&mut conn, 2_000).unwrap();
     assert!(undone.is_some());
+}
+
+#[test]
+fn copies_new_tracks_into_the_library_then_imports_everything() {
+    let (dir, mut conn, usb) = fixture();
+    let before = files_of(&usb);
+    let source = djpro_pendrive_guard::open_readonly(&usb).unwrap();
+    let plan = djpro_device_import::build_plan(&conn, &source, false).unwrap();
+    let s = plan.summary();
+    assert_eq!((s.existing, s.new), (1, 1));
+    assert!(s.new_bytes > 100_000, "{}", s.new_bytes);
+
+    let report = djpro_device_import::copy_new(&mut conn, &source, &plan, 1_000).unwrap();
+    assert_eq!((report.copied, report.already_there), (1, 0));
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    let copied = dir.path().join("musicas/Rekordbox - SHOW/Artista/dois.wav");
+    assert!(copied.is_file(), "a cópia vai para a pasta da biblioteca");
+    assert_eq!(files_of(&usb), before, "copiar não altera o pendrive");
+    let ops: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM file_op WHERE op = 'create'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(ops, 1, "uma cópia registrada no histórico");
+
+    // Refeito o plano, a cópia já é uma faixa da biblioteca e entra com cues e playlists.
+    let plan = djpro_device_import::build_plan(&conn, &source, false).unwrap();
+    let s = plan.summary();
+    assert_eq!((s.existing, s.new), (2, 0));
+    djpro_device_import::apply(&mut conn, &plan, 2_000).unwrap();
+    let rows = djpro_db::export::tracks(&conn, None).unwrap();
+    assert_eq!(rows.len(), 2);
+    let lists = djpro_db::manual_playlists::list(&conn).unwrap();
+    assert_eq!(
+        lists.iter().find(|p| p.name == "Abertura").unwrap().count,
+        2
+    );
+
+    // Rodar de novo não copia nada: o arquivo igual já está lá.
+    let again = djpro_device_import::copy_new(&mut conn, &source, &plan, 3_000).unwrap();
+    assert_eq!((again.copied, again.already_there), (0, 0));
 }

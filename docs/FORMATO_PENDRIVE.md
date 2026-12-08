@@ -167,3 +167,9 @@ mesmo tamanho e hash rápido igual; sem hash na biblioteca, nome e tamanho. Mesm
 com hashes diferentes é faixa nova. Faixa sem o áudio no pendrive não entra. Os cues novos são
 os que `djpro_db::cues::missing` considera ausentes (hot cue de slot livre; memória sem outra a
 menos de 50 ms); só os hot cues A a H cabem. A prévia não grava nada, nem no pendrive.
+
+`djpro pendrive-import --apply --copy-new` (e o botão "Copiar também as faixas novas") copia o áudio
+das faixas que a biblioteca não tem para `<primeira pasta de músicas>/Rekordbox - <pendrive>/`
+(estrutura de `Contents/`, nunca sobrescreve), registra o lote como `file_op` e refaz o plano: as
+cópias passam a casar como faixas existentes e recebem metadados, cues, grade e playlists. As
+ondas e a análise do Rekordbox não são reaproveitadas: o DJPro recalcula as dele.

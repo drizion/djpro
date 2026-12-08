@@ -80,6 +80,10 @@ enum Command {
         overwrite: bool,
         #[arg(long)]
         apply: bool,
+        /// Com --apply, copia também o áudio das faixas novas para a pasta de músicas da
+        /// biblioteca (`Rekordbox - <pendrive>/`) e importa tudo. Nunca sobrescreve.
+        #[arg(long)]
+        copy_new: bool,
     },
     /// Lista as fontes (pastas) da área de trabalho com seus números.
     Sources { file: PathBuf },
@@ -152,7 +156,8 @@ fn main() -> Result<()> {
             pendrive,
             overwrite,
             apply,
-        } => pendrive_import(&file, &pendrive, overwrite, apply)?,
+            copy_new,
+        } => pendrive_import(&file, &pendrive, overwrite, apply, copy_new)?,
         Command::Sources { file } => sources(&file)?,
         Command::ExportManifest { file, out } => export_manifest(&file, &out)?,
         Command::ImportManifest {
@@ -342,12 +347,13 @@ fn pendrive_import(
     root: &std::path::Path,
     overwrite: bool,
     apply: bool,
+    copy_new: bool,
 ) -> Result<()> {
     let source = djpro_pendrive_guard::open_readonly(root)
         .map_err(|e| anyhow::anyhow!("não abri o pendrive ({}): {e}", e.code()))?;
     let ws = Workspace::open(file)?;
     let mut conn = djpro_db::open(&ws.cache_dir())?;
-    let plan = djpro_device_import::build_plan(&conn, &source, overwrite)
+    let mut plan = djpro_device_import::build_plan(&conn, &source, overwrite)
         .map_err(|e| anyhow::anyhow!("{} ({})", e, e.code()))?;
     let s = plan.summary();
     out(&format!(
@@ -355,8 +361,11 @@ fn pendrive_import(
         plan.device_name, s.tracks, s.playlists, plan.source
     ));
     out(&format!(
-        "Já estão na biblioteca {} · novas {} (não entram agora) · sem áudio no pendrive {}",
-        s.existing, s.new, s.no_audio
+        "Já estão na biblioteca {} · novas {} ({} MB de áudio; entram com --copy-new) · sem áudio no pendrive {}",
+        s.existing,
+        s.new,
+        s.new_bytes / 1_000_000,
+        s.no_audio
     ));
     out(&format!(
         "Com grade {} · com aviso na análise {} · {} campos em {} faixas · {} cues novos · {} grades novas",
@@ -370,6 +379,22 @@ fn pendrive_import(
         return Ok(());
     }
     let now = jiff::Timestamp::now().as_second();
+    if copy_new && s.new > 0 {
+        let r = djpro_device_import::copy_new(&mut conn, &source, &plan, now)
+            .map_err(|e| anyhow::anyhow!("{} ({})", e, e.code()))?;
+        out(&format!(
+            "Faixas novas copiadas para a biblioteca: {} · já estavam lá: {} · falhas: {}",
+            r.copied,
+            r.already_there,
+            r.failed.len()
+        ));
+        for f in &r.failed {
+            out(&format!("  falhou: {f}"));
+        }
+        // Refaz o plano: as cópias agora são faixas da biblioteca.
+        plan = djpro_device_import::build_plan(&conn, &source, overwrite)
+            .map_err(|e| anyhow::anyhow!("{} ({})", e, e.code()))?;
+    }
     djpro_device_import::apply(&mut conn, &plan, now)
         .map_err(|e| anyhow::anyhow!("{} ({})", e, e.code()))?;
     out("Importado na biblioteca do DJPro (desfaça pelo histórico). O pendrive não foi alterado.");
