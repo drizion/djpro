@@ -471,10 +471,10 @@ mod tests {
             .iter()
             .map(|p| p.id)
             .collect();
-        assert!(!ids.is_empty());
+        assert_ne!(ids.len(), 0);
         let a = reject_recorded(&mut conn, &ids, 10).unwrap().unwrap();
         assert_eq!(a.description_key, "history-suggestion-reject");
-        assert!(pending(&conn, Field::Bpm, 0.0, None).unwrap().is_empty());
+        assert_eq!(pending(&conn, Field::Bpm, 0.0, None).unwrap().len(), 0);
         // Recusar de novo não registra nada: já não estão pendentes.
         assert!(reject_recorded(&mut conn, &ids, 11).unwrap().is_none());
         undo(&mut conn, 12).unwrap().unwrap();
@@ -483,7 +483,7 @@ mod tests {
             ids.len()
         );
         redo(&mut conn, 13).unwrap().unwrap();
-        assert!(pending(&conn, Field::Bpm, 0.0, None).unwrap().is_empty());
+        assert_eq!(pending(&conn, Field::Bpm, 0.0, None).unwrap().len(), 0);
     }
 
     fn sug(value: &str, confidence: f32) -> NewSuggestion<'static> {
