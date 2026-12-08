@@ -21,6 +21,7 @@ pub mod genres;
 pub mod history;
 pub mod library;
 pub mod manifest;
+pub mod manual_playlists;
 pub mod playlists;
 pub mod query;
 pub mod relocate;
@@ -72,6 +73,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/006_capa.sql")),
         M::up(include_str!("../migrations/007_perfis_exportacao.sql")),
         M::up(include_str!("../migrations/008_genero_estado.sql")),
+        M::up(include_str!("../migrations/009_playlists_pastas.sql")),
     ])
 }
 

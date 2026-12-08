@@ -537,6 +537,10 @@ fn replay(tx: &Transaction<'_>, action: i64, back: bool, now: i64) -> Result<Vec
             crate::export_profiles::replay_change(tx, id, old.as_deref(), new.as_deref(), back)?;
             continue;
         }
+        if entity == "playlist" && field == crate::manual_playlists::FIELD {
+            crate::manual_playlists::replay_change(tx, id, old.as_deref(), new.as_deref(), back)?;
+            continue;
+        }
         if entity == "playlist" {
             crate::playlists::replay_change(tx, id, old.as_deref(), new.as_deref(), back)?;
             continue;
