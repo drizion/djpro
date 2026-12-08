@@ -13,6 +13,7 @@ use lofty::{
     config::WriteOptions,
     file::{AudioFile, FileType, TaggedFile, TaggedFileExt},
     prelude::{Accessor, ItemKey},
+    probe::Probe,
     tag::{
         Tag, TagType,
         items::popularimeter::{Popularimeter, StarRating},
@@ -296,39 +297,143 @@ pub fn write_id3v23(path: &Path, w: &TagWrite) -> Result<bool, Error> {
 }
 
 fn write_with(path: &Path, w: &TagWrite, options: WriteOptions) -> Result<bool, Error> {
-    let name = path.display().to_string();
-    let mut tagged = lofty::read_from_path(path).map_err(|source| Error::Read {
-        path: name.clone(),
-        source,
-    })?;
-    let kind = preferred_type(&tagged);
-    if tagged.tag(kind).is_none() {
-        tagged.insert_tag(Tag::new(kind));
-    }
-    let tag = tagged.tag_mut(kind).ok_or(Error::NoTag)?;
-    let before = tag_data(tag);
-    apply(tag, w);
-    let artwork_changed = artwork::apply(tag, &w.artwork);
-    if !artwork_changed && tag_data(tag) == before {
-        return Ok(false);
-    }
+    load(path)?.write_with(w, options)
+}
 
-    let tmp = temp_path(path);
+/// Arquivos maiores que isto não vão inteiros para a memória: a gravação usa uma cópia em
+/// disco, como antes.
+const MAX_IN_MEMORY: u64 = 256 * 1024 * 1024;
+
+/// Um arquivo lido **uma vez** (spec §13.5): as tags originais para o backup e o conteúdo na
+/// memória para a gravação, sem voltar ao disco para ler de novo.
+pub struct Loaded {
+    path: PathBuf,
+    /// O arquivo inteiro; `None` se grande demais para a memória.
+    bytes: Option<Vec<u8>>,
+    tagged: TaggedFile,
+    original: TagData,
+}
+
+/// Lê o arquivo (inteiro, se couber na memória) e as tags que ele tem hoje.
+///
+/// # Errors
+/// Arquivo ilegível ou em formato desconhecido.
+pub fn load(path: &Path) -> Result<Loaded, Error> {
+    load_limited(path, MAX_IN_MEMORY)
+}
+
+fn load_limited(path: &Path, max_in_memory: u64) -> Result<Loaded, Error> {
+    let name = path.display().to_string();
     let io = |source| Error::Io {
         path: name.clone(),
         source,
     };
-    std::fs::copy(path, &tmp).map_err(io)?;
-    let saved = tagged.save_to_path(&tmp, options);
-    if let Err(source) = saved {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(Error::Write { path: name, source });
+    let read_err = |source| Error::Read {
+        path: name.clone(),
+        source,
+    };
+    let big = std::fs::metadata(path).map_err(io)?.len() > max_in_memory;
+    let (bytes, tagged) = if big {
+        (None, lofty::read_from_path(path).map_err(read_err)?)
+    } else {
+        let bytes = std::fs::read(path).map_err(io)?;
+        let mut probe = Probe::new(std::io::Cursor::new(bytes.as_slice()));
+        probe = match FileType::from_path(path) {
+            Some(t) => probe.set_file_type(t),
+            None => probe.guess_file_type().map_err(|e| read_err(e.into()))?,
+        };
+        let tagged = probe.read().map_err(read_err)?;
+        (Some(bytes), tagged)
+    };
+    let original = tagged
+        .tag(preferred_type(&tagged))
+        .or_else(|| tagged.primary_tag())
+        .or_else(|| tagged.first_tag())
+        .map(tag_data)
+        .unwrap_or_default();
+    Ok(Loaded {
+        path: path.to_owned(),
+        bytes,
+        tagged,
+        original,
+    })
+}
+
+impl std::fmt::Debug for Loaded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Loaded")
+            .field("path", &self.path)
+            .field("in_memory", &self.bytes.is_some())
+            .finish_non_exhaustive()
     }
-    if let Err(e) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(io(e));
+}
+
+impl Loaded {
+    /// As tags que o arquivo tinha ao ser lido (o que o backup guarda).
+    #[must_use]
+    pub fn original(&self) -> &TagData {
+        &self.original
     }
-    Ok(true)
+
+    /// Grava `w`. Devolve `false` (sem tocar no arquivo) se nada mudaria.
+    ///
+    /// # Errors
+    /// Os mesmos de [`write`].
+    pub fn write(self, w: &TagWrite) -> Result<bool, Error> {
+        self.write_with(w, WriteOptions::default())
+    }
+
+    fn write_with(mut self, w: &TagWrite, options: WriteOptions) -> Result<bool, Error> {
+        let name = self.path.display().to_string();
+        let kind = preferred_type(&self.tagged);
+        if self.tagged.tag(kind).is_none() {
+            self.tagged.insert_tag(Tag::new(kind));
+        }
+        let tag = self.tagged.tag_mut(kind).ok_or(Error::NoTag)?;
+        let before = tag_data(tag);
+        apply(tag, w);
+        let artwork_changed = artwork::apply(tag, &w.artwork);
+        if !artwork_changed && tag_data(tag) == before {
+            return Ok(false);
+        }
+
+        let tmp = temp_path(&self.path);
+        let io = |source| Error::Io {
+            path: name.clone(),
+            source,
+        };
+        let saved = match self.bytes {
+            // Lido uma vez: a tag é aplicada na memória e o resultado vai ao disco uma vez.
+            Some(bytes) => {
+                let mut cursor = std::io::Cursor::new(bytes);
+                self.tagged
+                    .save_to(&mut cursor, options)
+                    .map_err(|source| Error::Write {
+                        path: name.clone(),
+                        source,
+                    })
+                    .and_then(|()| std::fs::write(&tmp, cursor.into_inner()).map_err(io))
+            }
+            // Grande demais para a memória: copia em disco e grava na cópia.
+            None => std::fs::copy(&self.path, &tmp).map_err(io).and_then(|_| {
+                self.tagged
+                    .save_to_path(&tmp, options)
+                    .map_err(|source| Error::Write {
+                        path: name.clone(),
+                        source,
+                    })
+            }),
+        };
+        if let Err(e) = saved {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        if let Err(e) = std::fs::rename(&tmp, &self.path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(io(e));
+        }
+        Ok(true)
+    }
 }
 
 fn temp_path(path: &Path) -> PathBuf {
@@ -512,6 +617,42 @@ mod tests {
         let back: TagData = serde_json::from_str(&json).unwrap();
         write(&p, &TagWrite::from(&back)).unwrap();
         assert_eq!(read(&p).unwrap().tags, original);
+    }
+
+    #[test]
+    fn loaded_gives_the_original_tags_and_writes_the_same_tags_in_memory_or_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = wav(dir.path(), "a.wav");
+        let b = wav(dir.path(), "b.wav");
+        write(&a, &full()).unwrap();
+        std::fs::copy(&a, &b).unwrap();
+        let new = TagWrite {
+            title: Some("Outro".into()),
+            bpm: Some(140.0),
+            ..full()
+        };
+
+        let in_memory = load_limited(&a, u64::MAX).unwrap();
+        let on_disk = load_limited(&b, 0).unwrap();
+        assert!(in_memory.bytes.is_some() && on_disk.bytes.is_none());
+        assert_eq!(in_memory.original(), &read(&a).unwrap().tags);
+        assert_eq!(on_disk.original(), in_memory.original());
+
+        assert!(in_memory.write(&new).unwrap());
+        assert!(on_disk.write(&new).unwrap());
+        // A ordem dos quadros ID3 muda de uma gravação para outra (é do lofty), então o que se
+        // compara são o tamanho e as tags lidas de volta.
+        assert_eq!(
+            std::fs::read(&a).unwrap().len(),
+            std::fs::read(&b).unwrap().len()
+        );
+        assert_eq!(read(&a).unwrap().tags, read(&b).unwrap().tags);
+        assert_eq!(read(&a).unwrap().tags.title.as_deref(), Some("Outro"));
+        assert!(!temp_path(&a).exists() && !temp_path(&b).exists());
+        // Nada a mudar: não toca no arquivo.
+        let before = std::fs::read(&a).unwrap();
+        assert!(!load(&a).unwrap().write(&new).unwrap());
+        assert_eq!(std::fs::read(&a).unwrap(), before);
     }
 
     #[test]
