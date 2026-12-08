@@ -578,7 +578,12 @@ mod tests {
         .unwrap();
         assert_eq!(got.tracks.len(), 1);
         assert!(got.tracks[0].grid.is_none());
-        assert!(!got.tracks[0].warnings.is_empty());
+        assert!(
+            got.tracks[0]
+                .warnings
+                .iter()
+                .any(|w| w.contains("ANLZ0000"))
+        );
         let none = read_library(&mut |_| Err(std::io::ErrorKind::NotFound.into()));
         assert!(matches!(none, Err(crate::reader::ReadError::NoDatabase)));
     }
