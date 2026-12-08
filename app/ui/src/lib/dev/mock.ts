@@ -453,6 +453,25 @@ export function installMockBackend(): void {
         case 'pendrive_key_import':
           mockKey = String(a.text);
           return { fingerprint: 'B01D-44E7', created: '2026-12-06', pendrives: 0 };
+        case 'device_import_list':
+          return [{ mount: 'G:/', label: 'XDJ-BACKUP', filesystem: 'exFAT', total: 119e9, pdb: true, one_library: true }];
+        case 'device_import_preview':
+        case 'device_import_apply':
+          return {
+            tracks: 1627,
+            existing: 1480,
+            new: 142,
+            no_audio: 5,
+            with_grid: 1620,
+            with_warnings: 3,
+            tracks_changed: a.overwrite ? 412 : 233,
+            fields_changed: a.overwrite ? 905 : 388,
+            cues_new: 3105,
+            grids_new: 211,
+            playlists: 24,
+            playlists_new: 25,
+            new_samples: ['Kerri Chandler — Rain', 'Moodymann — Shades of Jae', 'Floating Points — Silhouettes'],
+          };
         case 'pendrive_list':
           return mockDrives;
         case 'pendrive_prepare': {

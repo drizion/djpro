@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 use djpro_device_import::{Error, Summary, apply, build_plan};
+use serde::Serialize;
 use sysinfo::Disks;
 use tauri::{AppHandle, State};
 
@@ -15,6 +16,7 @@ use crate::{
     error::{IpcError, IpcResult},
     pendrive::require,
     state::AppState,
+    usb_disk,
 };
 
 const FEATURE: &str = "device_library";
@@ -24,18 +26,49 @@ fn to_ipc(e: &Error) -> IpcError {
     IpcError::new(e.code(), &e.to_string())
 }
 
-/// Só volumes que o sistema lista como removíveis: nunca um caminho qualquer vindo da UI.
+/// Só volumes que o sistema oferece como pendrive (removíveis ou USB): nunca um caminho
+/// qualquer vindo da UI.
 fn removable_root(mount: &str) -> IpcResult<djpro_pendrive_guard::RekordboxSource> {
     let root = PathBuf::from(mount);
     let disks = Disks::new_with_refreshed_list();
-    if !disks
-        .list()
-        .iter()
-        .any(|d| d.is_removable() && d.mount_point() == root)
-    {
-        return Err(IpcError::not_found("o pendrive não está mais conectado"));
-    }
+    usb_disk::find(&disks, &root)
+        .ok_or_else(|| IpcError::not_found("o pendrive não está mais conectado"))?;
     djpro_pendrive_guard::open_readonly(&root).map_err(|e| to_ipc(&e.into()))
+}
+
+/// Um pendrive com biblioteca do Rekordbox que dá para importar.
+#[derive(Debug, Serialize)]
+pub(crate) struct ImportDrive {
+    mount: String,
+    label: String,
+    filesystem: String,
+    total: u64,
+    /// Tem `export.pdb` e/ou `exportLibrary.db`.
+    pdb: bool,
+    one_library: bool,
+}
+
+/// Lista os pendrives conectados que têm uma biblioteca do Rekordbox. Só lê: não abre nenhum
+/// arquivo além de conferir se as pastas existem.
+#[tauri::command]
+pub(crate) fn device_import_list(app: AppHandle) -> IpcResult<Vec<ImportDrive>> {
+    require(&app, FEATURE)?;
+    let disks = Disks::new_with_refreshed_list();
+    Ok(usb_disk::candidates(&disks)
+        .into_iter()
+        .filter_map(|d| {
+            let src = djpro_pendrive_guard::open_readonly(d.mount_point()).ok()?;
+            let f = src.formats();
+            Some(ImportDrive {
+                mount: d.mount_point().to_string_lossy().into_owned(),
+                label: d.name().to_string_lossy().into_owned(),
+                filesystem: d.file_system().to_string_lossy().into_owned(),
+                total: d.total_space(),
+                pdb: f.pdb,
+                one_library: f.one_library,
+            })
+        })
+        .collect())
 }
 
 /// Mostra o que a importação faria, sem gravar nada (nem no pendrive, nem na biblioteca).
