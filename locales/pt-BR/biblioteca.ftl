@@ -1004,6 +1004,20 @@ history-smart-create = Lista inteligente criada: { $name }
 history-smart-rename = Lista inteligente renomeada: { $name }
 history-smart-update = Filtro da lista inteligente atualizado: { $name }
 history-smart-delete = Lista inteligente apagada: { $name }
+history-playlist-create = Playlist criada: { $name }
+history-playlist-folder-create = Pasta de playlists criada: { $name }
+history-playlist-rename = Playlist renomeada: { $name }
+history-playlist-move = Playlist movida: { $name }
+history-playlist-delete = Playlist apagada: { $name }
+history-playlist-add = { $count ->
+    [one] 1 faixa adicionada à playlist { $name }
+   *[other] { $count } faixas adicionadas à playlist { $name }
+}
+history-playlist-remove = { $count ->
+    [one] 1 faixa tirada da playlist { $name }
+   *[other] { $count } faixas tiradas da playlist { $name }
+}
+history-playlist-reorder = Faixas reordenadas na playlist { $name }
 
 # Famílias e estilos de gênero (spec §11.2.4): "Funk" é a família e "Bruxaria", "Berimbau" são estilos.
 
