@@ -15,7 +15,7 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering},
@@ -23,14 +23,14 @@ use std::{
 
 use djpro_analysis::bpm::{self, BpmConfig};
 use djpro_core::jobs::{CancelToken, JobProgress};
-use djpro_db::{cues as db_cues, export};
+use djpro_db::{cues as db_cues, export, manual_playlists};
 use djpro_pendrive::{
     anlz::BeatGrid,
     compose::{AudioCopy, ComposeInput, ComposeTrack, ComposedFile, RenamedAudio, compose},
     cues::Cue as PdCue,
     model::{ExportTrack, KEYS},
     mp3,
-    playlists::{self, FolderTrack},
+    playlists::{self, FolderTrack, ManualItem},
     waveform::WaveformBuilder,
 };
 use djpro_pendrive_guard::{
@@ -442,6 +442,8 @@ struct Collected {
     tracks: Vec<ComposeTrack>,
     /// Caminho relativo à fonte de cada faixa de `tracks` (mesma ordem), para as playlists.
     rels: Vec<String>,
+    /// Id no banco de cada faixa de `tracks` (mesma ordem), para ligar as playlists manuais.
+    db_ids: Vec<i64>,
     skipped: usize,
     reused: usize,
 }
@@ -514,6 +516,7 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
     }
     let mut tracks = Vec::with_capacity(total);
     let mut rels = Vec::with_capacity(total);
+    let mut db_ids = Vec::with_capacity(total);
     let (mut skipped, mut reused) = (0, 0);
     for (row, item) in rows.iter().zip(built) {
         match item {
@@ -521,6 +524,7 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
                 reused += usize::from(cached);
                 tracks.push(t);
                 rels.push(row.rel_path.clone());
+                db_ids.push(row.id.0);
             }
             None => skipped += 1,
         }
@@ -528,9 +532,46 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
     Ok(Some(Collected {
         tracks,
         rels,
+        db_ids,
         skipped,
         reused,
     }))
+}
+
+/// Playlists e pastas que o DJ criou no DJPro, com as faixas trocadas pelos ids do pendrive.
+/// Faixas que ficaram de fora da exportação (ilegíveis, por exemplo) somem da playlist.
+fn manual_items(
+    app: &AppHandle,
+    tracks: &[ComposeTrack],
+    db_ids: &[i64],
+) -> Result<Vec<ManualItem>, IpcError> {
+    let export_id: HashMap<i64, u32> = db_ids
+        .iter()
+        .copied()
+        .zip(tracks.iter().map(|t| t.meta.id))
+        .collect();
+    app.state::<AppState>().with_db(|c| {
+        manual_playlists::list(c)?
+            .into_iter()
+            .map(|p| {
+                let track_ids = if p.is_folder {
+                    Vec::new()
+                } else {
+                    manual_playlists::track_ids(c, p.id)?
+                        .into_iter()
+                        .filter_map(|t| export_id.get(&t).copied())
+                        .collect()
+                };
+                Ok(ManualItem {
+                    id: p.id,
+                    parent_id: p.parent_id,
+                    name: p.name,
+                    is_folder: p.is_folder,
+                    track_ids,
+                })
+            })
+            .collect()
+    })
 }
 
 /// O que o plano deve deixar no pendrive: arquivos gerados e cópias de áudio.
@@ -567,6 +608,7 @@ fn make_plan(
     let Some(Collected {
         tracks,
         rels,
+        db_ids,
         skipped,
         reused,
     }) = collect_tracks(app, cancel)?
@@ -581,7 +623,10 @@ fn make_plan(
             rel_path,
         })
         .collect();
-    let playlists = playlists::from_folders(ALL_PLAYLIST, &folder_tracks);
+    let playlists = playlists::with_manual(
+        playlists::from_folders(ALL_PLAYLIST, &folder_tracks),
+        &manual_items(app, &tracks, &db_ids)?,
+    );
     // Arquivos do DJ em `Contents/`: nenhum áudio cai em cima deles (sufixo (2)).
     let reserved_paths = foreign_audio(&vol.root, &key).map_err(|e| plan_failed(&e))?;
     let track_count = tracks.len();

@@ -549,6 +549,57 @@ mod tests {
         }
     }
 
+    #[test]
+    fn manual_playlists_keep_order_and_survive_both_databases() {
+        use crate::playlists::{FolderTrack, ManualItem};
+        let mut input = input_with(vec![
+            track(1, "A", "C:/x/um.mp3"),
+            track(2, "B", "C:/y/dois.mp3"),
+        ]);
+        let item = |id, parent, name: &str, folder, tracks: &[u32]| ManualItem {
+            id,
+            parent_id: parent,
+            name: name.into(),
+            is_folder: folder,
+            track_ids: tracks.to_vec(),
+        };
+        input.playlists = crate::playlists::with_manual(
+            crate::playlists::from_folders(
+                "DJPro",
+                &[FolderTrack {
+                    id: 1,
+                    rel_path: "um.mp3",
+                }],
+            ),
+            &[
+                item(1, None, "Sets", true, &[]),
+                item(2, Some(1), "Sexta à noite", false, &[2, 1]),
+                item(3, None, "Vazia", false, &[]),
+            ],
+        );
+        let c = compose(&input).unwrap();
+        let pdb = crate::pdb::library::read_export_pdb(files(&c, "PIONEER/rekordbox/export.pdb"))
+            .unwrap()
+            .to_export_library();
+        let one = crate::onelibrary::db::read_export_library(files(
+            &c,
+            "PIONEER/rekordbox/exportLibrary.db",
+        ))
+        .unwrap();
+        for lib in [pdb, one] {
+            assert_eq!(lib.playlists.len(), input.playlists.len());
+            let sets = lib.playlists.iter().find(|p| p.name == "Sets").unwrap();
+            let friday = lib
+                .playlists
+                .iter()
+                .find(|p| p.name == "Sexta à noite")
+                .unwrap();
+            assert_eq!(friday.parent_id, sets.id);
+            assert_eq!(friday.track_ids, vec![2, 1], "a ordem do DJ é mantida");
+            assert!(lib.playlists.iter().any(|p| p.name == "Vazia"));
+        }
+    }
+
     fn files<'a>(c: &'a Composed, path: &str) -> &'a [u8] {
         &c.files.iter().find(|f| f.path == path).unwrap().bytes
     }
