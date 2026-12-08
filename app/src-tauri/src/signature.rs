@@ -375,51 +375,105 @@ mod tests {
         assert!(seen < 12, "analisou {seen} de 12 mesmo cancelado");
     }
 
-    /// Benchmark manual (spec §13.5): faixas/s do passe de assinatura em várias configurações,
-    /// contra o jeito antigo (todos os núcleos lendo do disco ao mesmo tempo).
+    /// Benchmark manual (spec §13.5): faixas/s e MB/s do passe de assinatura em várias
+    /// configurações, contra o jeito antigo (todos os núcleos lendo do disco ao mesmo tempo).
     /// `cargo test -p djpro-app --release -- --ignored --nocapture bench_assinatura`
-    /// Defina `DJPRO_BENCH_DIR` para medir numa biblioteca real (por exemplo, num HD USB).
+    ///
+    /// Variáveis (só leitura na pasta medida):
+    /// - `DJPRO_BENCH_DIR`: pasta com as músicas (por exemplo, num HD USB). Sem ela, usa WAVs
+    ///   sintéticos numa pasta temporária;
+    /// - `DJPRO_BENCH_COUNT`: arquivos por configuração (padrão 40);
+    /// - `DJPRO_BENCH_SKIP`: arquivos a pular no começo da pasta (padrão 0), para repetir a
+    ///   medição em outras faixas;
+    /// - `DJPRO_BENCH_REVERSE`: se definida, roda as configurações na ordem inversa.
+    ///
+    /// Cada configuração recebe uma fatia diferente e sem sobreposição (ordenada por nome), para
+    /// que todas leiam o disco a frio e o cache do sistema não invalide a comparação.
     #[test]
     #[ignore = "benchmark manual"]
     fn bench_assinatura() {
-        let tmp = tempfile::tempdir().unwrap();
-        let lib: Vec<(TrackId, PathBuf)> = if let Some(dir) = std::env::var_os("DJPRO_BENCH_DIR") {
-            let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-                .unwrap()
-                .filter_map(|e| e.ok().map(|e| e.path()))
-                .filter(|p| p.is_file())
-                .collect();
-            files.sort();
-            files
-                .into_iter()
-                .zip(1..)
-                .map(|(p, i)| (TrackId(i), p))
-                .collect()
-        } else {
-            library(tmp.path(), 40, 30)
+        let env_num = |name: &str, default: usize| {
+            std::env::var(name)
+                .ok()
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(default)
         };
-        let n = lib.len();
-        let bytes: u64 = lib
-            .iter()
-            .filter_map(|(_, p)| std::fs::metadata(p).ok())
-            .map(|m| m.len())
-            .sum();
         let auto = workers::worker_count();
-        println!("{n} faixas, {} MB, {auto} workers automáticos", bytes >> 20);
+        // Configuração: (nome, workers, leitores); `None` = jeito antigo.
+        let mut configs: Vec<(String, Option<(usize, usize)>)> = vec![
+            ("antigo (par_iter, do disco)".into(), None),
+            ("novo 1 worker x 1 leitor".into(), Some((1, 1))),
+            (format!("novo {auto} workers x 1 leitor"), Some((auto, 1))),
+            (format!("novo {auto} workers x 2 leitores"), Some((auto, 2))),
+            (format!("novo {auto} workers x 4 leitores"), Some((auto, 4))),
+        ];
+        if std::env::var_os("DJPRO_BENCH_REVERSE").is_some() {
+            configs.reverse();
+        }
 
-        let t = Instant::now();
-        lib.par_iter().for_each(|(_, p)| {
-            let _ = djpro_audio::analyze_file(p);
-        });
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut files, count): (Vec<PathBuf>, usize) =
+            if let Some(dir) = std::env::var_os("DJPRO_BENCH_DIR") {
+                let audio = ["mp3", "flac", "wav", "m4a", "aiff", "aif", "ogg"];
+                let files = std::fs::read_dir(dir)
+                    .unwrap()
+                    .filter_map(|e| e.ok().map(|e| e.path()))
+                    .filter(|p| {
+                        p.is_file()
+                            && !p
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .is_some_and(|n| n.starts_with("._"))
+                            && p.extension()
+                                .and_then(|e| e.to_str())
+                                .is_some_and(|e| audio.contains(&e.to_lowercase().as_str()))
+                    })
+                    .collect();
+                (files, env_num("DJPRO_BENCH_COUNT", 40))
+            } else {
+                let n = env_num("DJPRO_BENCH_COUNT", 40);
+                let lib = library(tmp.path(), (n * configs.len()) as u32, 30);
+                (lib.into_iter().map(|(_, p)| p).collect(), n)
+            };
+        files.sort();
+        let files: Vec<PathBuf> = files
+            .into_iter()
+            .skip(env_num("DJPRO_BENCH_SKIP", 0))
+            .collect();
+        let count = count.min(files.len() / configs.len());
+        assert!(count > 0, "poucos arquivos para {} fatias", configs.len());
         println!(
-            "antigo (par_iter, todos os núcleos, do disco): {:?}",
-            t.elapsed()
+            "{count} arquivos por configuração ({} fatias sem sobreposição), {auto} workers automáticos",
+            configs.len()
         );
 
-        for (w, r) in [(1, 1), (auto, 1), (auto, 2), (auto, 4)] {
+        for (k, (name, cfg)) in configs.iter().enumerate() {
+            let slice: Vec<(TrackId, PathBuf)> = files[k * count..(k + 1) * count]
+                .iter()
+                .zip(1..)
+                .map(|(p, i)| (TrackId(i), p.clone()))
+                .collect();
+            let bytes: u64 = slice
+                .iter()
+                .filter_map(|(_, p)| std::fs::metadata(p).ok())
+                .map(|m| m.len())
+                .sum();
             let t = Instant::now();
-            analyze_all(&lib, &CancelToken::default(), w, r, |_, _| Ok(())).unwrap();
-            println!("novo: {w} workers, {r} leitores: {:?}", t.elapsed());
+            match cfg {
+                None => slice.par_iter().for_each(|(_, p)| {
+                    let _ = djpro_audio::analyze_file(p);
+                }),
+                Some((w, r)) => {
+                    analyze_all(&slice, &CancelToken::default(), *w, *r, |_, _| Ok(())).unwrap();
+                }
+            }
+            let secs = t.elapsed().as_secs_f64();
+            println!(
+                "{name:<34} {secs:7.2} s  {:6.2} faixas/s  {:6.1} MB/s  ({} MB)",
+                count as f64 / secs,
+                bytes as f64 / 1_048_576.0 / secs,
+                bytes >> 20
+            );
         }
     }
 }
