@@ -185,6 +185,10 @@ export type TrackQuery = {
   ratings?: number[];
   /** BPM dentro de qualquer uma destas faixas [mín, máx]. */
   bpm_ranges?: [number, number][];
+  /** Qualquer um destes tons (ex.: `8A`). */
+  keys?: string[];
+  /** Energia entre [mín, máx], 1–10. */
+  energy?: [number, number] | null;
   search: string;
   sort: SortColumn;
   descending: boolean;

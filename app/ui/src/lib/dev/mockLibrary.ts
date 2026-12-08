@@ -374,6 +374,14 @@ export const mockLibrary = {
     if (q.bpm_ranges?.length) {
       list = list.filter((t) => t.bpm != null && q.bpm_ranges?.some(([a, b]) => t.bpm! >= Math.min(a, b) && t.bpm! <= Math.max(a, b)));
     }
+    if (q.keys?.length) {
+      const wanted = q.keys.map((k) => k.toLowerCase());
+      list = list.filter((t) => t.key != null && wanted.includes(t.key.toLowerCase()));
+    }
+    if (q.energy) {
+      const [lo, hi] = [Math.min(...q.energy), Math.max(...q.energy)];
+      list = list.filter((t) => t.energy != null && t.energy >= lo && t.energy <= hi);
+    }
     if (q.genre != null) list = list.filter((t) => within(t.genre_id, [q.genre as number]));
     for (const w of q.search.toLowerCase().split(/\s+/).filter(Boolean)) {
       const bpm = /^bpm:(\d+)-(\d+)$/.exec(w);

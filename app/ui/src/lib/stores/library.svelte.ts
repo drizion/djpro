@@ -3,6 +3,7 @@
  * seleção, gêneros, edição e desfazer/refazer (spec §4.4).
  */
 import { genreChoices as pureChoices } from '../genres';
+import type { FilterFields } from '../filters';
 import {
   artworkThumbUrl,
   ipc,
@@ -649,8 +650,8 @@ export async function onEnergyDone(analyzed: number, failed: number, action: num
 
 /** O filtro atual da Biblioteca, sem paginação, como a lista inteligente o guarda. */
 export function currentFilter(): string {
-  const { view, genre, folder, genres, artists, ratings, bpm_ranges, search, sort, descending } = lib.query;
-  return JSON.stringify({ view, genre, folder, genres, artists, ratings, bpm_ranges, search: search.trim(), sort, descending });
+  const { view, genre, folder, genres, artists, ratings, bpm_ranges, keys, energy, search, sort, descending } = lib.query;
+  return JSON.stringify({ view, genre, folder, genres, artists, ratings, bpm_ranges, keys, energy, search: search.trim(), sort, descending });
 }
 
 /** Há algum filtro para salvar? (Todas, sem busca, não é uma lista.) */
@@ -664,8 +665,27 @@ export function hasFilter(): boolean {
     !!q.genres?.length ||
     !!q.artists?.length ||
     !!q.ratings?.length ||
-    !!q.bpm_ranges?.length
+    !!q.bpm_ranges?.length ||
+    !!q.keys?.length ||
+    !!q.energy
   );
+}
+
+/** Liga, troca ou limpa filtros do painel (`undefined` num campo o limpa) e recarrega a lista. */
+export function setFilters(patch: Partial<FilterFields>): void {
+  const q = lib.query;
+  if ('bpm_ranges' in patch) q.bpm_ranges = patch.bpm_ranges ?? [];
+  if ('keys' in patch) q.keys = patch.keys ?? [];
+  if ('energy' in patch) q.energy = patch.energy ?? null;
+  if ('ratings' in patch) q.ratings = patch.ratings ?? [];
+  if ('genres' in patch) q.genres = patch.genres ?? [];
+  clearSelection();
+  void reload();
+}
+
+/** Tira todos os filtros do painel. */
+export function clearFilters(): void {
+  setFilters({ bpm_ranges: [], keys: [], energy: null, ratings: [], genres: [] });
 }
 
 /** Abre a lista: o filtro dela vira o filtro da Biblioteca. */
@@ -683,6 +703,12 @@ export function openSmart(list: SmartList): void {
     search: '',
     sort: 'artist',
     descending: false,
+    genres: [],
+    artists: [],
+    ratings: [],
+    bpm_ranges: [],
+    keys: [],
+    energy: null,
     ...saved,
     offset: 0,
     limit: PAGE,
