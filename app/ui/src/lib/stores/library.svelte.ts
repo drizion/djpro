@@ -977,10 +977,17 @@ export async function acceptSuggestions(ids: number[], value?: string, confirm =
   }
 }
 
+/** Recusa sugestões numa ação do histórico: o aviso traz "Desfazer" e as sugestões voltam. */
 export async function rejectSuggestions(ids: number[]): Promise<void> {
+  if (!ids.length) return;
   try {
-    await ipc.suggestionsReject(ids);
-    await refreshSidebar();
+    const res = await ipc.suggestionsReject(ids);
+    if (res.action) {
+      afterChange(res);
+      toast(describe(res), 'info', { label: t('action-undo'), run: undo });
+    } else {
+      await refreshSidebar();
+    }
   } catch (e) {
     fail(e);
   }

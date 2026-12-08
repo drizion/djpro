@@ -25,6 +25,13 @@
     if (field === 'file-tags') return t('history-written');
     if (field === 'rating') return '★'.repeat(Number(v)) || '—';
     if (field === 'genre_state') return t(`genre-state-${v}`);
+    if (field === 'suggestion_state') {
+      try {
+        return t(`suggestion-state-${(JSON.parse(v) as { state: string }).state}`);
+      } catch {
+        return v;
+      }
+    }
     return v;
   }
 </script>

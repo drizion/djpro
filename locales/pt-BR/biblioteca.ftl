@@ -302,6 +302,11 @@ history-suggestion = Sugestões aceitas: { $fields } em { $count ->
    *[other] { $count } faixas
 }
 
+history-suggestion-reject = Sugestões recusadas: { $fields } em { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+
 field-export = Exportada para
 history-export = Exportação: { $count ->
     [one] 1 arquivo copiado
@@ -830,6 +835,9 @@ history-loudness = Loudness medido em { $count ->
 
 ## Confirmação do gênero (spec §11.2): só o gênero confirmado ensina o módulo de gênero
 field-genre_state = Confirmação do gênero
+field-suggestion_state = Sugestão
+suggestion-state-pending = Pendente
+suggestion-state-rejected = Recusada
 genre-state-confirmed = Confirmado
 genre-state-file = Do arquivo
 genre-state-unreviewed = Aceito sem revisão
@@ -1249,3 +1257,5 @@ tb-chip-rating = Nota ≥ { $min }
 tb-chip-genre = Gênero { $name }
 tb-chip-genres = { $count } gêneros
 tb-chip-remove = Remover o filtro { $label }
+tb-sugg-reject-all = Rejeitar todas ({ $count })
+tb-sugg-more = Mais opções das sugestões
