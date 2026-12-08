@@ -522,4 +522,136 @@ mod tests {
         assert!(write(&p, &full()).is_err());
         assert!(!temp_path(&p).exists());
     }
+    /// Benchmark manual da gravação de tags (spec §13.5): mede arquivos por segundo, MB/s do
+    /// arquivo e, no Linux, o disco realmente lido e escrito por faixa.
+    ///
+    /// `cargo test -p djpro-tags --release -- --ignored --nocapture bench_gravacao_tags`
+    ///
+    /// Variáveis:
+    /// - `DJPRO_BENCH_DIR`: pasta com as músicas (**só leitura**: os arquivos são copiados e a
+    ///   gravação acontece nas cópias). Sem ela, usa WAVs sintéticos;
+    /// - `DJPRO_BENCH_WORK`: onde ficam as cópias (apagadas ao fim). Para medir um HD, aponte
+    ///   para uma pasta nele (padrão: pasta temporária do sistema);
+    /// - `DJPRO_BENCH_COUNT`: quantos arquivos (padrão 20).
+    ///
+    /// A cópia deixa os arquivos no cache do sistema, então a leitura sai mais rápida que a de
+    /// um disco frio; o que o teste mede de verdade é a escrita e a quantidade de disco usada.
+    #[test]
+    #[ignore = "benchmark manual"]
+    #[allow(
+        clippy::print_stdout,
+        clippy::cast_precision_loss,
+        clippy::too_many_lines
+    )]
+    fn bench_gravacao_tags() {
+        use std::time::Instant;
+
+        /// Força a gravação no disco. No Windows o arquivo precisa ser aberto com escrita.
+        fn flush_to_disk(p: &Path) {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(p)
+                .unwrap()
+                .sync_all()
+                .unwrap();
+        }
+
+        fn proc_io() -> Option<(u64, u64)> {
+            let s = std::fs::read_to_string("/proc/self/io").ok()?;
+            let get = |k: &str| {
+                s.lines()
+                    .find(|l| l.starts_with(k))?
+                    .split_whitespace()
+                    .nth(1)?
+                    .parse::<u64>()
+                    .ok()
+            };
+            Some((get("rchar:")?, get("wchar:")?))
+        }
+
+        let count: usize = std::env::var("DJPRO_BENCH_COUNT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(20);
+        let src_tmp = tempfile::tempdir().unwrap();
+        let mut files: Vec<PathBuf> = if let Some(dir) = std::env::var_os("DJPRO_BENCH_DIR") {
+            let audio = ["mp3", "flac", "wav", "m4a", "aiff", "aif", "ogg"];
+            std::fs::read_dir(dir)
+                .unwrap()
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| {
+                    p.is_file()
+                        && !p
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| n.starts_with("._"))
+                        && p.extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|e| audio.contains(&e.to_lowercase().as_str()))
+                })
+                .collect()
+        } else {
+            (0..count)
+                .map(|i| wav(src_tmp.path(), &format!("faixa-{i:03}.wav")))
+                .collect()
+        };
+        files.sort();
+        files.truncate(count);
+        assert!(!files.is_empty(), "nenhum arquivo de áudio");
+
+        let work = match std::env::var_os("DJPRO_BENCH_WORK") {
+            Some(d) => tempfile::tempdir_in(d).unwrap(),
+            None => tempfile::tempdir().unwrap(),
+        };
+        let copies: Vec<PathBuf> = files
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let to = work.path().join(format!(
+                    "{i:03}.{}",
+                    f.extension().and_then(|e| e.to_str()).unwrap_or("bin")
+                ));
+                std::fs::copy(f, &to).unwrap();
+                flush_to_disk(&to);
+                to
+            })
+            .collect();
+        let bytes: u64 = copies
+            .iter()
+            .map(|p| std::fs::metadata(p).unwrap().len())
+            .sum();
+
+        let w = TagWrite {
+            title: Some("Título do benchmark".into()),
+            artist: Some("Artista".into()),
+            bpm: Some(128.0),
+            key: Some("8A".into()),
+            ..TagWrite::default()
+        };
+        let io0 = proc_io();
+        let t = Instant::now();
+        let mut changed = 0;
+        for p in &copies {
+            changed += usize::from(write(p, &w).unwrap());
+            // Inclui no tempo o que o sistema ainda tinha para gravar no disco.
+            flush_to_disk(p);
+        }
+        let secs = t.elapsed().as_secs_f64();
+        let n = copies.len();
+        println!(
+            "{n} arquivos ({changed} alterados, {} MB): {secs:.2} s, {:.2} faixas/s, {:.1} MB/s do arquivo",
+            bytes >> 20,
+            n as f64 / secs,
+            bytes as f64 / 1_048_576.0 / secs
+        );
+        if let (Some((r0, w0)), Some((r1, w1))) = (io0, proc_io()) {
+            let mb = |b: u64| b as f64 / 1_048_576.0;
+            println!(
+                "disco por faixa: leu {:.1} MB, escreveu {:.1} MB (arquivo médio {:.1} MB)",
+                mb(r1 - r0) / n as f64,
+                mb(w1 - w0) / n as f64,
+                mb(bytes) / n as f64
+            );
+        }
+    }
 }
