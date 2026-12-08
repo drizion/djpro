@@ -181,6 +181,7 @@ history-genre-delete-to = Gênero excluído: { $name } (faixas movidas para { $i
 ## Prévia (spec §10.7)
 player-play = Tocar
 player-pause = Pausar
+player-read-failed = A leitura do arquivo foi interrompida (o disco pode estar ocupado ou desconectado). Tente tocar de novo.
 player-unsupported = Não foi possível tocar este arquivo aqui (o formato pode não ser suportado pelo player).
 
 ## Central de duplicatas (spec §7.5)
