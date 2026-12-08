@@ -30,6 +30,7 @@ djpro-scan = { path = "crates/djpro-scan" }
 djpro-export = { path = "crates/djpro-export" }
 djpro-pendrive = { path = "crates/djpro-pendrive" }
 djpro-pendrive-guard = { path = "crates/djpro-pendrive-guard" }
+djpro-device-import = { path = "crates/djpro-device-import" }
 unicode-normalization = "0.1"
 quick-xml = "0.42"
 

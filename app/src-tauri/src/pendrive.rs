@@ -23,10 +23,10 @@ use tauri::{AppHandle, Manager};
 
 use crate::{error::IpcError, pendrive_known as pd_known, usb_disk};
 
-/// Recursos experimentais que existem. Só `pendrive` faz algo nesta versão; os outros dois
-/// aparecem em Ajustes como "em breve" e não podem ser ligados.
+/// Recursos experimentais que existem. `pendrive` e `device_library` fazem algo nesta versão;
+/// `master_db` aparece em Ajustes como "em breve" e não pode ser ligado.
 const KNOWN: [&str; 3] = ["pendrive", "device_library", "master_db"];
-const AVAILABLE: [&str; 1] = ["pendrive"];
+const AVAILABLE: [&str; 2] = ["pendrive", "device_library"];
 
 pub(crate) fn config_dir(app: &AppHandle) -> Result<PathBuf, IpcError> {
     app.path()
