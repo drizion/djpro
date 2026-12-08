@@ -98,7 +98,6 @@ pub(crate) fn energy_cancel(state: State<'_, AppState>) -> bool {
     })
 }
 
-/// Decodifica (estéreo, taxa original) e mede. `None` se não deu.
 /// Decodifica (estéreo, taxa original; a faixa já lida para a memória, spec §13.5) e mede.
 pub(crate) fn measure_loaded(job: file_pipeline::Loaded) -> Option<Loudness> {
     let mut meter: Option<LoudnessMeter> = None;

@@ -89,7 +89,6 @@ pub(crate) fn key_cancel(state: State<'_, AppState>) -> bool {
     })
 }
 
-/// Decodifica a faixa e roda o módulo. `None` se não deu (curta demais, ilegível).
 /// Decodifica a faixa (já lida para a memória, spec §13.5) e roda o módulo. `None` se não deu
 /// (curta demais, ilegível).
 pub(crate) fn analyze_loaded(job: file_pipeline::Loaded) -> Option<djpro_modules::Suggestion> {
