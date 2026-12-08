@@ -45,6 +45,35 @@ pub struct ExportRow {
     pub first_beat_ms: Option<f64>,
 }
 
+/// O que identifica o arquivo de uma faixa da biblioteca (para casar cópias em outro lugar).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryFile {
+    pub id: TrackId,
+    pub rel_path: String,
+    pub file_size: Option<i64>,
+    pub quick_hash: Option<String>,
+}
+
+/// Arquivos das faixas com arquivo presente, em ordem estável.
+pub fn library_files(conn: &Connection) -> Result<Vec<LibraryFile>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, t.rel_path, t.file_size, t.quick_hash FROM track t
+         WHERE t.status = 'ok' AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
+         ORDER BY t.id",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(LibraryFile {
+                id: TrackId(r.get(0)?),
+                rel_path: r.get(1)?,
+                file_size: r.get(2)?,
+                quick_hash: r.get(3)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(rows)
+}
+
 /// Faixas com arquivo presente, em ordem estável. `ids = None` pega todas.
 pub fn tracks(conn: &Connection, ids: Option<&[TrackId]>) -> Result<Vec<ExportRow>> {
     let mut stmt = conn.prepare(

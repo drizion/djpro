@@ -10,6 +10,7 @@
 //! - [`onelibrary`]: `exportLibrary.db` (`SQLCipher`), o banco dos aparelhos novos.
 //! - [`pdb`]: `export.pdb` (`DeviceSQL`), o banco que CDJ/XDJ antigos leem.
 //! - [`compose`]: junta tudo na lista de arquivos e cópias de áudio de um pendrive.
+//! - [`import_preview`]: casa as faixas lidas com a biblioteca do DJPro (já tem / nova).
 //! - [`reader`]: lê uma biblioteca pronta (banco + análises), só com bytes.
 //! - [`analysis_path`]: em que pasta do pendrive o player procura o ANLZ de um áudio.
 //!
@@ -22,6 +23,7 @@ pub mod analysis_path;
 pub mod anlz;
 pub mod compose;
 pub mod cues;
+pub mod import_preview;
 pub mod model;
 pub mod mp3;
 pub mod onelibrary;

@@ -101,13 +101,15 @@ impl RekordboxSource {
         &self.root
     }
 
-    /// Lê um arquivo dado o caminho relativo à raiz (`PIONEER/...` ou `Contents/...`, com `/`).
+    /// Caminho absoluto de um arquivo do pendrive, **só para leitura** por quem precisa de um
+    /// caminho (por exemplo, calcular o hash do áudio). Mesmas regras de [`Self::read`].
     ///
     /// # Errors
     ///
     /// [`ReadOnlyError::OutsideAllowed`] se o caminho for absoluto, tiver `..`, não começar por
-    /// `PIONEER` ou `Contents`, ou se um vínculo o levar para fora do pendrive.
-    pub fn read(&self, relative: &str) -> Result<Vec<u8>, ReadOnlyError> {
+    /// `PIONEER` ou `Contents`, ou se um vínculo o levar para fora do pendrive; erro de E/S se
+    /// o arquivo não existir.
+    pub fn resolve(&self, relative: &str) -> Result<PathBuf, ReadOnlyError> {
         let rel = Path::new(relative.trim_start_matches('/'));
         let mut parts = rel.components();
         let first_ok = matches!(
@@ -123,7 +125,16 @@ impl RekordboxSource {
         if !full.starts_with(&self.root) {
             return Err(ReadOnlyError::OutsideAllowed);
         }
-        Ok(std::fs::read(full)?)
+        Ok(full)
+    }
+
+    /// Lê um arquivo dado o caminho relativo à raiz (`PIONEER/...` ou `Contents/...`, com `/`).
+    ///
+    /// # Errors
+    ///
+    /// Veja [`Self::resolve`].
+    pub fn read(&self, relative: &str) -> Result<Vec<u8>, ReadOnlyError> {
+        Ok(std::fs::read(self.resolve(relative)?)?)
     }
 }
 
