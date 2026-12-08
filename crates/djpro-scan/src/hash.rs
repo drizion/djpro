@@ -52,3 +52,12 @@ pub fn full_hash(path: &Path) -> io::Result<String> {
     }
     Ok(format!("{:032x}", h.digest128()))
 }
+
+/// Hash de todos os bytes já na memória; o mesmo valor de [`full_hash`] para o mesmo conteúdo.
+/// Permite ler o arquivo do disco uma vez só e usar os bytes para hash e decodificação.
+#[must_use]
+pub fn hash_bytes(bytes: &[u8]) -> String {
+    let mut h = Xxh3::new();
+    h.update(bytes);
+    format!("{:032x}", h.digest128())
+}

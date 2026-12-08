@@ -15,13 +15,14 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::{
+    commands::lock,
     error::{IpcError, IpcResult},
     library::{ChangeResult, change_result},
     state::AppState,
 };
 
 /// Comparação de fingerprints usada na detecção de "mesma música".
-const SIMILAR: fn(&[u32], &[u32]) -> f32 = djpro_analysis::signature::coverage;
+pub(crate) const SIMILAR: fn(&[u32], &[u32]) -> f32 = djpro_analysis::signature::coverage;
 
 /// Identidade usada para reconferir um arquivo antes de movê-lo: o hash do arquivo nas
 /// idênticas e o hash do áudio decodificado nas de mesmo áudio. Outros níveis são escolha do
@@ -47,22 +48,41 @@ pub(crate) struct DuplicatesDto {
     groups: Vec<Group>,
     files: usize,
     recoverable_bytes: i64,
+    /// O que o "Aplicar todas" resolve sozinho: grupos de áudio igual (spec §7.5).
+    auto: AutoSummary,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct AutoSummary {
+    groups: usize,
+    /// Cópias que iriam para a lixeira.
+    files: usize,
+    bytes: i64,
 }
 
 /// Procura duplicatas em todas as fontes. Confirma as idênticas lendo os arquivos inteiros
 /// (só os candidatos), por isso roda fora da thread da interface.
 #[tauri::command]
 pub(crate) async fn duplicates_list(app: AppHandle) -> IpcResult<DuplicatesDto> {
+    let ws = lock(&app.state::<AppState>())
+        .clone()
+        .ok_or_else(IpcError::no_workspace)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        state.with_db(|c| {
-            duplicates::ensure_file_hashes(c, now(), &djpro_scan::full_hash)?;
-            let groups = duplicates::find_groups(c, &SIMILAR)?;
-            Ok(DuplicatesDto {
-                files: groups.iter().map(|g| g.members.len()).sum(),
-                recoverable_bytes: groups.iter().map(|g| g.recoverable_bytes).sum(),
-                groups,
-            })
+        // Conexão própria: a leitura dos arquivos e a comparação das fingerprints podem levar
+        // minutos num pendrive, e a conexão da interface não pode ficar presa esse tempo todo
+        // (os comandos da janela esperam por ela na thread principal e a janela congela).
+        let c = djpro_db::open(&ws.cache_dir())?;
+        duplicates::ensure_file_hashes(&c, now(), &djpro_scan::full_hash)?;
+        let (groups, auto) = duplicates::find_groups_and_auto(&c, &SIMILAR)?;
+        Ok(DuplicatesDto {
+            auto: AutoSummary {
+                groups: auto.len(),
+                files: auto.iter().map(|g| g.members.len() - 1).sum(),
+                bytes: auto.iter().map(|g| g.recoverable_bytes).sum(),
+            },
+            files: groups.iter().map(|g| g.members.len()).sum(),
+            recoverable_bytes: groups.iter().map(|g| g.recoverable_bytes).sum(),
+            groups,
         })
     })
     .await
@@ -130,10 +150,16 @@ pub(crate) struct ResolveReport {
     can_redo: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct Failure {
     id: i64,
     code: &'static str,
+}
+
+impl Failure {
+    pub(crate) fn new(id: TrackId, code: &'static str) -> Self {
+        Self { id: id.0, code }
+    }
 }
 
 fn fail(id: TrackId, code: &'static str, e: &dyn std::fmt::Display) -> Failure {
@@ -151,10 +177,16 @@ pub(crate) async fn duplicates_resolve(
     key: String,
     keep: TrackId,
 ) -> IpcResult<ResolveReport> {
+    let ws = lock(&app.state::<AppState>())
+        .clone()
+        .ok_or_else(IpcError::no_workspace)?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let group = state
-            .with_db(|c| duplicates::find_groups(c, &SIMILAR))?
+        // Conexão própria para a busca (ver `duplicates_list`); o cadeado da interface só é
+        // tomado, por pouco tempo, para registrar o resultado.
+        let group = djpro_db::open(&ws.cache_dir())
+            .map_err(IpcError::from)
+            .and_then(|c| duplicates::find_groups(&c, &SIMILAR).map_err(IpcError::from))?
             .into_iter()
             .find(|g| g.key == key)
             .ok_or_else(|| IpcError::not_found("grupo não encontrado"))?;

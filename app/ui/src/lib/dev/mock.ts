@@ -120,6 +120,20 @@ async function fakeSignature(): Promise<void> {
   await emit('signature://done', { computed: SIG_TOTAL - 1200, failed: 0, canceled: false });
 }
 
+/** Resolução em massa simulada: confere, depois manda para a lixeira, com andamento. */
+async function fakeDuplicatesApply(): Promise<void> {
+  const total = 12;
+  await emit('duplicates://progress', { done: 0, total: 0, stage_key: 'dup-bulk-search' });
+  await new Promise((r) => setTimeout(r, 500));
+  for (let done = 4; done <= total; done += 4) {
+    await emit('duplicates://progress', { done, total, stage_key: 'dup-bulk-verify' });
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  await emit('duplicates://progress', { done: 1, total: 2, stage_key: 'dup-bulk-apply' });
+  await new Promise((r) => setTimeout(r, 500));
+  await emit('duplicates://done', mockLibrary.dupApplyAuto());
+}
+
 let mockTrash = [
   { stamp: '2026-12-07T21-45-00', path: 'Contents/Rampa/Tangerine.mp3', size: 8.6e6 },
   { stamp: '2026-12-07T21-45-00', path: 'Contents/Fisher/Atmosphere.mp3', size: 10.2e6 },
@@ -587,6 +601,11 @@ export function installMockBackend(): void {
         case 'duplicates_ignore':
         case 'duplicates_unignore':
           return mockLibrary.dupIgnore(String(a.key), cmd === 'duplicates_ignore');
+        case 'duplicates_apply_auto':
+          void fakeDuplicatesApply();
+          return null;
+        case 'duplicates_apply_cancel':
+          return null;
         case 'duplicates_resolve':
           return mockLibrary.dupResolve(String(a.key));
         case 'manifest_export':

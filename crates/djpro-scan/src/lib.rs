@@ -11,7 +11,7 @@
 //! Cancelável entre lotes; o que já foi gravado permanece válido.
 
 mod hash;
-pub use hash::full_hash;
+pub use hash::{full_hash, hash_bytes};
 pub mod relocate;
 
 use std::{

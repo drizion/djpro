@@ -18,6 +18,8 @@ pub(crate) struct AppState {
     pub scan: Mutex<Option<CancelToken>>,
     /// Cálculo de assinaturas em andamento, se houver.
     pub signature: Mutex<Option<CancelToken>>,
+    /// Resolução de duplicatas em massa em andamento, se houver.
+    pub duplicates: Mutex<Option<CancelToken>>,
     /// Conversão em andamento, se houver.
     pub conversion: Mutex<Option<CancelToken>>,
     /// Análise de BPM em andamento, se houver.

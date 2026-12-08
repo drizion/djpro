@@ -1,6 +1,6 @@
 /**
  * Fila de processos: única fonte da verdade, no front, de tudo o que roda em segundo plano
- * (escaneamento, BPM, tom, energia, assinatura, conversão, exportação, tags, capas, pendrive).
+ * (escaneamento, BPM, tom, energia, assinatura, duplicatas em massa, conversão, exportação, tags, capas, pendrive).
  *
  * O backend avisa cada trabalho por eventos `*://progress|done|failed`. Antes, cada tela ouvia só
  * o seu e o andamento sumia ao trocar de tela. Aqui um único ouvinte global (ligado em `App`)
@@ -12,6 +12,7 @@ import {
   onArtworkProgress,
   onBpmEvents,
   onConvertEvents,
+  onDuplicatesEvents,
   onEnergyEvents,
   onExportEvents,
   onKeyEvents,
@@ -30,6 +31,7 @@ export type JobKind =
   | 'key'
   | 'energy'
   | 'signature'
+  | 'duplicates'
   | 'convert'
   | 'export'
   | 'tags'
@@ -74,7 +76,7 @@ export const jobs = $state<{ list: Job[] }>({ list: [] });
  * os dois terminam mais tarde. Quem pede enquanto outro roda entra na fila e começa sozinho
  * quando o anterior termina, é cancelado ou falha.
  */
-export const HEAVY: readonly JobKind[] = ['bpm', 'key', 'energy', 'signature'];
+export const HEAVY: readonly JobKind[] = ['bpm', 'key', 'energy', 'signature', 'duplicates'];
 const isHeavy = (kind: JobKind): boolean => HEAVY.includes(kind);
 
 /** O que inicia o trabalho no backend; guardado fora do `$state` porque é uma função. */
@@ -95,6 +97,7 @@ const META: Record<JobKind, Meta> = {
   key: { name: 'queue-job-key', screen: 'library', cancel: () => ipc.keyCancel() },
   energy: { name: 'queue-job-energy', screen: 'library', cancel: () => ipc.energyCancel() },
   signature: { name: 'queue-job-signature', screen: 'duplicates', cancel: () => ipc.signatureCancel() },
+  duplicates: { name: 'queue-job-duplicates', screen: 'duplicates', cancel: () => ipc.duplicatesApplyCancel() },
   convert: { name: 'queue-job-convert', screen: 'conversion', cancel: () => ipc.convertCancel() },
   export: { name: 'queue-job-export', screen: 'export', cancel: () => ipc.exportCancel() },
   tags: { name: 'queue-job-tags', screen: 'library', cancel: () => ipc.tagsCancel() },
@@ -375,6 +378,15 @@ export function startJobs(): Promise<void> {
           failures: d.failed,
         }),
       failed: (e) => finishJob('signature', 'failed', { error: e.code }),
+    }),
+    onDuplicatesEvents({
+      progress: (p) => reportProgress('duplicates', p.done, p.total, stage(p)),
+      done: (d) =>
+        finishJob('duplicates', outcome(d.canceled), {
+          summary: { key: 'queue-done-duplicates', args: { count: d.trashed, groups: d.resolved } },
+          failures: d.failed.length + d.skipped.length,
+        }),
+      failed: (e) => finishJob('duplicates', 'failed', { error: e.code }),
     }),
     onConvertEvents({
       progress: (p) => reportProgress('convert', p.done, p.total),

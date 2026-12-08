@@ -7,7 +7,7 @@
   import Button from '../components/ui/Button.svelte';
   import { fmt, t, tError } from '../i18n';
   import { open } from '@tauri-apps/plugin-dialog';
-  import { ipc, isIpcError, onSignatureEvents, type DupGroup, type Duplicates, type FolderCheck, type SignatureStatus } from '../ipc';
+  import { ipc, isIpcError, onDuplicatesEvents, onSignatureEvents, type DupBulkDone, type DupGroup, type Duplicates, type FolderCheck, type SignatureStatus } from '../ipc';
   import { enqueue, isBusy } from '../stores/jobs.svelte';
   import { refreshSidebar } from '../stores/library.svelte';
   import { toast } from '../stores/toast.svelte';
@@ -21,6 +21,31 @@
   let busy = $state<string | null>(null);
   /** Grupo com o comparador A/B aberto (um por vez). */
   let comparing = $state<string | null>(null);
+
+  /** "Aplicar todas": confirmação, andamento e resultado da resolução em massa. */
+  let autoConfirm = $state(false);
+  let autoLive = $state<{ done: number; total: number; stage: string } | null>(null);
+  let autoDone = $state<DupBulkDone | null>(null);
+
+  async function applyAll(): Promise<void> {
+    autoConfirm = false;
+    autoDone = null;
+    try {
+      // Fila de processos pesados (spec §13.6): começa já ou quando o anterior terminar.
+      await enqueue('duplicates', async () => {
+        autoLive = { done: 0, total: 0, stage: 'dup-bulk-search' };
+        try {
+          // O que o usuário marcou para manter vale também dentro dos grupos automáticos.
+          await ipc.duplicatesApplyAuto(Object.values(chosen));
+        } catch (e) {
+          autoLive = null;
+          throw e;
+        }
+      });
+    } catch (e) {
+      toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
+    }
+  }
 
   async function load(): Promise<void> {
     loading = true;
@@ -80,6 +105,20 @@
     void load();
     void refreshSig();
     let off: (() => void) | undefined;
+    let offAuto: (() => void) | undefined;
+    void onDuplicatesEvents({
+      progress: (p) => (autoLive = { done: p.done, total: p.total ?? 0, stage: p.stage_key }),
+      done: async (d) => {
+        autoLive = null;
+        autoDone = d;
+        chosen = {};
+        await Promise.all([load(), refreshSidebar()]);
+      },
+      failed: (e) => {
+        autoLive = null;
+        toast(tError(e.code), 'error');
+      },
+    }).then((u) => (offAuto = u));
     void onSignatureEvents({
       progress: (p) => (sigLive = { done: p.done, total: p.total ?? 0 }),
       done: async () => {
@@ -91,7 +130,10 @@
         toast(tError(e.code), 'error');
       },
     }).then((u) => (off = u));
-    return () => off?.();
+    return () => {
+      off?.();
+      offAuto?.();
+    };
   });
 
   const sigPending = $derived(sig ? sig.total - sig.done : 0);
@@ -175,6 +217,37 @@
           <Button kind="ghost" onclick={() => ipc.signatureCancel()}>{t('dup-sig-cancel')}</Button>
         {:else}
           <Button kind="outline" disabled={isBusy('signature')} onclick={analyze}>{t('dup-sig-start')}</Button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if autoLive || autoDone || (data && data.auto.groups > 0)}
+      <div class="auto">
+        <div class="auto-text">
+          <strong>{t('dup-auto-title')}</strong>
+          {#if autoLive}
+            <span>{t(autoLive.stage)}{autoLive.total ? ' · ' + t('dup-bulk-progress', { done: autoLive.done, total: autoLive.total }) : ''}</span>
+            <progress max={autoLive.total || undefined} value={autoLive.total ? autoLive.done : undefined}></progress>
+          {:else if autoDone}
+            <span class="num">{t('dup-bulk-done', { count: autoDone.trashed, size: fmt.bytes(autoDone.bytes_freed) })}</span>
+            {#if autoDone.canceled}<span class="muted">{t('dup-bulk-canceled')}</span>{/if}
+            {#if autoDone.skipped.some((x) => x.reason === 'keep-corrupt')}
+              <span class="warn">{t('dup-bulk-skipped', { count: autoDone.skipped.filter((x) => x.reason === 'keep-corrupt').length })}</span>
+            {/if}
+            {#if autoDone.failed.length}<span class="warn">{t('dup-bulk-failed', { count: autoDone.failed.length })}</span>{/if}
+          {:else if data}
+            <span class="num">{t('dup-auto-summary', { groups: data.auto.groups, files: data.auto.files, size: fmt.bytes(data.auto.bytes) })}</span>
+            <span class="muted">{t('dup-auto-explain')}</span>
+            {#if autoConfirm}<em>{t('dup-auto-confirm-note')}</em>{/if}
+          {/if}
+        </div>
+        {#if autoLive}
+          <Button kind="ghost" onclick={() => ipc.duplicatesApplyCancel()}>{t('dup-auto-cancel')}</Button>
+        {:else if autoConfirm && data}
+          <Button kind="ghost" onclick={() => (autoConfirm = false)}>{t('genres-cancel')}</Button>
+          <Button kind="primary" onclick={applyAll}>{t('dup-auto-confirm', { files: data.auto.files })}</Button>
+        {:else if data && data.auto.groups > 0}
+          <Button kind="primary" disabled={busy !== null || isBusy('duplicates')} onclick={() => (autoConfirm = true)}>{t('dup-auto-button')}</Button>
         {/if}
       </div>
     {/if}
@@ -323,6 +396,38 @@
   }
   .sig span {
     color: var(--text-muted);
+  }
+  .auto {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    max-width: 1100px;
+    margin-bottom: 16px;
+    padding: 12px 16px;
+    background: var(--surface-1);
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    font-size: 12.5px;
+  }
+  .auto-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+  }
+  .auto-text .muted,
+  .auto-text em {
+    color: var(--text-muted);
+    font-style: normal;
+  }
+  .auto-text .warn {
+    color: var(--warning);
+  }
+  .auto progress {
+    width: 100%;
+    height: 6px;
+    accent-color: var(--accent);
   }
   .sig progress {
     width: 100%;

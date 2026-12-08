@@ -462,6 +462,12 @@ Acesso pelo painel de saúde (⧉ *N possíveis duplicatas*), pela navegação l
 - **Juntar metadados:** antes de descartar as cópias, nota, gênero, capa e comentários que só existem nelas passam para a faixa mantida. Quando há conflito (duas notas diferentes), o app pergunta.
 - **Comparar A/B:** toca as versões alinhadas pela fingerprint, alternando com uma tecla, para ouvir a diferença de qualidade.
 - **Resolver em lote:** aplica a regra a todos os grupos de um nível (ex.: todos os "Idênticos") de uma vez, com prévia antes.
+- **Aplicar todas (automático):** um botão no topo da central resolve de uma vez **só os grupos de áudio igual**: "Idêntico" e "Mesmo áudio" (mesmo PCM, ainda que o formato, as tags ou a capa mudem, como WAV e FLAC), inclusive os que estão dentro de um grupo de "Mesma música". Fica sempre de fora do automático: "Mesma música" com áudio diferente (versões, qualidades, masters) e "Versão?", que seguem na triagem manual.
+  - **Qual manter:** a faixa que o DJ marcou na tela; sem marca, a que tem **mais metadados** (qualidade e depois a mais antiga desempatam).
+  - **Integridade primeiro:** antes de apagar qualquer cópia, o arquivo mantido é decodificado por inteiro e precisa estar íntegro (sem pacote ruim e sem terminar antes da duração declarada). Se não passar, o grupo inteiro fica para o DJ, sem apagar nada. Cada cópia é reconferida contra o mantido (hash dos bytes ou hash do áudio); a que mudou desde a listagem ou não pôde ser lida não é tocada.
+  - **Andamento:** barra de progresso na central e na fila de processos (§13.6), com cancelamento. É um processo pesado e segue §13.5: um arquivo por vez em HD/pendrive, lido inteiro uma só vez para hash e decodificação, cálculo em paralelo.
+  - **Histórico:** as cópias vão para a lixeira do SO; cada lote de até 50 grupos é uma ação do Ctrl+Z.
+- **Busca sem travar a janela:** a busca de duplicatas usa conexão própria com o banco e nunca segura a conexão da interface enquanto lê arquivos ou compara fingerprints.
 - Nada é apagado: as cópias vão para a lixeira do SO, e tudo fica no histórico com desfazer (§4.4). Playlists e vínculos com integrações que apontavam para a cópia passam a apontar para a faixa mantida.
 - "Ignorar grupo" grava a decisão, para o grupo não voltar a aparecer.
 
