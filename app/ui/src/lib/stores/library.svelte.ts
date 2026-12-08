@@ -13,6 +13,7 @@ import {
   type ChangeResult,
   type GenreResult,
   type PendingSuggestion,
+  type ManualPlaylist,
   type SmartList,
   type Edit,
   type GenreCount,
@@ -69,6 +70,8 @@ export const lib = $state<{
   genreSuggestions: PendingSuggestion[];
   /** "Sugerir gênero" em andamento. */
   genreBusy: boolean;
+  /** Playlists manuais e pastas de playlists. */
+  playlists: ManualPlaylist[];
   /** Listas inteligentes (filtros salvos). */
   smartLists: SmartList[];
   /** Lista inteligente aberta (o filtro atual veio dela). */
@@ -101,6 +104,7 @@ export const lib = $state<{
   energyJob: null,
   genreSuggestions: [],
   genreBusy: false,
+  playlists: [],
   smartLists: [],
   activeSmart: null,
   artworkDir: null,
@@ -153,7 +157,7 @@ export async function reload(): Promise<void> {
 
 export async function refreshSidebar(): Promise<void> {
   try {
-    const [genres, folders, stats, hist, pending, suggestions, keySuggestions, energySuggestions, genreSuggestions, smart] =
+    const [genres, folders, stats, hist, pending, suggestions, keySuggestions, energySuggestions, genreSuggestions, smart, playlists] =
       await Promise.all([
       ipc.genresList(),
       ipc.foldersList(),
@@ -165,6 +169,7 @@ export async function refreshSidebar(): Promise<void> {
       ipc.suggestionsList('energy', 0),
       ipc.suggestionsList('genre', 0),
       ipc.smartLists(),
+      ipc.playlistList(),
     ]);
     lib.genres = genres;
     lib.folders = folders;
@@ -177,6 +182,9 @@ export async function refreshSidebar(): Promise<void> {
     lib.energySuggestions = energySuggestions;
     lib.genreSuggestions = genreSuggestions;
     lib.smartLists = smart;
+    lib.playlists = playlists;
+    // A playlist aberta pode ter sumido (apagada, ou criação desfeita).
+    if (lib.query.playlist != null && !playlists.some((p) => p.id === lib.query.playlist)) setView('all');
     // A lista aberta pode ter sumido (apagada, ou criação desfeita).
     if (lib.activeSmart != null && !smart.some((l) => l.id === lib.activeSmart)) lib.activeSmart = null;
   } catch (e) {
@@ -209,6 +217,7 @@ async function loadArtworkDir(): Promise<void> {
 
 export function setView(view: View, genre: number | null = null): void {
   lib.activeSmart = null;
+  closePlaylist();
   lib.query.view = view;
   lib.query.genre = genre;
   lib.query.folder = null;
@@ -219,6 +228,7 @@ export function setView(view: View, genre: number | null = null): void {
 /** Mostra todas as faixas de uma pasta (e das subpastas). `path` vazio = a pasta raiz inteira. */
 export function setFolder(source: number, path: string): void {
   lib.activeSmart = null;
+  closePlaylist();
   lib.query.view = 'all';
   lib.query.genre = null;
   lib.query.folder = { source, path };
@@ -353,8 +363,9 @@ export function onHistoryChange(fn: () => void): () => void {
 function afterChange(res: ChangeResult): void {
   for (const fn of historyListeners) fn();
   patchRows(res.rows);
-  // Restaurar/remover arquivos muda quais faixas existem: recarrega a tabela.
-  if (res.action?.description_key.startsWith('history-dup')) void reload();
+  // Restaurar/remover arquivos muda quais faixas existem; mexer na playlist aberta muda a tabela.
+  const key = res.action?.description_key ?? '';
+  if (key.startsWith('history-dup') || (key.startsWith('history-playlist') && lib.query.playlist != null)) void reload();
   lib.canUndo = res.can_undo;
   lib.canRedo = res.can_redo;
   void refreshSidebar().then(scheduleAutoWrite);
@@ -740,6 +751,103 @@ export async function deleteSmart(id: number): Promise<void> {
     if (lib.activeSmart === id) setView('all');
   }
 }
+
+// ---- Playlists manuais (spec §10) ----
+
+/** Tira a playlist do filtro (a ordem "da playlist" não existe fora dela). */
+function closePlaylist(): void {
+  lib.query.playlist = null;
+  if (lib.query.sort === 'position') lib.query.sort = 'artist';
+}
+
+/** Abre a playlist: só as faixas dela, na ordem dela. */
+export function openPlaylist(id: number): void {
+  lib.activeSmart = null;
+  lib.query = {
+    view: 'all',
+    genre: null,
+    folder: null,
+    playlist: id,
+    search: '',
+    sort: 'position',
+    descending: false,
+    offset: 0,
+    limit: PAGE,
+  };
+  clearSelection();
+  void reload();
+}
+
+/** A ordem da playlist está valendo (dá para reordenar arrastando)? */
+export const inManualOrder = (): boolean =>
+  lib.query.playlist != null && lib.query.sort === 'position' && !lib.query.descending && !lib.query.search.trim();
+
+export const playlistName = (id: number): string => lib.playlists.find((p) => p.id === id)?.name ?? '';
+
+async function playlistAction(run: () => Promise<ChangeResult>): Promise<boolean> {
+  try {
+    const res = await run();
+    if (res.action) {
+      afterChange(res);
+      toast(describe(res), 'info', { label: t('action-undo'), run: undo });
+    }
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+}
+
+/** Cria uma playlist (ou pasta) e, se vierem faixas, já as põe dentro. Devolve o id. */
+export async function createPlaylist(
+  name: string,
+  parentId: number | null,
+  isFolder = false,
+  trackIds: number[] = [],
+): Promise<number | null> {
+  try {
+    const res = await ipc.playlistCreate(name, parentId, isFolder);
+    afterChange(res);
+    if (trackIds.length) {
+      const added = await ipc.playlistAddTracks(res.id, trackIds);
+      afterChange(added);
+      toast(describe(added), 'info', { label: t('action-undo'), run: undo });
+    } else {
+      toast(describe(res), 'info', { label: t('action-undo'), run: undo });
+    }
+    return res.id;
+  } catch (e) {
+    fail(e);
+    return null;
+  }
+}
+
+export const renamePlaylist = (id: number, name: string): Promise<boolean> =>
+  playlistAction(() => ipc.playlistRename(id, name));
+
+export const movePlaylist = (id: number, parentId: number | null): Promise<boolean> =>
+  playlistAction(() => ipc.playlistMove(id, parentId));
+
+export async function deletePlaylist(id: number): Promise<void> {
+  if (await playlistAction(() => ipc.playlistDelete(id))) {
+    if (lib.query.playlist === id) setView('all');
+  }
+}
+
+export const addToPlaylist = (id: number, trackIds: number[]): Promise<boolean> =>
+  playlistAction(() => ipc.playlistAddTracks(id, trackIds));
+
+export const removeFromPlaylist = (id: number, trackIds: number[]): Promise<boolean> =>
+  playlistAction(() => ipc.playlistRemoveTracks(id, trackIds));
+
+export const moveInPlaylist = (id: number, trackIds: number[], to: number): Promise<boolean> =>
+  playlistAction(() => ipc.playlistMoveTracks(id, trackIds, to));
+
+/** Pedido da tabela/menu para criar uma playlist já com estas faixas (a lateral abre o campo de nome). */
+export const playlistRequest = $state<{ tracks: number[] | null }>({ tracks: null });
+
+/** Faixas sendo arrastadas da tabela (para soltar numa playlist da lateral ou reordenar). */
+export const drag = $state<{ ids: number[] }>({ ids: [] });
 
 // ---- Sugestão de gênero (spec §13.3) ----
 

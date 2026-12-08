@@ -155,7 +155,9 @@ export type SortColumn =
   | 'rating'
   | 'duration'
   | 'format'
-  | 'added';
+  | 'added'
+  /** Ordem da playlist aberta (só vale com `playlist`). */
+  | 'position';
 
 export type FolderFilter = { source: number; path: string };
 
@@ -173,6 +175,8 @@ export type TrackQuery = {
   genre: number | null;
   /** Pasta escolhida na lateral (com subpastas). */
   folder: FolderFilter | null;
+  /** Só as faixas desta playlist manual. */
+  playlist?: number | null;
   /** Qualquer um destes gêneros (filtro avançado do Garimpo). */
   genres?: number[];
   /** Qualquer um destes artistas. */
@@ -325,6 +329,9 @@ export type KeyOptions = { only_missing: boolean; ids: number[] | null };
 export type KeyDone = BpmDone;
 export type EnergyOptions = KeyOptions;
 /** Lista inteligente: filtro salvo (JSON da consulta) e quantas faixas tem agora. */
+/** Playlist manual ou pasta de playlists (a lateral monta a árvore pelo `parent_id`). */
+export type ManualPlaylist = { id: number; parent_id: number | null; name: string; is_folder: boolean; count: number };
+
 export type SmartList = { id: number; name: string; query: string; count: number };
 
 /** Palpite do modelo de gênero para uma faixa, já sem os gêneros que o DJ recusou para ela. */
@@ -828,6 +835,18 @@ export const ipc = {
   /** Fila Refinar: faixas da família sem estilo, com o estilo que o modelo sugere. */
   genreRefineQueue: (family: number | null) => invoke<RefineQueue>('genre_refine_queue', { family }),
   genreReviewGroup: (genre: number) => invoke<ReviewDetail>('genre_review_group', { genre }),
+  playlistList: () => invoke<ManualPlaylist[]>('playlist_list'),
+  playlistTracks: (id: number) => invoke<number[]>('playlist_tracks', { id }),
+  playlistCreate: (name: string, parentId: number | null, isFolder: boolean) =>
+    invoke<ChangeResult & { id: number }>('playlist_create', { name, parentId, isFolder }),
+  playlistRename: (id: number, name: string) => invoke<ChangeResult>('playlist_rename', { id, name }),
+  playlistMove: (id: number, parentId: number | null) => invoke<ChangeResult>('playlist_move', { id, parentId }),
+  playlistDelete: (id: number) => invoke<ChangeResult>('playlist_delete', { id }),
+  playlistAddTracks: (id: number, trackIds: number[]) => invoke<ChangeResult>('playlist_add_tracks', { id, trackIds }),
+  playlistRemoveTracks: (id: number, trackIds: number[]) =>
+    invoke<ChangeResult>('playlist_remove_tracks', { id, trackIds }),
+  playlistMoveTracks: (id: number, trackIds: number[], to: number) =>
+    invoke<ChangeResult>('playlist_move_tracks', { id, trackIds, to }),
   smartLists: () => invoke<SmartList[]>('smart_lists'),
   smartCreate: (name: string, query: string) => invoke<ChangeResult & { id: number }>('smart_create', { name, query }),
   smartUpdate: (id: number, name: string | null, query: string | null) =>

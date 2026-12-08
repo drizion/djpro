@@ -47,12 +47,14 @@ pub enum SortColumn {
     Duration,
     Format,
     Added,
+    /// Ordem da playlist aberta (`TrackQuery::playlist`); sem playlist, vale como `Artist`.
+    Position,
 }
 
 impl SortColumn {
     fn sql(self) -> &'static str {
         match self {
-            Self::Artist => "t.artist COLLATE NOCASE",
+            Self::Artist | Self::Position => "t.artist COLLATE NOCASE",
             Self::Title => "t.title COLLATE NOCASE",
             Self::Genre => "g.name COLLATE NOCASE",
             Self::Bpm => "t.bpm",
@@ -80,6 +82,8 @@ pub struct TrackQuery {
     pub view: View,
     pub genre: Option<GenreId>,
     pub folder: Option<FolderFilter>,
+    /// Só as faixas desta playlist manual.
+    pub playlist: Option<i64>,
     /// Qualquer um destes gêneros (subgêneros incluídos). Soma-se ao `genre`, se houver.
     pub genres: Vec<GenreId>,
     /// Qualquer um destes artistas (nome exato, sem diferenciar maiúsculas).
@@ -245,6 +249,20 @@ fn refine_conditions(q: &TrackQuery, conds: &mut Vec<String>, params: &mut Vec<B
 }
 
 /// Monta o WHERE a partir da visão, do gênero e da busca.
+fn playlist_condition(
+    playlist: Option<i64>,
+    conds: &mut Vec<String>,
+    params: &mut Vec<Box<dyn ToSql>>,
+) {
+    if let Some(p) = playlist {
+        params.push(Box::new(p));
+        conds.push(format!(
+            "t.id IN (SELECT track_id FROM playlist_track WHERE playlist_id = ?{})",
+            params.len()
+        ));
+    }
+}
+
 fn where_clause(q: &TrackQuery) -> (String, Vec<Box<dyn ToSql>>) {
     let mut conds: Vec<String> =
         vec!["t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)".into()];
@@ -276,6 +294,7 @@ fn where_clause(q: &TrackQuery) -> (String, Vec<Box<dyn ToSql>>) {
     if let Some(f) = &q.folder {
         folder_condition(f, &mut conds, &mut params);
     }
+    playlist_condition(q.playlist, &mut conds, &mut params);
     refine_conditions(q, &mut conds, &mut params);
 
     let mut words: Vec<String> = Vec::new();
@@ -381,11 +400,17 @@ pub fn list_tracks(conn: &Connection, q: &TrackQuery) -> Result<TrackPage> {
     )?;
 
     let dir = if q.descending { "DESC" } else { "ASC" };
+    // Na ordem da playlist, a posição manda (o id é um inteiro, seguro para interpolar).
+    let col = match (q.sort, q.playlist) {
+        (SortColumn::Position, Some(p)) => format!(
+            "(SELECT position FROM playlist_track WHERE playlist_id = {p} AND track_id = t.id)"
+        ),
+        (sort, _) => sort.sql().to_owned(),
+    };
     // Vazios sempre no fim, independente da direção.
     let sql = format!(
         "{SELECT}{where_sql} ORDER BY {col} IS NULL, {col} {dir}, t.title COLLATE NOCASE, t.id
          LIMIT {limit} OFFSET {offset}",
-        col = q.sort.sql(),
         limit = if q.limit == 0 { 200 } else { q.limit.min(2000) },
         offset = q.offset,
     );
@@ -672,6 +697,32 @@ mod tests {
         )
         .unwrap();
         conn
+    }
+
+    #[test]
+    fn playlist_filter_and_position_order() {
+        let mut conn = seed();
+        let ids: Vec<i64> = conn
+            .prepare("SELECT id FROM track ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let (p, _) = crate::manual_playlists::create(&mut conn, "Set", None, false, 1).unwrap();
+        crate::manual_playlists::add_tracks(&mut conn, p, &[ids[2], ids[0]], 2).unwrap();
+        let page = list_tracks(
+            &conn,
+            &TrackQuery {
+                playlist: Some(p),
+                sort: SortColumn::Position,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(page.total, 2);
+        let got: Vec<i64> = page.rows.iter().map(|r| r.id.0).collect();
+        assert_eq!(got, vec![ids[2], ids[0]], "na ordem da playlist");
     }
 
     #[test]

@@ -614,6 +614,24 @@ export function installMockBackend(): void {
           return null;
         case 'energy_cancel':
           return null;
+        case 'playlist_list':
+          return mockLibrary.playlistList();
+        case 'playlist_tracks':
+          return mockLibrary.playlistTracks(Number(a.id));
+        case 'playlist_create':
+          return mockLibrary.playlistCreate(String(a.name), (a.parentId as number | null) ?? null, Boolean(a.isFolder));
+        case 'playlist_rename':
+          return mockLibrary.playlistRename(Number(a.id), String(a.name));
+        case 'playlist_move':
+          return mockLibrary.playlistMove(Number(a.id), (a.parentId as number | null) ?? null);
+        case 'playlist_delete':
+          return mockLibrary.playlistDelete(Number(a.id));
+        case 'playlist_add_tracks':
+          return mockLibrary.playlistAddTracks(Number(a.id), a.trackIds as number[]);
+        case 'playlist_remove_tracks':
+          return mockLibrary.playlistRemoveTracks(Number(a.id), a.trackIds as number[]);
+        case 'playlist_move_tracks':
+          return mockLibrary.playlistMoveTracks(Number(a.id), a.trackIds as number[], Number(a.to));
         case 'smart_lists':
           return mockLibrary.smartLists();
         case 'smart_create':

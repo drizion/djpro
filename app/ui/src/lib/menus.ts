@@ -4,12 +4,16 @@ import { t, tError } from './i18n';
 import { ipc, isIpcError, type TrackRow } from './ipc';
 import { dialogs } from './stores/dialogs.svelte';
 import {
+  addToPlaylist,
   analyzeBpm,
   applyEdits,
   confirmGenres,
   genreUnconfirmed,
   isSelected,
   lib,
+  playlistName,
+  playlistRequest,
+  removeFromPlaylist,
   selectRow,
   selectedRows,
 } from './stores/library.svelte';
@@ -42,6 +46,31 @@ async function reveal(row: TrackRow): Promise<void> {
   }
 }
 
+/** Quantas playlists o menu lista antes de mandar o DJ arrastar (a lateral tem todas). */
+const MENU_PLAYLISTS = 12;
+
+/** "Adicionar à playlist", "Nova playlist com estas faixas" e, com uma playlist aberta, "Tirar daqui". */
+function playlistItems(rows: TrackRow[]): MenuItem[] {
+  const ids = rows.map((r) => r.id);
+  const open = lib.query.playlist;
+  const targets = lib.playlists.filter((p) => !p.is_folder && p.id !== open).slice(0, MENU_PLAYLISTS);
+  return [
+    { kind: 'header', label: t('menu-playlist-add') },
+    ...targets.map((p): MenuItem => ({ label: p.name, icon: 'list', run: () => void addToPlaylist(p.id, ids) })),
+    { label: t('menu-playlist-new'), icon: 'plus', run: () => void (playlistRequest.tracks = ids) },
+    ...(open != null
+      ? [
+          { kind: 'separator' } as MenuItem,
+          {
+            label: t('menu-playlist-remove', { name: playlistName(open) }),
+            icon: 'x',
+            run: () => void removeFromPlaylist(open, ids),
+          } as MenuItem,
+        ]
+      : []),
+  ];
+}
+
 /** Menu da linha clicada: age sobre a seleção quando a linha já faz parte dela; senão a seleciona. */
 export function trackMenu(row: TrackRow): MenuItem[] {
   if (!isSelected(row.id)) selectRow(row);
@@ -66,6 +95,8 @@ export function trackMenu(row: TrackRow): MenuItem[] {
     },
     one && { label: t('menu-history'), icon: 'history', shortcut: 'Ctrl+Alt+H', run: () => void (dialogs.history = row) },
     one && { label: t('menu-reveal'), icon: 'folder', disabled: missing, run: () => reveal(row) },
+    { kind: 'separator' },
+    ...playlistItems(rows),
     { kind: 'separator' },
     rows.some(genreUnconfirmed) && {
       label: t('menu-confirm-genre'),

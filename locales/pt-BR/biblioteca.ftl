@@ -1157,3 +1157,22 @@ analysis-folder-tracks = { $count ->
 }
 analysis-start = Analisar
 analysis-settings-hint = Você pode mudar isso depois em Ajustes.
+
+# Playlists manuais (spec §10)
+playlist-section = Playlists
+playlist-new = Nova playlist
+playlist-new-folder = Nova pasta de playlists
+playlist-name-placeholder = Nome da playlist (Enter salva)
+playlist-folder-placeholder = Nome da pasta (Enter salva)
+playlist-empty = Crie uma playlist e arraste faixas para ela, sem mexer nos arquivos.
+playlist-order = Ordem da playlist
+menu-playlist-open = Abrir playlist
+menu-playlist-new-here = Nova playlist aqui
+menu-playlist-folder-here = Nova pasta aqui
+menu-playlist-rename = Renomear
+menu-playlist-move-root = Mover para a raiz
+menu-playlist-move-to = Mover para { $name }
+menu-playlist-delete = Apagar (as faixas não são tocadas)
+menu-playlist-add = Adicionar à playlist
+menu-playlist-new = Nova playlist com estas faixas…
+menu-playlist-remove = Tirar de { $name }
