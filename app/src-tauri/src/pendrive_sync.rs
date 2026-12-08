@@ -974,6 +974,77 @@ mod tests {
         assert_eq!(cues[0].comment, "Drop");
     }
 
+    /// Ida e volta: cues lidos de um pendrive do Rekordbox, passados pelo mesmo mapeamento da
+    /// importação, voltam ao pendrive com o mesmo slot, posição, loop e comentário.
+    #[test]
+    fn cues_do_rekordbox_voltam_iguais_ao_pendrive() {
+        let original = vec![
+            PdCue {
+                slot: 1,
+                start_ms: 1000,
+                end_ms: None,
+                comment: "Drop".into(),
+                ..PdCue::default()
+            },
+            PdCue {
+                slot: 8,
+                start_ms: 64250,
+                end_ms: None,
+                comment: "Outro".into(),
+                ..PdCue::default()
+            },
+            PdCue {
+                slot: 0,
+                start_ms: 500,
+                end_ms: None,
+                comment: "Drop".into(),
+                ..PdCue::default()
+            },
+            PdCue {
+                slot: 0,
+                start_ms: 2000,
+                end_ms: Some(6000),
+                comment: "Drop".into(),
+                ..PdCue::default()
+            },
+            PdCue {
+                slot: 3,
+                start_ms: 8000,
+                end_ms: Some(9000),
+                comment: "Drop".into(),
+                ..PdCue::default()
+            },
+        ];
+        // O que a importação grava no banco e o que a exportação lê de volta.
+        let in_db: Vec<db_cues::Cue> = djpro_device_import::new_cues_of(&original)
+            .into_iter()
+            .map(|n| {
+                let letter = n.slot.map(|s| char::from(b'A' + s).to_string());
+                let kind = match (&letter, n.length_ms) {
+                    (Some(_), _) => "hot",
+                    (None, Some(_)) => "loop",
+                    (None, None) => "memory",
+                };
+                db_cues::Cue {
+                    id: 1,
+                    kind: kind.into(),
+                    slot: letter,
+                    position_ms: n.position_ms,
+                    length_ms: n.length_ms,
+                    label: n.label,
+                    color: None,
+                    state: "active".into(),
+                }
+            })
+            .collect();
+        let back = to_pd_cues(&in_db);
+        let key = |c: &PdCue| (c.slot, c.start_ms, c.end_ms, c.comment.clone());
+        assert_eq!(
+            original.iter().map(key).collect::<Vec<_>>(),
+            back.iter().map(key).collect::<Vec<_>>()
+        );
+    }
+
     /// Medição manual: `cargo test -p djpro-app --release -- --ignored --nocapture bench_analise`.
     /// Gera 24 WAVs de 3 min e compara a análise em série com a do pool adaptativo.
     #[test]
