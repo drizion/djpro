@@ -173,3 +173,12 @@ das faixas que a biblioteca não tem para `<primeira pasta de músicas>/Rekordbo
 (estrutura de `Contents/`, nunca sobrescreve), registra o lote como `file_op` e refaz o plano: as
 cópias passam a casar como faixas existentes e recebem metadados, cues, grade e playlists. As
 ondas e a análise do Rekordbox não são reaproveitadas: o DJPro recalcula as dele.
+
+## Ida e volta (Rekordbox → DJPro → novo Pendrive DJPro)
+
+Depois de importado, o caminho de volta é o do §14.2.8: o compositor lê a biblioteca do DJPro, não
+o pendrive de origem. O teste `cues_do_rekordbox_voltam_iguais_ao_pendrive` (`pendrive_sync.rs`)
+garante que hot cues A a H, cues de memória e loops voltam com o mesmo slot, posição, fim e
+comentário. O que se perde no caminho: cores dos cues, hot cues I a P, ondas do Rekordbox (o DJPro
+gera as dele), grades de andamento variável (a exportação grava grade constante) e playlists
+inteligentes.
