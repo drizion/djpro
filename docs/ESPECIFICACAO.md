@@ -1138,7 +1138,7 @@ Uma `ExternalCollection` é normalizada para o modelo interno (faixas, playlists
 
 #### 14.2.1 Princípios (não negociáveis)
 
-1. **O DJPro nunca escreve em nada que pertença ao Rekordbox do DJ.** **Não abre** (nem para ler), copia por cima nem altera `master.db`, `ANLZ`, `share` ou qualquer arquivo da pasta de dados do Rekordbox, nem de qualquer pendrive ou biblioteca que já tenha passado pelo Rekordbox. O DJPro só abre o que foi **criado especificamente para ele** (§14.2.8). Há só **duas** vias de escrita: (a) um `rekordbox.xml` que o DJPro cria numa pasta **dele**, e quem importa é o próprio Rekordbox, pela função oficial; (b) a **única exceção**: o *Pendrive DJPro*, criado do zero só para o DJPro (§14.2.8, experimental).
+1. **O DJPro nunca escreve em nada que pertença ao Rekordbox do DJ.** **Não copia por cima nem altera** (nem abre para ler, salvo a exceção de leitura do §14.2.9) `master.db`, `ANLZ`, `share` ou qualquer arquivo da pasta de dados do Rekordbox, nem de qualquer pendrive ou biblioteca que já tenha passado pelo Rekordbox. O DJPro só abre o que foi **criado especificamente para ele** (§14.2.8). Há só **duas** vias de escrita: (a) um `rekordbox.xml` que o DJPro cria numa pasta **dele**, e quem importa é o próprio Rekordbox, pela função oficial; (b) a **única exceção**: o *Pendrive DJPro*, criado do zero só para o DJPro (§14.2.8, experimental).
 2. **Nada acontece às cegas.** Todo passo que mexe em dados (do DJPro ou, via XML, do Rekordbox) é precedido de uma **prévia** com números e exemplos, e só segue com confirmação explícita.
 3. **Reversível do lado do DJPro** (histórico, §4.4). Do lado do Rekordbox, a reversão é o **backup oficial** do Rekordbox, que o fluxo exige antes de importar.
 4. **Isolado.** Tudo que o DJPro leva para o Rekordbox vive numa única pasta de playlists chamada `DJPro`. Playlists, tags e cues que o DJ já tem no Rekordbox não são tocados.
@@ -1220,7 +1220,7 @@ Só trocar o selo para **Disponível** quando **todos** forem verdadeiros:
 | Trazer do Rekordbox (metadados, playlists, cues, nota, cor) | MVP (recolhido, aguarda 14.2.6) | `rekordbox.xml` pelo fluxo 14.2.5 |
 | Conferência após importar | MVP (recolhido) | Leitura do XML exportado de novo, sem alterar nada |
 | Corrigir caminhos quebrados da coleção | v2 | Relocalização pela assinatura (§7.8) e geração de um XML corrigido |
-| Ler pendrive exportado (Device Library) | v2, **experimental** | Leitura de `export.pdb` (somente leitura), desligada por padrão e listada nos recursos experimentais das Configurações. Exceção de leitura ao princípio 1, a ser escrita junto com a regra dos recursos experimentais |
+| Ler pendrive exportado (Device Library) | **Experimental** | Leitura de `export.pdb` e `exportLibrary.db` (somente leitura), desligada por padrão e listada nos recursos experimentais das Configurações. Exceção de leitura ao princípio 1 escrita em §14.2.9 |
 | Escrever num Pendrive DJPro (dedicado) | Experimental (fase a definir) | §14.2.8. Única exceção ao princípio 1 |
 | Integração direta com o banco do Rekordbox 6/7 (ler ou escrever) | Fora do escopo | Banco criptografado e formato não documentado. Abrir uma biblioteca que não foi criada para o DJPro contraria o princípio 1 |
 
@@ -1237,10 +1237,10 @@ Só trocar o selo para **Disponível** quando **todos** forem verdadeiros:
 
 1. **Pendrive DJPro** é o que, quando o DJPro o preparou, **não tinha nenhum vestígio do Rekordbox**, e que leva o **marcador do DJPro** gravado na preparação. Depois de preparado, o que vale é o marcador: se o DJ ligar o pendrive no Rekordbox e ele gravar lá, o pendrive **continua** sendo um Pendrive DJPro. O que mudou fora do DJPro é tratado pela conferência do item 4 (o DJPro não grava e oferece refazer a cópia).
 2. **Nunca** (nem por pedido do DJ, nem com confirmação, nem em "modo avançado"):
-   - converter, "adotar", abrir ou editar um pendrive que já foi usado no Rekordbox, mesmo que o DJ queira e mesmo que ele esteja sem músicas;
-   - abrir ou escrever num pendrive sem o marcador do DJPro;
-   - abrir (nem para ler) ou escrever na biblioteca do Rekordbox do computador (`master.db`, `ANLZ`, `share`): o princípio 1 continua valendo por inteiro.
-3. Pendrive sem marcador, ou que perdeu o marcador, **nunca é aberto nem alterado**: o DJPro só explica por que não o usa.
+   - converter, "adotar" ou **editar** um pendrive que já foi usado no Rekordbox, mesmo que o DJ queira (a única coisa permitida é a **leitura** do §14.2.9);
+   - **escrever** num pendrive sem o marcador do DJPro;
+   - escrever na biblioteca do Rekordbox do computador (`master.db`, `ANLZ`, `share`): o princípio 1 continua valendo por inteiro.
+3. Pendrive sem marcador, ou que perdeu o marcador, **nunca é alterado**, e só pode ser lido pela via do §14.2.9; fora dela, o DJPro só explica por que não o usa.
 4. **Trabalho sempre numa cópia.** Para não haver conflito com o Rekordbox, o DJPro não edita o pendrive direto: faz uma **cópia** da biblioteca do Pendrive DJPro numa pasta dele, edita **essa cópia** e salva **nela**. As mudanças só chegam ao pendrive quando o DJ clica em **"Aplicar no pendrive"**: o DJPro mostra a prévia do que vai mudar, pede confirmação e grava, com o backup do item 5 feito antes. Se o pendrive mudou fora do DJPro desde a última vez (o caso típico: o DJ o tocou no Rekordbox, que regrava `export.pdb` e análises sozinho), a prévia **avisa, mas não bloqueia**: o estado do DJPro vale, os arquivos de `PIONEER/` que o Rekordbox gravou por cima são substituídos **com cópia no backup** (desfazer traz de volta) e a tela lembra de **não alterar a biblioteca pelo Rekordbox**, porque essas mudanças não voltam para o DJPro. Só se o pendrive mudar **entre a prévia e a gravação** o DJPro não grava e pede uma prévia nova.
 5. **Backup automático, sempre.** Antes de qualquer modificação, o DJPro guarda uma cópia do que vai alterar, sem perguntar e sem opção de desligar. A cópia de trabalho e o backup entram no histórico (§4.4). Ficam na pasta de dados do DJPro, separados por pendrive; guardam-se os **10 backups mais recentes** de cada um, e os mais antigos só saem depois de o DJPro avisar e o DJ confirmar (nada é apagado em silêncio).
 6. Valem os princípios 2 e 3: prévia antes de gravar, confirmação explícita e registro no histórico (§4.4).
@@ -1256,6 +1256,22 @@ Só trocar o selo para **Disponível** quando **todos** forem verdadeiros:
 - **Recursos experimentais de leitura.** Decidido: a leitura de Device Library (v2) e a do `master.db` do computador só existem como recurso experimental, desligado por padrão e listado nas Configurações. Falta escrever essa exceção de leitura no princípio 1 e no item 3 acima, definir a tela de recursos experimentais e o que cada recurso mostra ao ser ligado. A leitura do `master.db` é a próxima task.
 - Desfazer e apagar (decidido): o DJPro **nunca apaga** arquivo do pendrive. Remover algo no DJPro só tira da cópia de trabalho; ao aplicar, o que sairia do pendrive é **movido para `.djpro/trash/`** (dentro da pasta única do DJPro, fora de `PIONEER` e `Contents`, então CDJ/XDJ e Rekordbox não a listam), com a data da remoção no caminho (`.djpro/trash/AAAA-MM-DD/Contents/Artista/faixa.mp3`), o que permite restaurar no mesmo lugar. Arquivos de análise antigos não são guardados (o DJPro os refaz). Desfazer é restaurar o backup anterior. O DJ esvazia a pasta sempre manualmente, fora do DJPro.
 - Visibilidade (decidido): o recurso nasce **desligado**, em Configurações › Recursos experimentais (a mesma lista dos demais recursos experimentais). O DJ liga conscientemente, vê um aviso do risco, e o selo **Experimental** aparece em toda tela do recurso. Falta o texto do aviso e o desenho da tela (Penpot).
+
+#### 14.2.9 Ler pendrive do Rekordbox (experimental, somente leitura)
+
+> **Estado: experimental (beta).** Recurso `device_library` em Ajustes › Recursos experimentais: **desligado por padrão**, com aviso ao ligar e selo **Experimental** em toda tela dele.
+
+**Objetivo.** O DJ tem um pendrive de show feito pelo Rekordbox e quer **trazer a biblioteca para o DJPro**: faixas, metadados, grade, hot cues, memory cues, loops, waveforms e playlists. Depois, gera um Pendrive DJPro novo (§14.2.8) com tudo convertido.
+
+**Exceção de leitura ao princípio 1.** Só nesta via o DJPro **abre para leitura** um pendrive que já passou pelo Rekordbox. Regras:
+
+1. **Somente leitura, sem exceção.** O DJPro não grava, não cria pasta e não renomeia nada no pendrive de origem, nem `.djpro/`. A API de leitura (`djpro-pendrive-guard::readonly`) não tem função de escrita e só lê dentro de `PIONEER/` e `Contents/`, sem seguir `..` nem vínculos que saiam do pendrive.
+2. **O que lê:** `PIONEER/rekordbox/export.pdb` e/ou `exportLibrary.db`, os `ANLZ` de cada faixa e os áudios em `Contents/`. **Não** lê o `master.db` do computador (continua fora do escopo até uma decisão própria).
+3. **Prévia antes de importar** (princípio 2): mostra "N faixas, N já estão na biblioteca, N novas, N com cues diferentes". Nada entra na biblioteca sem confirmação.
+4. **Reversível:** tudo que entra na biblioteca do DJPro é uma ação do histórico (§4.4) e pode ser desfeita. O pendrive de origem não muda, então não há o que desfazer nele.
+5. **Cues e grade** são convertidos para a linha do tempo canônica (§10.7), como na importação do XML. Se a faixa já tinha cues, o app mostra as diferenças e pergunta como mesclar.
+6. **O Pendrive DJPro novo** continua sendo criado do zero (§14.2.8): importar de um pendrive do Rekordbox **não** o torna um Pendrive DJPro.
+7. **Para sair do experimental**: conferência com pendrives reais do Rekordbox 6 e 7 (pdb e OneLibrary), ida e volta em CDJ/XDJ, e revisão deste texto.
 
 ### 14.3 Demais softwares
 
