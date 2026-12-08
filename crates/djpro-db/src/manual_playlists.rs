@@ -520,7 +520,7 @@ mod tests {
         move_to(&mut conn, p, Some(f), 8).unwrap().unwrap();
 
         delete(&mut conn, f, 9).unwrap().unwrap();
-        assert!(list(&conn).unwrap().is_empty());
+        assert_eq!(list(&conn).unwrap(), vec![]);
         undo(&mut conn, 10).unwrap().unwrap();
         let l = list(&conn).unwrap();
         assert_eq!(l.len(), 2);
@@ -530,7 +530,7 @@ mod tests {
             ("Sábado", Some(f), 2)
         );
         redo(&mut conn, 11).unwrap().unwrap();
-        assert!(list(&conn).unwrap().is_empty());
+        assert_eq!(list(&conn).unwrap(), vec![]);
     }
 
     #[test]
