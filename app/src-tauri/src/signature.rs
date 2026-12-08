@@ -5,26 +5,19 @@
 // `#[tauri::command]` recebe `State` por valor por definição.
 #![allow(clippy::needless_pass_by_value)]
 
-use std::{
-    path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        mpsc,
-    },
-};
+use std::path::PathBuf;
 
 use djpro_analysis::{signature::SIGNATURE_VERSION, timbre::TIMBRE_VERSION};
 use djpro_core::jobs::{CancelToken, JobProgress};
 use djpro_db::signature::{self, Computed};
-use rayon::prelude::*;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
     commands::lock,
     error::{IpcError, IpcResult},
+    file_pipeline,
     state::{AppState, guard},
-    workers::{self, DiskClass},
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -125,51 +118,8 @@ pub(crate) fn store(
     Ok(stored.is_some())
 }
 
-/// Arquivos maiores que isto (WAV/AIFF longos) não vão inteiros para a memória: são
-/// decodificados direto do disco, como antes.
-const MAX_IN_MEMORY: u64 = 256 * 1024 * 1024;
-
-/// Uma faixa já lida do disco, pronta para analisar sem voltar a ele.
-struct Job {
-    id: djpro_core::ids::TrackId,
-    path: PathBuf,
-    data: std::io::Result<Option<Vec<u8>>>,
-}
-
-/// Lê o arquivo inteiro de uma vez (leitura sequencial). `None` nos dados = grande demais.
-fn load(id: djpro_core::ids::TrackId, path: &Path) -> Job {
-    let data = std::fs::metadata(path).and_then(|m| {
-        if m.len() > MAX_IN_MEMORY {
-            Ok(None)
-        } else {
-            std::fs::read(path).map(Some)
-        }
-    });
-    Job {
-        id,
-        path: path.to_owned(),
-        data,
-    }
-}
-
-impl Job {
-    fn analyze(self) -> djpro_audio::Result<djpro_audio::AudioAnalysis> {
-        match self.data {
-            Ok(Some(bytes)) => {
-                djpro_audio::analyze_bytes(bytes, self.path.extension().and_then(|e| e.to_str()))
-            }
-            Ok(None) => djpro_audio::analyze_file(&self.path),
-            Err(e) => Err(e.into()),
-        }
-    }
-}
-
 /// Lê e analisa as faixas de `pending` (na ordem dada) e entrega cada resultado a `on_result`,
-/// em série, na thread que chamou.
-///
-/// - `n_readers` threads leem arquivos inteiros para a memória (1 em HD: leitura em sequência);
-/// - um pool de `n_workers` decodifica e calcula a partir da memória;
-/// - a fila entre os dois tem `n_workers` lugares, o que limita os arquivos na memória.
+/// em série, na thread que chamou. Leitura e cálculo em [`file_pipeline`].
 fn analyze_all(
     pending: &[(djpro_core::ids::TrackId, PathBuf)],
     cancel: &CancelToken,
@@ -180,49 +130,26 @@ fn analyze_all(
         djpro_audio::Result<djpro_audio::AudioAnalysis>,
     ) -> IpcResult<()>,
 ) -> IpcResult<()> {
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(n_workers.max(1))
-        .thread_name(|i| format!("assinatura-{i}"))
-        .build()
-        .map_err(|e| IpcError::internal(&e.to_string()))?;
-    let (job_tx, job_rx) = mpsc::sync_channel::<Job>(n_workers.max(1));
-    let (tx, rx) = mpsc::channel();
-    let next = AtomicUsize::new(0);
-
-    std::thread::scope(|scope| -> IpcResult<()> {
-        for _ in 0..n_readers.max(1) {
-            let job_tx = job_tx.clone();
-            let next = &next;
-            scope.spawn(move || {
-                loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    let Some((id, path)) = pending.get(i) else {
-                        break;
-                    };
-                    if cancel.is_canceled() || job_tx.send(load(*id, path)).is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-        drop(job_tx);
-        scope.spawn(move || {
-            pool.install(|| {
-                job_rx
-                    .into_iter()
-                    .par_bridge()
-                    .for_each_with(tx, |tx, job| {
-                        if !cancel.is_canceled() {
-                            let _ = tx.send((job.id, job.analyze()));
-                        }
-                    });
-            });
-        });
-        for (id, result) in rx {
-            on_result(id, result)?;
-        }
-        Ok(())
-    })
+    file_pipeline::run(
+        pending,
+        cancel,
+        n_workers,
+        n_readers,
+        "assinatura",
+        |job| {
+            let ext = job
+                .path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_owned);
+            match job.data {
+                Ok(Some(bytes)) => djpro_audio::analyze_bytes(bytes, ext.as_deref()),
+                Ok(None) => djpro_audio::analyze_file(&job.path),
+                Err(e) => Err(e.into()),
+            }
+        },
+        &mut on_result,
+    )
 }
 
 fn run(
@@ -239,17 +166,13 @@ fn run(
     // O disco é o gargalo em HD: poucos leitores, em ordem de caminho, e a decodificação (que é
     // a parte cara de CPU) roda em memória, num pool limitado ao que a máquina aguenta.
     let mut pending = pending;
-    pending.sort_by(|a, b| a.1.cmp(&b.1));
-    let class = pending
-        .first()
-        .map_or(DiskClass::Slow, |(_, p)| workers::disk_class(p));
-    let n_workers = workers::worker_count();
-    let n_readers = workers::readers_for(class, n_workers);
+    let plan = file_pipeline::plan(&mut pending);
+    let (n_workers, n_readers) = (plan.workers, plan.readers);
     tracing::info!(
         faixas = total,
         workers = n_workers,
         leitores = n_readers,
-        ssd = class == DiskClass::Ssd,
+        ssd = plan.ssd,
         "assinatura iniciada"
     );
     analyze_all(&pending, cancel, n_workers, n_readers, |id, result| {
@@ -288,7 +211,11 @@ fn run(
     clippy::print_stdout
 )]
 mod tests {
-    use std::time::Instant;
+    use std::{path::Path, time::Instant};
+
+    use crate::workers;
+
+    use rayon::prelude::*;
 
     use djpro_core::ids::TrackId;
 

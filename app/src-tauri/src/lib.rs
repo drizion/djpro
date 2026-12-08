@@ -15,6 +15,7 @@ mod duplicates;
 mod energy;
 mod error;
 mod export;
+mod file_pipeline;
 mod filename;
 mod foldercheck;
 mod garimpo_prep;

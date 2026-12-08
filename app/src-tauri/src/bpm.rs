@@ -18,13 +18,13 @@ use djpro_modules::{
     Module, TrackView, Value,
     builtin::bpm::{BpmModule, ID},
 };
-use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
     commands::lock,
     error::{IpcError, IpcResult},
+    file_pipeline::{self, Loaded},
     library::{ChangeResult, change_result},
     state::{AppState, guard},
 };
@@ -170,8 +170,28 @@ pub(crate) fn analyze_file(
 ) -> Option<(Vec<djpro_modules::Suggestion>, u32)> {
     let mut pcm: Vec<f32> = Vec::new();
     let rate = djpro_audio::decode_mono(path, |block, _| pcm.extend_from_slice(block)).ok()?;
+    analyze_pcm(module, &pcm, rate)
+}
+
+/// Como [`analyze_file`], mas a partir da faixa já lida para a memória (spec §13.5).
+pub(crate) fn analyze_loaded(
+    module: &BpmModule,
+    job: Loaded,
+) -> Option<(Vec<djpro_modules::Suggestion>, u32)> {
+    let mut pcm: Vec<f32> = Vec::new();
+    let rate = job
+        .decode_mono(|block, _| pcm.extend_from_slice(block))
+        .ok()?;
+    analyze_pcm(module, &pcm, rate)
+}
+
+fn analyze_pcm(
+    module: &BpmModule,
+    pcm: &[f32],
+    rate: u32,
+) -> Option<(Vec<djpro_modules::Suggestion>, u32)> {
     let view = TrackView {
-        pcm_mono: Some(&pcm),
+        pcm_mono: Some(pcm),
         sample_rate: rate,
         ..TrackView::default()
     };
@@ -202,18 +222,17 @@ fn run(
         &options.favorite_bpm,
     );
 
-    let (tx, rx) = std::sync::mpsc::channel();
+    let mut todo = todo;
+    let plan = file_pipeline::plan(&mut todo);
     let (mut analyzed, mut failed, mut seen) = (0u64, 0u64, 0u64);
-    std::thread::scope(|scope| -> IpcResult<()> {
-        scope.spawn(|| {
-            todo.par_iter().for_each_with(tx, |tx, (id, path)| {
-                if cancel.is_canceled() {
-                    return;
-                }
-                let _ = tx.send((*id, analyze_file(&module, path)));
-            });
-        });
-        for (id, result) in rx {
+    file_pipeline::run(
+        &todo,
+        cancel,
+        plan.workers,
+        plan.readers,
+        "bpm",
+        |job| analyze_loaded(&module, job),
+        |id, result| {
             let now = jiff::Timestamp::now().as_second();
             match result.and_then(|(s, _)| s.into_iter().next()) {
                 Some(s) => {
@@ -234,9 +253,9 @@ fn run(
                     },
                 );
             }
-        }
-        Ok(())
-    })?;
+            Ok(())
+        },
+    )?;
     Ok(BpmDone {
         analyzed,
         failed,
