@@ -542,6 +542,16 @@ mod tests {
     fn bench_gravacao_tags() {
         use std::time::Instant;
 
+        /// Força a gravação no disco. No Windows o arquivo precisa ser aberto com escrita.
+        fn flush_to_disk(p: &Path) {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(p)
+                .unwrap()
+                .sync_all()
+                .unwrap();
+        }
+
         fn proc_io() -> Option<(u64, u64)> {
             let s = std::fs::read_to_string("/proc/self/io").ok()?;
             let get = |k: &str| {
@@ -598,7 +608,7 @@ mod tests {
                     f.extension().and_then(|e| e.to_str()).unwrap_or("bin")
                 ));
                 std::fs::copy(f, &to).unwrap();
-                std::fs::File::open(&to).unwrap().sync_all().unwrap();
+                flush_to_disk(&to);
                 to
             })
             .collect();
@@ -620,7 +630,7 @@ mod tests {
         for p in &copies {
             changed += usize::from(write(p, &w).unwrap());
             // Inclui no tempo o que o sistema ainda tinha para gravar no disco.
-            std::fs::File::open(p).unwrap().sync_all().unwrap();
+            flush_to_disk(p);
         }
         let secs = t.elapsed().as_secs_f64();
         let n = copies.len();
