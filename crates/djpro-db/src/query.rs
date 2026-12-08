@@ -92,6 +92,10 @@ pub struct TrackQuery {
     pub ratings: Vec<u8>,
     /// BPM dentro de qualquer uma destas faixas (mín, máx), extremos incluídos.
     pub bpm_ranges: Vec<(f64, f64)>,
+    /// Qualquer um destes tons (notação gravada na faixa, ex.: `8A`, sem diferenciar maiúsculas).
+    pub keys: Vec<String>,
+    /// Energia entre (mín, máx), 1–10, extremos incluídos.
+    pub energy: Option<(u8, u8)>,
     pub search: String,
     pub sort: SortColumn,
     pub descending: bool,
@@ -245,6 +249,28 @@ fn refine_conditions(q: &TrackQuery, conds: &mut Vec<String>, params: &mut Vec<B
             ));
         }
         conds.push(format!("({})", parts.join(" OR ")));
+    }
+    if !q.keys.is_empty() {
+        let first = params.len() + 1;
+        let marks: Vec<String> = (0..q.keys.len())
+            .map(|i| format!("?{}", first + i))
+            .collect();
+        for k in &q.keys {
+            params.push(Box::new(k.clone()));
+        }
+        conds.push(format!(
+            "t.musical_key COLLATE NOCASE IN ({})",
+            marks.join(",")
+        ));
+    }
+    if let Some((a, b)) = q.energy {
+        params.push(Box::new(i64::from(a.min(b))));
+        params.push(Box::new(i64::from(a.max(b))));
+        conds.push(format!(
+            "t.energy BETWEEN ?{} AND ?{}",
+            params.len() - 1,
+            params.len()
+        ));
     }
 }
 
@@ -889,6 +915,38 @@ mod tests {
                 ..Default::default()
             },
         )
+    }
+
+    #[test]
+    fn key_and_energy_filters() {
+        let conn = seed();
+        conn.execute(
+            "UPDATE track SET musical_key = '8A', energy = 7 WHERE title = 'Losing It'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE track SET musical_key = '9A', energy = 3 WHERE title = 'Jealous'",
+            [],
+        )
+        .unwrap();
+        let t = |q: TrackQuery| {
+            let mut v = titles(&conn, &q);
+            v.sort();
+            v
+        };
+        let keys = |k: &[&str]| TrackQuery {
+            keys: k.iter().map(|s| (*s).into()).collect(),
+            ..Default::default()
+        };
+        assert_eq!(t(keys(&["8a"])), ["Losing It"]);
+        assert_eq!(t(keys(&["8A", "9A"])), ["Jealous", "Losing It"]);
+        let energy = |a, b| TrackQuery {
+            energy: Some((a, b)),
+            ..Default::default()
+        };
+        assert_eq!(t(energy(6, 10)), ["Losing It"]);
+        assert_eq!(t(energy(10, 1)), ["Jealous", "Losing It"]);
     }
 
     #[test]
