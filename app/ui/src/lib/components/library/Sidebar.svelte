@@ -6,12 +6,20 @@
   import { fmt, t } from '../../i18n';
   import type { View } from '../../ipc';
   import {
+    addToPlaylist,
+    createPlaylist,
     createSmart,
+    deletePlaylist,
     deleteSmart,
+    drag,
     hasFilter,
     initLibrary,
     lib,
+    movePlaylist,
+    openPlaylist,
     openSmart,
+    playlistRequest,
+    renamePlaylist,
     renameSmart,
     saveSmartFilter,
     setFolder,
@@ -27,7 +35,7 @@
   import { ipc, type GenreCount } from '../../ipc';
   import { addFolderAndScan, removeSourceByRoot, sourceAbsolute, workspace } from '../../stores/workspace.svelte';
   import { toast } from '../../stores/toast.svelte';
-  import type { SmartList, SourceFolders } from '../../ipc';
+  import type { ManualPlaylist, SmartList, SourceFolders } from '../../ipc';
 
   const views = $derived<{ view: View; key: string; icon: IconName; count: number | undefined; warn?: boolean }[]>([
     { view: 'all', key: 'lib-view-all', icon: 'music', count: lib.stats?.total },
@@ -143,6 +151,81 @@
     el.select();
   }
 
+  // ---- Playlists manuais ----
+
+  /** Nome sendo digitado: playlist/pasta nova (`id` null) ou renomeando; `tracks` entram já na criação. */
+  let pnaming = $state<{ id: number | null; name: string; parent: number | null; folder: boolean; tracks: number[] } | null>(null);
+  let plOpen = $state<Record<number, boolean>>({});
+  /** Playlist sobre a qual o DJ está soltando faixas. */
+  let dropOver = $state<number | null>(null);
+
+  // A tabela e o menu pedem "nova playlist com estas faixas": abre o campo de nome aqui.
+  $effect(() => {
+    const tracks = playlistRequest.tracks;
+    if (!tracks) return;
+    pnaming = { id: null, name: '', parent: null, folder: false, tracks };
+    playlistRequest.tracks = null;
+  });
+
+  /** Árvore achatada: pastas primeiro, só as filhas das pastas abertas. */
+  const playlistRows = $derived.by(() => {
+    const out: { p: ManualPlaylist; depth: number }[] = [];
+    const walk = (parent: number | null, depth: number): void => {
+      const kids = lib.playlists
+        .filter((p) => p.parent_id === parent)
+        .sort((a, b) => Number(b.is_folder) - Number(a.is_folder));
+      for (const p of kids) {
+        out.push({ p, depth });
+        if (p.is_folder && plOpen[p.id]) walk(p.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return out;
+  });
+
+  function startNew(parent: number | null, folder: boolean): void {
+    if (parent != null) plOpen[parent] = true;
+    pnaming = { id: null, name: '', parent, folder, tracks: [] };
+  }
+
+  async function commitPlaylistName(): Promise<void> {
+    const n = pnaming;
+    pnaming = null;
+    if (!n || !n.name.trim()) return;
+    if (n.id != null) {
+      await renamePlaylist(n.id, n.name);
+      return;
+    }
+    const id = await createPlaylist(n.name, n.parent, n.folder, n.tracks);
+    if (id != null && !n.folder) openPlaylist(id);
+  }
+
+  function playlistNameKey(e: KeyboardEvent): void {
+    if (e.key === 'Enter') void commitPlaylistName();
+    else if (e.key === 'Escape') pnaming = null;
+  }
+
+  function dropOnPlaylist(e: DragEvent, p: ManualPlaylist): void {
+    e.preventDefault();
+    dropOver = null;
+    if (!p.is_folder && drag.ids.length) void addToPlaylist(p.id, drag.ids);
+  }
+
+  function playlistMenu(p: ManualPlaylist): MenuItem[] {
+    const folders = lib.playlists.filter((f) => f.is_folder && f.id !== p.id && f.id !== p.parent_id);
+    return tidy([
+      !p.is_folder && { label: t('menu-playlist-open'), icon: 'list', primary: true, run: () => openPlaylist(p.id) },
+      p.is_folder && { label: t('menu-playlist-new-here'), icon: 'plus', primary: true, run: () => startNew(p.id, false) },
+      p.is_folder && { label: t('menu-playlist-folder-here'), icon: 'folderPlus', run: () => startNew(p.id, true) },
+      { label: t('menu-playlist-rename'), icon: 'pencil', run: () => void (pnaming = { id: p.id, name: p.name, parent: p.parent_id, folder: p.is_folder, tracks: [] }) },
+      (folders.length > 0 || p.parent_id != null) && { kind: 'separator' as const },
+      p.parent_id != null && { label: t('menu-playlist-move-root'), icon: 'folder', run: () => void movePlaylist(p.id, null) },
+      ...folders.map((f) => ({ label: t('menu-playlist-move-to', { name: f.name }), icon: 'folder' as const, run: () => void movePlaylist(p.id, f.id) })),
+      { kind: 'separator' },
+      { label: t('menu-playlist-delete'), icon: 'trash', danger: true, run: () => void deletePlaylist(p.id) },
+    ]);
+  }
+
   function genreMenu(g: GenreCount): MenuItem[] {
     return tidy([
       { kind: 'header', label: g.name },
@@ -193,7 +276,7 @@
   <h3>{t('lib-section-library')}</h3>
   {#each visibleViews as v (v.view)}
     <button
-      class:on={lib.query.view === v.view && lib.query.genre === null && lib.query.folder === null && lib.activeSmart === null}
+      class:on={lib.query.view === v.view && lib.query.genre === null && lib.query.folder === null && lib.activeSmart === null && lib.query.playlist == null}
       onclick={() => setView(v.view)}
     >
       <span class="ico" class:warn={v.warn}><Icon name={v.icon} /></span>
@@ -257,6 +340,70 @@
     {/if}
   {:else}
     {#if naming?.id !== null}<p class="hint">{t('smart-empty')}</p>{/if}
+  {/each}
+
+  <h3 class="with-action">
+    {t('playlist-section')}
+    <span class="pl-actions">
+      <button class="manage" aria-label={t('playlist-new-folder')} title={t('playlist-new-folder')} onclick={() => startNew(null, true)}>
+        <Icon name="folderPlus" size={14} />
+      </button>
+      <button class="manage" aria-label={t('playlist-new')} title={t('playlist-new')} onclick={() => startNew(null, false)}>
+        <Icon name="plus" size={13} />
+      </button>
+    </span>
+  </h3>
+  {#if pnaming?.id === null && pnaming.parent === null}
+    {@render nameField()}
+  {/if}
+  {#each playlistRows as { p, depth } (p.id)}
+    {#if pnaming?.id === p.id}
+      {@render nameField()}
+    {:else}
+      <div
+        role="presentation"
+        class="srcrow"
+        class:on={lib.query.playlist === p.id}
+        class:drop={dropOver === p.id}
+        style:padding-left="{depth * 14}px"
+        oncontextmenu={(e) => showMenu(e, playlistMenu(p))}
+        ondragover={(e) => {
+          if (p.is_folder || !drag.ids.length) return;
+          e.preventDefault();
+          dropOver = p.id;
+        }}
+        ondragleave={() => (dropOver = null)}
+        ondrop={(e) => dropOnPlaylist(e, p)}
+      >
+        <button
+          class="src"
+          onclick={() => (p.is_folder ? (plOpen[p.id] = !plOpen[p.id]) : openPlaylist(p.id))}
+          ondblclick={() => (pnaming = { id: p.id, name: p.name, parent: p.parent_id, folder: p.is_folder, tracks: [] })}
+        >
+          {#if p.is_folder}
+            <Icon name={plOpen[p.id] ? 'down' : 'chevron'} size={12} />
+            <Icon name="folder" />
+          {:else}
+            <Icon name="music" />
+          {/if}
+          <span class="name">{p.name}</span>
+          {#if !p.is_folder}<span class="n num">{fmt.number(p.count)}</span>{/if}
+        </button>
+        <span class="tools">
+          <button class="tool" aria-label={t('menu-playlist-rename')} title={t('menu-playlist-rename')} onclick={() => (pnaming = { id: p.id, name: p.name, parent: p.parent_id, folder: p.is_folder, tracks: [] })}>
+            <Icon name="pencil" size={12} />
+          </button>
+          <button class="tool rmv" aria-label={t('menu-playlist-delete')} title={t('menu-playlist-delete')} onclick={() => deletePlaylist(p.id)}>
+            <Icon name="x" size={12} />
+          </button>
+        </span>
+      </div>
+    {/if}
+    {#if p.is_folder && plOpen[p.id] && pnaming?.id === null && pnaming.parent === p.id}
+      <div style:padding-left="{(depth + 1) * 14}px">{@render nameField()}</div>
+    {/if}
+  {:else}
+    {#if pnaming === null}<p class="hint">{t('playlist-empty')}</p>{/if}
   {/each}
 
   {#if lib.genres.length}
@@ -351,6 +498,20 @@
   {/each}
 </aside>
 
+{#snippet nameField()}
+  {#if pnaming}
+    <input
+      class="naming"
+      placeholder={pnaming.folder ? t('playlist-folder-placeholder') : t('playlist-name-placeholder')}
+      aria-label={pnaming.folder ? t('playlist-folder-placeholder') : t('playlist-name-placeholder')}
+      bind:value={pnaming.name}
+      onkeydown={playlistNameKey}
+      onblur={commitPlaylistName}
+      use:focus
+    />
+  {/if}
+{/snippet}
+
 <style>
   aside {
     height: 100%;
@@ -402,6 +563,14 @@
     margin: 0 8px;
     color: var(--text-dim);
     font-size: 11.5px;
+  }
+  .pl-actions {
+    display: inline-flex;
+    gap: 2px;
+  }
+  .srcrow.drop {
+    outline: 1px dashed var(--accent);
+    outline-offset: -1px;
   }
   .tools {
     position: absolute;

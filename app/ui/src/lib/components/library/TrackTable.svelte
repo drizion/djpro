@@ -11,7 +11,10 @@
   import {
     applyEdits,
     ensureRange,
+    drag,
+    inManualOrder,
     isSelected,
+    moveInPlaylist,
     acceptSuggestions,
     confirmGenres,
     coverUrl,
@@ -69,6 +72,46 @@
     { key: 'format', label: 'col-format', cls: 'c-fmt' },
   ];
 
+  /** Linha antes da qual o bloco arrastado cai (reordenar a playlist aberta); `null` = não há alvo. */
+  let dropAt = $state<number | null>(null);
+  let pendingSelect: number | null = null;
+
+  function dragStart(e: DragEvent, i: number): void {
+    const r = rowAt(i);
+    if (!r) return e.preventDefault();
+    drag.ids = isSelected(r.id) ? Object.keys(lib.selected).map(Number) : [r.id];
+    e.dataTransfer?.setData('text/plain', drag.ids.join(','));
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copyMove';
+  }
+
+  function dragOver(e: DragEvent, i: number): void {
+    if (!inManualOrder() || !drag.ids.length) return;
+    e.preventDefault();
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    dropAt = e.clientY < box.top + box.height / 2 ? i : i + 1;
+  }
+
+  function drop(e: DragEvent): void {
+    e.preventDefault();
+    const at = dropAt;
+    const playlist = lib.query.playlist;
+    dropAt = null;
+    if (at == null || playlist == null || !drag.ids.length) return;
+    // O bloco sai de onde está: as linhas dele antes do alvo não contam na posição final.
+    let before = 0;
+    for (let k = 0; k < at; k++) {
+      const id = rowAt(k)?.id;
+      if (id != null && drag.ids.includes(id)) before++;
+    }
+    void moveInPlaylist(playlist, drag.ids, at - before);
+  }
+
+  function dragEnd(): void {
+    pendingSelect = null;
+    drag.ids = [];
+    dropAt = null;
+  }
+
   function duration(ms: number | null): string {
     if (ms == null) return '';
     const s = Math.round(ms / 1000);
@@ -87,7 +130,17 @@
 <div class="table" role="grid" aria-rowcount={lib.total}>
  <div class="inner">
   <div class="head" role="row">
-    <span class="c-dot"></span>
+    {#if lib.query.playlist != null}
+      <button
+        class="c-dot ord"
+        class:sorted={lib.query.sort === 'position'}
+        title={t('playlist-order')}
+        aria-label={t('playlist-order')}
+        onclick={() => toggleSort('position')}
+      >#</button>
+    {:else}
+      <span class="c-dot"></span>
+    {/if}
     <span class="c-art"></span>
     {#each cols as c (c.label)}
       <button
@@ -118,11 +171,29 @@
           class:odd={i % 2 === 1}
           class:sel={r && isSelected(r.id)}
           class:missing={r?.status === 'missing'}
+          class:drop-before={dropAt === i}
+          class:drop-after={dropAt === i + 1 && i === lib.total - 1}
+          draggable={r ? 'true' : 'false'}
+          ondragstart={(e) => dragStart(e, i)}
+          ondragover={(e) => dragOver(e, i)}
+          ondrop={drop}
+          ondragend={dragEnd}
           style:top="{i * ROW}px"
           role="row"
           tabindex="-1"
           aria-selected={r ? isSelected(r.id) : false}
-          onmousedown={(e) => e.button === 0 && select(i, { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey })}
+          onmousedown={(e) => {
+            if (e.button !== 0) return;
+            const mods = { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey };
+            // Linha já selecionada, sem Ctrl/Shift: pode ser o começo de um arrastar do bloco todo.
+            // Só vira seleção simples se soltar sem arrastar (`onmouseup`).
+            if (r && isSelected(r.id) && !mods.toggle && !mods.range) pendingSelect = i;
+            else select(i, mods);
+          }}
+          onmouseup={() => {
+            if (pendingSelect === i) select(i);
+            pendingSelect = null;
+          }}
           oncontextmenu={(e) => r && showMenu(e, trackMenu(r))}
         >
           {#if r}
@@ -317,6 +388,20 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  .row.drop-before {
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+  .row.drop-after {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .ord {
+    font: inherit;
+    color: var(--text-dim);
+    padding: 0;
+  }
+  .ord.sorted {
+    color: var(--accent);
   }
   .row.odd {
     background: color-mix(in srgb, var(--surface-1) 45%, transparent);

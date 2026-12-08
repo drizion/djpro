@@ -152,3 +152,39 @@ describe('famílias e estilos (spec §11.2.4)', () => {
     expect(mockLibrary.review().families.some((f) => f.id === res.family)).toBe(true);
   });
 });
+
+describe('playlists manuais (spec §10)', () => {
+  const ids = () => mockLibrary.query(query('all')).rows.slice(0, 4).map((r) => r.id);
+
+  it('cria, adiciona, reordena, filtra pela playlist e desfaz tudo', () => {
+    const [a, b, c] = ids() as [number, number, number];
+    const { id } = mockLibrary.playlistCreate('Aquecimento', null, false);
+    mockLibrary.playlistAddTracks(id, [a, b, c]);
+    expect(mockLibrary.playlistList().find((p) => p.id === id)?.count).toBe(3);
+
+    mockLibrary.playlistMoveTracks(id, [c], 0);
+    const page = mockLibrary.query({ ...query('all'), playlist: id, sort: 'position' });
+    expect(page.rows.map((r) => r.id)).toEqual([c, a, b]);
+
+    mockLibrary.playlistRemoveTracks(id, [a]);
+    expect(mockLibrary.playlistTracks(id)).toEqual([c, b]);
+    mockLibrary.undo();
+    expect(mockLibrary.playlistTracks(id)).toEqual([c, a, b]);
+    mockLibrary.undo();
+    mockLibrary.undo();
+    mockLibrary.undo();
+    mockLibrary.undo();
+    expect(mockLibrary.playlistList().some((p) => p.id === id)).toBe(false);
+  });
+
+  it('apagar uma pasta leva as playlists de dentro e o desfazer traz de volta', () => {
+    const folder = mockLibrary.playlistCreate('Sets', null, true).id;
+    const inner = mockLibrary.playlistCreate('Sexta', folder, false).id;
+    mockLibrary.playlistDelete(folder);
+    expect(mockLibrary.playlistList().length).toBe(0);
+    mockLibrary.undo();
+    expect(mockLibrary.playlistList().map((p) => p.id).sort()).toEqual([folder, inner].sort());
+    mockLibrary.undo();
+    mockLibrary.undo();
+  });
+});

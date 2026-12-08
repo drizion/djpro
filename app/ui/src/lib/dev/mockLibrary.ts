@@ -143,7 +143,7 @@ function artworkDto(id: number): Artwork {
   return { id, hash, mime: normalized ? 'image/jpeg' : 'image/png', width: normalized ? 800 : 1400, height: normalized ? 800 : 1400 };
 }
 
-type Change = { id: number; field: Edit['field'] | 'smart' | 'profile' | 'genre_state'; old: string | null; neu: string | null };
+type Change = { id: number; field: Edit['field'] | 'smart' | 'playlist' | 'profile' | 'genre_state'; old: string | null; neu: string | null };
 
 /** Perfis de exportação simulados: id → perfil. */
 const profiles = new Map<number, ExportProfile>();
@@ -167,9 +167,20 @@ function setSmart(id: number, v: string | null): void {
   else smart.set(id, JSON.parse(v) as { name: string; query: string });
 }
 
+/** Playlists manuais simuladas (e pastas): id → foto, como o histórico do backend guarda. */
+type PlaylistSnap = { name: string; parent_id: number | null; is_folder: boolean; tracks: number[] };
+const playlists = new Map<number, PlaylistSnap>();
+let nextPlaylist = 1;
+
+function setPlaylist(id: number, v: string | null): void {
+  if (v == null) playlists.delete(id);
+  else playlists.set(id, JSON.parse(v) as PlaylistSnap);
+}
+
 /** Aplica uma alteração registrada (faixa ou lista). */
 function applyChange(c: Change, v: string | null): void {
   if (c.field === 'smart') setSmart(c.id, v);
+  else if (c.field === 'playlist') setPlaylist(c.id, v);
   else if (c.field === 'profile') setProfile(c.id, v);
   else set(tracks[c.id - 1] as TrackRow, c.field, v);
 }
@@ -348,6 +359,10 @@ export const mockLibrary = {
       const prefix = q.folder.path ? `${q.folder.path}/` : '';
       list = list.filter((t) => t.rel_path.startsWith(prefix));
     }
+    if (q.playlist != null) {
+      const order = playlists.get(q.playlist)?.tracks ?? [];
+      list = list.filter((t) => order.includes(t.id));
+    }
     // Filtrar por uma família traz também as faixas dos estilos dela.
     const within = (id: number | null, wanted: number[]): boolean => id != null && (wanted.includes(id) || wanted.includes(parents.get(id) ?? -1));
     if (q.genres?.length) list = list.filter((t) => within(t.genre_id, q.genres ?? []));
@@ -380,8 +395,11 @@ export const mockLibrary = {
         duration: t.duration_ms,
         format: t.format,
         added: t.id,
+        position: null,
       })[q.sort] ?? null;
+    const byPosition = q.sort === 'position' && q.playlist != null ? (playlists.get(q.playlist)?.tracks ?? []) : null;
     list = [...list].sort((a, b) => {
+      if (byPosition) return (byPosition.indexOf(a.id) - byPosition.indexOf(b.id)) * (q.descending ? -1 : 1);
       const [x, y] = [key(a), key(b)];
       if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
       const c = x < y ? -1 : x > y ? 1 : 0;
@@ -1114,6 +1132,83 @@ export const mockLibrary = {
     return { model_ready: ready, clusters, agree, unanalyzed, all: open.map((t) => t.id) };
   },
 
+  playlistList(): { id: number; parent_id: number | null; name: string; is_folder: boolean; count: number }[] {
+    return [...playlists]
+      .map(([id, p]) => ({ id, parent_id: p.parent_id, name: p.name, is_folder: p.is_folder, count: p.tracks.length }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  },
+  playlistTracks(id: number): number[] {
+    return [...(playlists.get(id)?.tracks ?? [])];
+  },
+  /** Registra mudanças de playlist (`[id, antes, depois]`) como uma ação desfazível. */
+  playlistChange(edits: [number, PlaylistSnap | null, PlaylistSnap | null][], key: string, args: Record<string, unknown>): ChangeResult {
+    const enc = (v: PlaylistSnap | null) => (v ? JSON.stringify(v) : null);
+    for (const [id, , neu] of edits) setPlaylist(id, enc(neu));
+    for (let i = actions.length - 1; i >= 0; i--) if (actions[i]?.undone) actions.splice(i, 1);
+    const a: Action = {
+      id: (actions.at(-1)?.id ?? 0) + 1,
+      description_key: key,
+      args_json: JSON.stringify(args),
+      tracks: [],
+      changes: edits.map(([id, old, neu]) => ({ id, field: 'playlist' as const, old: enc(old), neu: enc(neu) })),
+      undone: false,
+      at: Math.floor(Date.now() / 1000),
+    };
+    actions.push(a);
+    return state(a, []);
+  },
+  playlistCreate(name: string, parent: number | null, isFolder: boolean): ChangeResult & { id: number } {
+    const id = nextPlaylist++;
+    const n = name.trim();
+    const snap = { name: n, parent_id: parent, is_folder: isFolder, tracks: [] };
+    return {
+      ...mockLibrary.playlistChange([[id, null, snap]], isFolder ? 'history-playlist-folder-create' : 'history-playlist-create', { name: n }),
+      id,
+    };
+  },
+  playlistRename(id: number, name: string): ChangeResult {
+    const old = playlists.get(id);
+    const n = name.trim();
+    if (!old || !n || n === old.name) return state(null, []);
+    return mockLibrary.playlistChange([[id, old, { ...old, name: n }]], 'history-playlist-rename', { name: n });
+  },
+  playlistMove(id: number, parent: number | null): ChangeResult {
+    const old = playlists.get(id);
+    if (!old || old.parent_id === parent) return state(null, []);
+    return mockLibrary.playlistChange([[id, old, { ...old, parent_id: parent }]], 'history-playlist-move', { name: old.name });
+  },
+  playlistDelete(id: number): ChangeResult {
+    const head = playlists.get(id);
+    if (!head) return state(null, []);
+    const ids = [id];
+    for (let i = 0; i < ids.length; i++) for (const [k, p] of playlists) if (p.parent_id === ids[i]) ids.push(k);
+    const edits = ids.reverse().map((k) => [k, playlists.get(k) ?? null, null] as [number, PlaylistSnap | null, null]);
+    return mockLibrary.playlistChange(edits, 'history-playlist-delete', { name: head.name });
+  },
+  playlistEditTracks(id: number, key: string, f: (tracks: number[]) => number[]): ChangeResult {
+    const old = playlists.get(id);
+    if (!old || old.is_folder) return state(null, []);
+    const tracks = f([...old.tracks]);
+    if (tracks.join() === old.tracks.join()) return state(null, []);
+    return mockLibrary.playlistChange([[id, old, { ...old, tracks }]], key, {
+      name: old.name,
+      count: Math.max(1, Math.abs(tracks.length - old.tracks.length)),
+    });
+  },
+  playlistAddTracks(id: number, ids: number[]): ChangeResult {
+    return mockLibrary.playlistEditTracks(id, 'history-playlist-add', (t) => [...t, ...ids.filter((x, i) => !t.includes(x) && ids.indexOf(x) === i)]);
+  },
+  playlistRemoveTracks(id: number, ids: number[]): ChangeResult {
+    return mockLibrary.playlistEditTracks(id, 'history-playlist-remove', (t) => t.filter((x) => !ids.includes(x)));
+  },
+  playlistMoveTracks(id: number, ids: number[], to: number): ChangeResult {
+    return mockLibrary.playlistEditTracks(id, 'history-playlist-reorder', (t) => {
+      const block = t.filter((x) => ids.includes(x));
+      const rest = t.filter((x) => !ids.includes(x));
+      rest.splice(Math.min(to, rest.length), 0, ...block);
+      return rest;
+    });
+  },
   smartLists(): { id: number; name: string; query: string; count: number }[] {
     return [...smart]
       .map(([id, l]) => {
