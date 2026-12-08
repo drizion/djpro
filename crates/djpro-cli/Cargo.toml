@@ -14,7 +14,7 @@ djpro-i18n.workspace = true
 djpro-modules.workspace = true
 djpro-integrations.workspace = true
 djpro-scan.workspace = true
-djpro-pendrive.workspace = true
+djpro-device-import.workspace = true
 djpro-pendrive-guard.workspace = true
 djpro-analysis.workspace = true
 djpro-audio.workspace = true
@@ -32,4 +32,5 @@ name = "djpro"
 path = "src/main.rs"
 
 [dev-dependencies]
+djpro-pendrive.workspace = true
 tempfile.workspace = true

@@ -21,12 +21,12 @@ use serde::{Deserialize, Serialize};
 use sysinfo::Disks;
 use tauri::{AppHandle, Manager};
 
-use crate::{error::IpcError, pendrive_known as pd_known};
+use crate::{error::IpcError, pendrive_known as pd_known, usb_disk};
 
-/// Recursos experimentais que existem. Só `pendrive` faz algo nesta versão; os outros dois
-/// aparecem em Ajustes como "em breve" e não podem ser ligados.
+/// Recursos experimentais que existem. `pendrive` e `device_library` fazem algo nesta versão;
+/// `master_db` aparece em Ajustes como "em breve" e não pode ser ligado.
 const KNOWN: [&str; 3] = ["pendrive", "device_library", "master_db"];
-const AVAILABLE: [&str; 1] = ["pendrive"];
+const AVAILABLE: [&str; 2] = ["pendrive", "device_library"];
 
 pub(crate) fn config_dir(app: &AppHandle) -> Result<PathBuf, IpcError> {
     app.path()
@@ -157,11 +157,8 @@ pub(crate) fn pendrive_known_list(app: AppHandle) -> Result<Vec<KnownPendrive>, 
     };
     let fingerprint = k.fingerprint();
     let mut connected = std::collections::BTreeSet::new();
-    for disk in Disks::new_with_refreshed_list()
-        .list()
-        .iter()
-        .filter(|d| d.is_removable())
-    {
+    let disks = Disks::new_with_refreshed_list();
+    for disk in usb_disk::candidates(&disks) {
         if let Ok(m) = open(disk.mount_point(), &k) {
             connected.insert(m.id);
         }
@@ -352,7 +349,7 @@ pub(crate) fn pendrive_list(app: AppHandle) -> Result<Vec<Drive>, IpcError> {
     let key = key::load(&config_dir(&app)?).map_err(key_error)?;
     let disks = Disks::new_with_refreshed_list();
     let mut out = Vec::new();
-    for disk in disks.list().iter().filter(|d| d.is_removable()) {
+    for disk in usb_disk::candidates(&disks) {
         let root = disk.mount_point();
         let fs_name = disk.file_system().to_string_lossy().into_owned();
         let (status, reason, created) = classify(root, &fs_name, key.as_ref());
@@ -401,10 +398,7 @@ pub(crate) struct Removable {
 pub(crate) fn find_removable(mount: &str) -> Result<Removable, IpcError> {
     let root = PathBuf::from(mount);
     let disks = Disks::new_with_refreshed_list();
-    let disk = disks
-        .list()
-        .iter()
-        .find(|d| d.is_removable() && d.mount_point() == root)
+    let disk = usb_disk::find(&disks, &root)
         .ok_or_else(|| IpcError::not_found("o pendrive não está mais conectado"))?;
     Ok(Removable {
         filesystem: FileSystem::parse(&disk.file_system().to_string_lossy()),
@@ -422,10 +416,7 @@ pub(crate) fn pendrive_prepare(app: AppHandle, mount: String) -> Result<Drive, I
     let root = PathBuf::from(&mount);
     // Só volumes que o sistema lista como removíveis: nunca um caminho qualquer vindo da UI.
     let disks = Disks::new_with_refreshed_list();
-    let disk = disks
-        .list()
-        .iter()
-        .find(|d| d.is_removable() && d.mount_point() == root)
+    let disk = usb_disk::find(&disks, &root)
         .ok_or_else(|| IpcError::not_found("o pendrive não está mais conectado"))?;
     let fs_name = disk.file_system().to_string_lossy().into_owned();
     let k = key::load_or_create(&config_dir(&app)?).map_err(key_error)?;

@@ -160,7 +160,7 @@ decodificadas: só se registra se a faixa tem `PWV5`. Análise ausente ou ilegí
 faixa, não erro. Evidência: **Referência** (ida e volta com arquivos gerados pelo DJPro; ainda
 não conferido com um pendrive real do Rekordbox, e o `-wal` do `exportLibrary.db` é ignorado).
 
-## Prévia da importação (`import_preview`, `djpro pendrive-preview`)
+## Prévia da importação (`import_preview`, `djpro pendrive-import`)
 
 A faixa do pendrive é uma cópia do áudio, então o casamento com a biblioteca é por conteúdo:
 mesmo tamanho e hash rápido igual; sem hash na biblioteca, nome e tamanho. Mesmo nome e tamanho

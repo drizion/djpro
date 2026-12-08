@@ -69,11 +69,17 @@ enum Command {
         apply: bool,
     },
     /// Lê um pendrive do Rekordbox (somente leitura, experimental, spec §14.2.9) e mostra o que a
-    /// importação traria para a biblioteca. Não grava nada, nem no pendrive nem na biblioteca.
-    PendrivePreview {
+    /// importação traria para a biblioteca. Com --apply, grava na biblioteca do DJPro (nunca no
+    /// pendrive), com histórico.
+    PendriveImport {
         file: PathBuf,
         /// Raiz do pendrive (a pasta que tem `PIONEER` e `Contents`).
         pendrive: PathBuf,
+        /// Troca também valores diferentes (padrão: só preenche o que está vazio).
+        #[arg(long)]
+        overwrite: bool,
+        #[arg(long)]
+        apply: bool,
     },
     /// Lista as fontes (pastas) da área de trabalho com seus números.
     Sources { file: PathBuf },
@@ -141,7 +147,12 @@ fn main() -> Result<()> {
         Command::Bpm { file, min, max } => bpm(&file, min, max)?,
         Command::Key { file } => key(&file)?,
         Command::Energy { file } => energy(&file)?,
-        Command::PendrivePreview { file, pendrive } => pendrive_preview(&file, &pendrive)?,
+        Command::PendriveImport {
+            file,
+            pendrive,
+            overwrite,
+            apply,
+        } => pendrive_import(&file, &pendrive, overwrite, apply)?,
         Command::Sources { file } => sources(&file)?,
         Command::ExportManifest { file, out } => export_manifest(&file, &out)?,
         Command::ImportManifest {
@@ -326,115 +337,42 @@ fn import_manifest(
     Ok(())
 }
 
-/// Cues do pendrive como cues a importar: só hot cue A a H (os outros oito não cabem) e memória.
-fn new_cues_of(cues: &[djpro_pendrive::cues::Cue]) -> Vec<djpro_db::cues::NewCue> {
-    cues.iter()
-        .filter(|c| c.slot <= 8)
-        .map(|c| djpro_db::cues::NewCue {
-            slot: c.slot.checked_sub(1),
-            position_ms: i64::from(c.start_ms),
-            length_ms: c.end_ms.map(|e| i64::from(e) - i64::from(c.start_ms)),
-            label: Some(c.comment.clone()).filter(|l| !l.is_empty()),
-            color: None,
-        })
-        .collect()
-}
-
-fn pendrive_preview(file: &std::path::Path, root: &std::path::Path) -> Result<()> {
-    use djpro_pendrive::import_preview::{Candidate, Match, MatchBy, classify, file_name_of};
-
+fn pendrive_import(
+    file: &std::path::Path,
+    root: &std::path::Path,
+    overwrite: bool,
+    apply: bool,
+) -> Result<()> {
     let source = djpro_pendrive_guard::open_readonly(root)
         .map_err(|e| anyhow::anyhow!("não abri o pendrive ({}): {e}", e.code()))?;
-    let lib = djpro_pendrive::reader::read_library(&mut |p| {
-        source
-            .read(p)
-            .map_err(|e| std::io::Error::other(e.to_string()))
-    })?;
     let ws = Workspace::open(file)?;
-    let conn = djpro_db::open(&ws.cache_dir())?;
-    let files = djpro_db::export::library_files(&conn)?;
-    let candidates: Vec<Candidate> = files
-        .iter()
-        .filter_map(|f| {
-            Some(Candidate {
-                id: f.id.0,
-                file_name: file_name_of(&f.rel_path),
-                file_size: f.file_size?,
-                quick_hash: f.quick_hash.clone(),
-            })
-        })
-        .collect();
-
-    let (mut existing, mut new, mut no_audio) = (0, 0, 0);
-    let (mut with_new_cues, mut new_cues, mut with_grid, mut warned) = (0, 0, 0, 0);
-    let mut examples = Vec::new();
-    for t in &lib.tracks {
-        let m = &t.meta;
-        if t.grid.is_some() {
-            with_grid += 1;
-        }
-        if !t.warnings.is_empty() {
-            warned += 1;
-        }
-        let resolved = source.resolve(&m.file_path).ok();
-        let size = resolved
-            .as_ref()
-            .and_then(|p| std::fs::metadata(p).ok())
-            .map(|md| md.len());
-        let kind = classify(
-            &m.file_path,
-            size,
-            || {
-                resolved
-                    .as_ref()
-                    .and_then(|p| djpro_scan::quick_hash(p).ok())
-            },
-            &candidates,
-        );
-        match kind {
-            Match::NoAudio => no_audio += 1,
-            Match::New => new += 1,
-            Match::Existing { id, by } => {
-                existing += 1;
-                // Só os cues que ainda não existem na faixa (hot cue A a H; o resto não cabe).
-                let incoming = new_cues_of(&m.cues);
-                let fresh =
-                    djpro_db::cues::missing(&conn, djpro_core::ids::TrackId(id), &incoming)?;
-                if !fresh.is_empty() {
-                    with_new_cues += 1;
-                    new_cues += fresh.len();
-                }
-                if examples.len() < 5 {
-                    let how = match by {
-                        MatchBy::QuickHash => "hash",
-                        MatchBy::NameSize => "nome+tamanho",
-                    };
-                    examples.push(format!(
-                        "  {} — {} → faixa {id} ({how}), {} cues novos",
-                        m.artist,
-                        m.title,
-                        fresh.len()
-                    ));
-                }
-            }
-        }
+    let mut conn = djpro_db::open(&ws.cache_dir())?;
+    let plan = djpro_device_import::build_plan(&conn, &source, overwrite)
+        .map_err(|e| anyhow::anyhow!("{} ({})", e, e.code()))?;
+    let s = plan.summary();
+    out(&format!(
+        "Pendrive \"{}\": {} faixas · {} playlists · banco {:?}",
+        plan.device_name, s.tracks, s.playlists, plan.source
+    ));
+    out(&format!(
+        "Já estão na biblioteca {} · novas {} (não entram agora) · sem áudio no pendrive {}",
+        s.existing, s.new, s.no_audio
+    ));
+    out(&format!(
+        "Com grade {} · com aviso na análise {} · {} campos em {} faixas · {} cues novos · {} grades novas",
+        s.with_grid, s.with_warnings, s.fields_changed, s.tracks_changed, s.cues_new, s.grids_new
+    ));
+    for e in &s.new_samples {
+        out(&format!("  nova: {e}"));
     }
-    out(&format!(
-        "Pendrive: {} faixas · {} playlists/pastas · banco {:?}",
-        lib.tracks.len(),
-        lib.library.playlists.len(),
-        lib.source
-    ));
-    out(&format!(
-        "Já estão na biblioteca {existing} · novas {new} · sem áudio no pendrive {no_audio}"
-    ));
-    out(&format!(
-        "Com grade {with_grid} · com aviso na análise {warned} · {new_cues} cues novos em {with_new_cues} faixas já existentes"
-    ));
-    for e in examples {
-        out(&e);
+    if !apply {
+        out("Nada foi gravado (prévia). Use --apply para importar.");
+        return Ok(());
     }
-    out("Nada foi gravado (prévia).");
+    let now = jiff::Timestamp::now().as_second();
+    djpro_device_import::apply(&mut conn, &plan, now)
+        .map_err(|e| anyhow::anyhow!("{} ({})", e, e.code()))?;
+    out("Importado na biblioteca do DJPro (desfaça pelo histórico). O pendrive não foi alterado.");
     Ok(())
 }
 

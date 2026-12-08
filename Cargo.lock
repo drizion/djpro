@@ -985,6 +985,7 @@ dependencies = [
  "djpro-audio",
  "djpro-core",
  "djpro-db",
+ "djpro-device-import",
  "djpro-export",
  "djpro-integrations",
  "djpro-modules",
@@ -1037,6 +1038,7 @@ dependencies = [
  "djpro-audio",
  "djpro-core",
  "djpro-db",
+ "djpro-device-import",
  "djpro-i18n",
  "djpro-integrations",
  "djpro-modules",
@@ -1075,6 +1077,21 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "djpro-device-import"
+version = "0.1.7"
+dependencies = [
+ "djpro-core",
+ "djpro-db",
+ "djpro-pendrive",
+ "djpro-pendrive-guard",
+ "djpro-scan",
+ "rusqlite",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

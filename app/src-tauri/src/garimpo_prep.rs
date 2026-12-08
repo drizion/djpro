@@ -5,7 +5,8 @@
 //!
 //! O palpite de gênero é barato (vizinhos mais próximos, em memória) e é refeito a cada chamada,
 //! com o modelo do último treino. O que custa é decodificar o áudio: o timbre de uma faixa nova e
-//! o BPM. Os dois rodam em paralelo e só uma vez por faixa (o timbre fica guardado).
+//! o BPM. Os dois rodam só uma vez por faixa, com leitores limitados pelo tipo de disco
+//! (o timbre fica guardado).
 
 use djpro_analysis::{
     bpm::BPM_VERSION,
@@ -21,6 +22,7 @@ use djpro_db::{
     timbre as timbre_db,
 };
 use djpro_modules::builtin::bpm::ID as BPM_ID;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -32,6 +34,7 @@ use crate::{
     genre_train::{cached_or_fit, guess_for},
     signature,
     state::AppState,
+    workers::{self, DiskClass},
 };
 
 /// Id do módulo de gênero nas sugestões.
@@ -81,7 +84,7 @@ fn prepare(app: &AppHandle, o: &PrepOptions) -> IpcResult<PrepResult> {
     let conn = djpro_db::open(&ws.cache_dir())?;
     let mut out = PrepResult::default();
 
-    // 1. O que precisa de áudio: timbre (gênero) e BPM, decodificados em paralelo.
+    // 1. O que precisa de áudio: timbre (gênero) e BPM, com leitores limitados pelo disco.
     let need_timbre = timbre_db::missing(&conn, &o.genre, TIMBRE_VERSION)?;
     let need_bpm = match &o.bpm {
         Some(b) => suggestions::to_analyze(
@@ -98,22 +101,36 @@ fn prepare(app: &AppHandle, o: &PrepOptions) -> IpcResult<PrepResult> {
         .bpm
         .as_ref()
         .map(|b| bpm::module_for(b.min, b.max, Vec::new(), &b.favorites));
-    // Um arquivo por vez, sem paralelismo: no Garimpo a faixa atual está tocando do mesmo disco, e
-    // várias leituras simultâneas (principalmente em HD USB) travam a reprodução.
-    let audio: Vec<_> = need_timbre
-        .iter()
-        .map(|(id, path)| (*id, djpro_audio::analyze_file(path)))
-        .collect();
-    let tempos: Vec<_> = match &module {
-        Some(module) => need_bpm
-            .iter()
-            .map(|(id, path)| {
-                let s = bpm::analyze_file(module, path).and_then(|(s, _)| s.into_iter().next());
-                (*id, s)
-            })
-            .collect(),
-        None => Vec::new(),
-    };
+    // Leitores conforme o disco (spec §13.2): em HD/USB/desconhecido é um arquivo por vez, porque a
+    // faixa atual toca do mesmo disco e várias leituras simultâneas travam a reprodução; em SSD,
+    // de 1 a 4. Timbre e BPM usam o mesmo limite, um depois do outro.
+    let class = need_timbre
+        .first()
+        .or_else(|| need_bpm.first())
+        .map_or(DiskClass::Slow, |(_, p)| workers::disk_class(p));
+    let readers = workers::readers_for(class, workers::worker_count());
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(readers)
+        .thread_name(|i| format!("garimpo-leitor-{i}"))
+        .build()
+        .map_err(|e| IpcError::internal(&e.to_string()))?;
+    let (audio, tempos) = pool.install(|| {
+        let audio: Vec<_> = need_timbre
+            .par_iter()
+            .map(|(id, path)| (*id, djpro_audio::analyze_file(path)))
+            .collect();
+        let tempos: Vec<_> = match &module {
+            Some(module) => need_bpm
+                .par_iter()
+                .map(|(id, path)| {
+                    let s = bpm::analyze_file(module, path).and_then(|(s, _)| s.into_iter().next());
+                    (*id, s)
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        (audio, tempos)
+    });
     let now = jiff::Timestamp::now().as_second();
     for (id, result) in audio {
         signature::store(&conn, id, result, now)?;

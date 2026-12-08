@@ -1093,6 +1093,17 @@ pub struct Suggestion {
 - **Reprodutibilidade:** resultados armazenados com `module_id + versão`; atualizar o módulo permite reanalisar só o que foi gerado pela versão antiga.
 - **UI genérica de sugestões:** ícone ✨ no campo, aceitar/recusar individual ou em lote ("Aceitar todas as sugestões de BPM com confiança ≥ 90%").
 
+### 13.5 Desempenho e memória dos processos pesados
+
+Todo processo que percorre muitas faixas (assinatura, BPM, timbre, waveform, conversão, exportação, análise do pendrive) segue estas regras. O DJ costuma ter bibliotecas de dezenas de milhares de faixas em HD externo e em PCs modestos, então velocidade e memória são requisito, não detalhe.
+
+- **O disco é um recurso à parte da CPU.** Leitura e cálculo ficam em estágios separados. Em HD (e em qualquer disco que o sistema não afirme ser SSD, como HD em USB) lê-se **um arquivo por vez**, em ordem de caminho, e o arquivo vai inteiro para a memória antes de ser decodificado: leituras concorrentes fazem o cabeçote pular e a vazão cai a uma fração do que o disco entrega em sequência. Em SSD, até 4 leitores.
+- **Workers de CPU adaptativos:** `min(núcleos − 1, memória livre ÷ 512 MiB, 8)`, no mínimo 1. Sempre sobra um núcleo para a interface. Um pool próprio e limitado, nunca o pool global sem limite.
+- **Memória limitada por construção.** A fila entre leitura e análise tem tamanho fixo (= número de workers), então só há poucos arquivos na memória ao mesmo tempo, qualquer que seja o tamanho da biblioteca. Arquivos acima de 256 MiB são decodificados direto do disco. Nenhum processo guarda a biblioteca inteira, os resultados vão para o banco aos poucos.
+- **Cancelamento imediato** e andamento visível (§12) em todo processo longo.
+- **Todo processo pesado tem benchmark.** Um benchmark manual (teste `#[ignore]` ou `criterion`) mede faixas por segundo e pico de memória, compara com o jeito anterior e aceita uma pasta real (`DJPRO_BENCH_DIR`) para medir em HD de verdade. Mudança que mexe no desempenho de um processo pesado informa no PR o resultado antes e depois, e **nenhuma otimização é declarada sem medição**.
+- **Metas** (§18): cada processo pesado tem meta de tempo por faixa e de memória, e o benchmark é o que verifica a meta. Em HD USB a assinatura deve ficar limitada pela leitura sequencial do disco, não pelo número de arquivos.
+
 ### 13.3 Módulos previstos
 
 | Módulo | Produz | Fase | Observações |
@@ -1428,7 +1439,7 @@ external_ref    track_id, software, external_id, path   -- vínculo com rekordbo
 | Categoria | Requisito |
 |---|---|
 | Desempenho | Escaneamento inicial de 10 mil arquivos em SSD < 60 s (sem análise); interface a 60 fps com 100 mil faixas; abrir área de trabalho com 50 mil faixas < 2 s; troca de faixa no Garimpo < 100 ms com pré-carregamento |
-| Assinatura e duplicatas | Assinatura completa (hashes + fingerprint) < 0,5 s por faixa, no mesmo passe de decodificação do BPM; detecção de duplicatas sobre 100 mil faixas < 10 s; nenhum falso "Idêntico" ou "Mesmo áudio" (são comparações exatas de hash) |
+| Assinatura e duplicatas | Assinatura completa (hashes + fingerprint) < 0,5 s por faixa, no mesmo passe de decodificação do BPM; em HD USB, vazão de leitura ≥ 50% da leitura sequencial do disco (um leitor por vez, §13.5); detecção de duplicatas sobre 100 mil faixas < 10 s; nenhum falso "Idêntico" ou "Mesmo áudio" (são comparações exatas de hash) |
 | Similaridade | "10 parecidas" em < 50 ms com 100 mil faixas |
 | Waveform | Zoom e rolagem a 60 fps; abrir a waveform de uma faixa já analisada em < 50 ms |
 | Cues entre arquivos | Erro de alinhamento ≤ 5 ms entre arquivos da mesma gravação (validado com o corpus de testes WAV → MP3) |
@@ -1441,6 +1452,7 @@ external_ref    track_id, software, external_id, path   -- vínculo com rekordbo
 | Portabilidade | Mesmo `.djpro` abre em qualquer SO suportado; caminhos normalizados |
 | Distribuição | Instaladores: MSI/NSIS (Windows), DMG assinado e notarizado (macOS), AppImage/.deb/Flatpak (Linux); atualização automática (Tauri updater) |
 | Licenças | Verificar licença de cada modelo ML e biblioteca (ex.: LAME é LGPL — linkagem e distribuição conforme a licença; modelos com licença não comercial não podem ser embutidos) |
+| Memória | Processos pesados usam memória limitada e independente do tamanho da biblioteca (fila de tamanho fixo, workers por memória livre, §13.5); análise de 100 mil faixas sem passar de ~512 MiB por worker |
 | Observabilidade | Logs locais rotativos (`tracing`), "Exportar relatório de diagnóstico" para suporte |
 
 ---
@@ -1452,7 +1464,7 @@ external_ref    track_id, software, external_id, path   -- vínculo com rekordbo
 - **Testes de ida e volta de tags**: gravar → ler → comparar em todos os formatos suportados; ler no Rekordbox/XDJ (checklist manual em hardware antes de cada release).
 - **Testes de propriedade** (`proptest`) para geração de caminhos: nunca gerar nome inválido, nunca colidir silenciosamente.
 - **E2E da UI** com WebDriver (tauri-driver) cobrindo o fluxo de primeira execução e o Garimpo.
-- **Benchmarks** (`criterion`) para scan, análise e geração da prévia de exportação.
+- **Benchmarks** (`criterion` ou teste `#[ignore]`) para scan, assinatura, análise e geração da prévia de exportação, com a regra de §13.5: mede-se antes de otimizar e o PR mostra o resultado.
 - CI: Windows, macOS e Linux; `clippy -D warnings`, `rustfmt`, lint de i18n, `cargo deny` (licenças e vulnerabilidades).
 
 ---

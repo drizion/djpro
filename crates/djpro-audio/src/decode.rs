@@ -11,8 +11,13 @@ use std::{
 };
 
 use symphonia::core::{
-    audio::SampleBuffer, codecs::DecoderOptions, errors::Error as SymError, formats::FormatOptions,
-    io::MediaSourceStream, meta::MetadataOptions, probe::Hint,
+    audio::SampleBuffer,
+    codecs::DecoderOptions,
+    errors::Error as SymError,
+    formats::FormatOptions,
+    io::{MediaSource, MediaSourceStream},
+    meta::MetadataOptions,
+    probe::Hint,
 };
 
 use crate::{Error, Result};
@@ -38,23 +43,74 @@ pub fn decode_mono(path: &Path, mut sink: impl FnMut(&[f32], u32)) -> Result<u32
     })
 }
 
+/// Como [`decode_mono`], mas a partir de um arquivo já lido para a memória (ver
+/// [`decode_interleaved_bytes`]).
+///
+/// # Errors
+/// Formato desconhecido ou sem faixa de áudio.
+pub fn decode_mono_bytes(
+    bytes: Vec<u8>,
+    extension: Option<&str>,
+    mut sink: impl FnMut(&[f32], u32),
+) -> Result<u32> {
+    let mut mono: Vec<f32> = Vec::new();
+    decode_interleaved_bytes(bytes, extension, |samples, channels, rate| {
+        mono.clear();
+        mono.extend(
+            samples
+                .chunks_exact(channels)
+                .map(|f| f.iter().sum::<f32>() / channels as f32),
+        );
+        sink(&mono, rate);
+    })
+}
+
 /// Decodifica o arquivo inteiro entregando blocos **intercalados** (L R L R…) com a contagem de
 /// canais e a taxa de amostragem. Devolve a taxa de amostragem.
 ///
 /// # Errors
 /// Formato desconhecido, arquivo ilegível ou sem faixa de áudio.
-pub fn decode_interleaved(path: &Path, mut sink: impl FnMut(&[f32], usize, u32)) -> Result<u32> {
+pub fn decode_interleaved(path: &Path, sink: impl FnMut(&[f32], usize, u32)) -> Result<u32> {
     let file = File::open(path)?;
     let len = file.metadata()?.len();
-    let stream = MediaSourceStream::new(
+    decode_source(
         Box::new(RetryReader::new(file, len)),
+        len,
+        path.extension().and_then(|e| e.to_str()),
+        sink,
+    )
+}
+
+/// Como [`decode_interleaved`], mas a partir de um arquivo **já lido para a memória**. Serve
+/// para ler o disco em sequência (rápido em HD) e decodificar sem depender dele. `extension` é
+/// só uma dica do formato (`"mp3"`, `"flac"`…).
+///
+/// # Errors
+/// Formato desconhecido ou sem faixa de áudio.
+pub fn decode_interleaved_bytes(
+    bytes: Vec<u8>,
+    extension: Option<&str>,
+    sink: impl FnMut(&[f32], usize, u32),
+) -> Result<u32> {
+    let len = bytes.len() as u64;
+    decode_source(Box::new(std::io::Cursor::new(bytes)), len, extension, sink)
+}
+
+fn decode_source(
+    source: Box<dyn MediaSource>,
+    len: u64,
+    extension: Option<&str>,
+    mut sink: impl FnMut(&[f32], usize, u32),
+) -> Result<u32> {
+    let stream = MediaSourceStream::new(
+        source,
         symphonia::core::io::MediaSourceStreamOptions {
             // 1 MiB (potência de 2): menos leituras em disco lento ou ocupado (HD USB).
             buffer_len: 1 << 20,
         },
     );
     let mut hint = Hint::new();
-    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+    if let Some(ext) = extension {
         hint.with_extension(ext);
     }
     let probed = symphonia::default::get_probe()
