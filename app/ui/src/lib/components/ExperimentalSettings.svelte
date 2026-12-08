@@ -1,8 +1,11 @@
-<!-- Ajustes › Recursos experimentais e Chave do pendrive (spec §14.2.8). Tudo nasce desligado; o
+<!-- Ajustes › Recursos experimentais (`part="features"`) e Chave do pendrive (`part="key"`) (spec §14.2.8). Tudo nasce desligado; o
      Pendrive DJPro só liga depois do aviso e da confirmação do DJ. -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import Button from './ui/Button.svelte';
+  import Icon from './ui/Icon.svelte';
+  import Card from './settings/Card.svelte';
+  import Toggle from './settings/Toggle.svelte';
   import { t, tError } from '../i18n';
   import { open, save } from '@tauri-apps/plugin-dialog';
   import {
@@ -15,6 +18,8 @@
   } from '../ipc';
   import { experimental, isExperimentalOn, loadExperimental, setExperimental } from '../stores/pendrive.svelte';
   import { toast } from '../stores/toast.svelte';
+
+  let { part }: { part: 'features' | 'key' } = $props();
 
   const fail = (e: unknown): void => toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
 
@@ -154,110 +159,101 @@
   }
 </script>
 
-<h2>{t('exp-title')}</h2>
-<p class="muted">{t('exp-intro')}</p>
-<p class="beta">{t('exp-beta')}</p>
+{#if part === 'features'}
+  <div class="grid">
+    <div class="col">
+      <p class="beta"><Icon name="alert" size={18} /><span>{t('exp-beta')}</span></p>
 
-{#each experimental.items as item (item.id)}
-  <div class="exp" class:soon={!item.available}>
-    <div class="body">
-      <div class="head">
-        <b>{t(`exp-${item.id}-name`)}</b>
-        <span class="badge">{t('exp-badge')}</span>
-      </div>
-      <p class="muted">{t(`exp-${item.id}-desc`)}</p>
-      {#if item.id === 'pendrive'}<p class="muted where">{t('exp-pendrive-where')}</p>{/if}
+      {#each experimental.items as item (item.id)}
+        <div class:soon={!item.available}>
+          <Card title={t(`exp-${item.id}-name`)} badge={t('exp-badge')} hint={t(`exp-${item.id}-desc`)}>
+            {#snippet actions()}
+              {#if item.available}
+                <span class="state">{item.enabled ? t('exp-on') : t('exp-off')}</span>
+                <Toggle checked={item.enabled} label={t(`exp-${item.id}-name`)} onchange={() => toggle(item)} />
+              {:else}
+                <span class="state">{t('exp-soon')}</span>
+              {/if}
+            {/snippet}
+            {#if item.id === 'pendrive'}<p class="where">{t('exp-pendrive-where')}</p>{/if}
+          </Card>
+        </div>
+      {/each}
     </div>
-    {#if item.available}
-      <button
-        class="switch"
-        class:on={item.enabled}
-        role="switch"
-        aria-checked={item.enabled}
-        aria-label={t(`exp-${item.id}-name`)}
-        onclick={() => toggle(item)}
-      >
-        <i></i><span>{item.enabled ? t('exp-on') : t('exp-off')}</span>
-      </button>
-    {:else}
-      <span class="muted">{t('exp-soon')}</span>
-    {/if}
+
+    <aside>
+      <h2 class="sub">{t('exp-means-title')}</h2>
+      <Card>
+        <ul class="means">
+          {#each [1, 2, 3, 4, 5] as n (n)}<li>{t(`exp-means-${n}`)}</li>{/each}
+        </ul>
+      </Card>
+    </aside>
   </div>
-{/each}
-
-<div class="means">
-  <b>{t('exp-means-title')}</b>
-  <ul>
-    {#each [1, 2, 3, 4, 5] as n (n)}<li>{t(`exp-means-${n}`)}</li>{/each}
-  </ul>
-</div>
-
-{#if pendriveOn}
-  <h2>{t('pd-key-title')} <span class="badge">{t('exp-badge')}</span></h2>
-  <p class="muted">{t('pd-key-intro')}</p>
-  <div class="keystate">
-    {#if status?.fingerprint}
-      <b>{t('pd-key-has')}</b>
-      <span class="muted">{t('pd-key-created', { date: status.created ?? '—', fingerprint: status.fingerprint })}</span>
-      <span class="muted">{t('pd-key-count', { count: status.pendrives })}</span>
-    {:else}
-      <b>{t('pd-key-none')}</b>
-      <span class="muted">{t('pd-key-none-hint')}</span>
-    {/if}
-  </div>
-
-  <div class="two">
-    <section class="panel">
-      <h3>{t('pd-key-export-title')}</h3>
-      <p class="muted">{t('pd-key-export-hint')}</p>
-      {#if exported}
-        <code class="keytext">{exported}</code>
-      {/if}
-      <div class="actions">
-        {#if exported}
-          <Button kind="outline" onclick={copyKey}>{t('pd-key-copy')}</Button>
+{:else if pendriveOn}
+  <div class="col key">
+    <Card title={t('pd-key-title')} badge={t('exp-badge')}>
+      <div class="keystate">
+        {#if status?.fingerprint}
+          <b>{t('pd-key-has')}</b>
+          <span class="muted">{t('pd-key-created', { date: status.created ?? '—', fingerprint: status.fingerprint })}</span>
+          <span class="muted">{t('pd-key-count', { count: status.pendrives })}</span>
         {:else}
-          <Button kind="outline" onclick={showKey}>{t('pd-key-export-show')}</Button>
+          <b>{t('pd-key-none')}</b>
+          <span class="muted">{t('pd-key-none-hint')}</span>
         {/if}
-        <Button kind="outline" onclick={saveKeyFile}>{t('pd-key-save-file')}</Button>
       </div>
-      <p class="note">{t('pd-key-password')}</p>
-    </section>
+    </Card>
 
-    <section class="panel">
-      <h3>{t('pd-key-import-title')}</h3>
-      <p class="muted">{t('pd-key-import-hint')}</p>
-      <textarea rows="3" bind:value={importText} placeholder={t('pd-key-import-placeholder')}></textarea>
-      <div class="actions">
-        <Button kind="primary" disabled={!importText.trim()} onclick={startImport}>{t('pd-key-import-button')}</Button>
-        <Button kind="outline" onclick={pickKeyFile}>{t('pd-key-pick-file')}</Button>
-      </div>
-      <p class="note danger">{t('pd-key-import-replaces')}</p>
-    </section>
-  </div>
+    <div class="two">
+      <Card title={t('pd-key-export-title')} hint={t('pd-key-export-hint')}>
+        {#if exported}
+          <code class="keytext">{exported}</code>
+        {/if}
+        <div class="actions">
+          {#if exported}
+            <Button kind="outline" onclick={copyKey}>{t('pd-key-copy')}</Button>
+          {:else}
+            <Button kind="outline" onclick={showKey}>{t('pd-key-export-show')}</Button>
+          {/if}
+          <Button kind="outline" onclick={saveKeyFile}>{t('pd-key-save-file')}</Button>
+        </div>
+        <p class="note">{t('pd-key-password')}</p>
+      </Card>
 
-  {#if status?.fingerprint}
-    <h2>{t('pd-key-known-title')}</h2>
-    <p class="muted">{t('pd-key-known-hint')}</p>
-    {#if known.length === 0}
-      <p class="muted">{t('pd-key-known-empty')}</p>
-    {:else}
-      <ul class="known">
-        {#each known as p (p.id)}
-          <li>
-            <b>{p.label}</b>
-            <span class="muted">{knownInfo(p)}</span>
-            <span class="state" class:ok={p.verified}>
-              {p.verified ? t('pd-key-known-valid') : t('pd-key-known-offline')}
-            </span>
-          </li>
-        {/each}
-      </ul>
+      <Card title={t('pd-key-import-title')} hint={t('pd-key-import-hint')}>
+        <textarea rows="3" bind:value={importText} placeholder={t('pd-key-import-placeholder')} aria-label={t('pd-key-import-title')}></textarea>
+        <div class="actions">
+          <Button kind="primary" disabled={!importText.trim()} onclick={startImport}>{t('pd-key-import-button')}</Button>
+          <Button kind="outline" onclick={pickKeyFile}>{t('pd-key-pick-file')}</Button>
+        </div>
+        <p class="note danger">{t('pd-key-import-replaces')}</p>
+      </Card>
+    </div>
+
+    {#if status?.fingerprint}
+      <Card title={t('pd-key-known-title')} hint={t('pd-key-known-hint')}>
+        {#if known.length === 0}
+          <p class="muted">{t('pd-key-known-empty')}</p>
+        {:else}
+          <ul class="known">
+            {#each known as p (p.id)}
+              <li>
+                <b>{p.label}</b>
+                <span class="muted">{knownInfo(p)}</span>
+                <span class="kstate" class:ok={p.verified}>
+                  {p.verified ? t('pd-key-known-valid') : t('pd-key-known-offline')}
+                </span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </Card>
     {/if}
-  {/if}
+  </div>
 {/if}
 
-{#if warning}
+{#if part === 'features' && warning}
   <div class="backdrop" role="presentation">
     <div class="dialog" role="dialog" aria-modal="true" aria-label={t('pd-warn-title')}>
       <header>
@@ -280,7 +276,7 @@
   </div>
 {/if}
 
-{#if preview?.replaces}
+{#if part === 'key' && preview?.replaces}
   <div class="backdrop" role="presentation">
     <div class="dialog narrow" role="dialog" aria-modal="true" aria-label={t('pd-key-confirm-title')}>
       <header><h2>{t('pd-key-confirm-title')}</h2></header>
@@ -321,121 +317,79 @@
   .muted {
     color: var(--text-muted);
   }
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 28px;
+    align-items: start;
+  }
+  @media (max-width: 1100px) {
+    .grid,
+    .two {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
   .beta {
-    padding: 10px 14px;
-    border: 1px solid color-mix(in srgb, var(--warning) 50%, transparent);
-    border-radius: 8px;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin: 0;
+    padding: 14px 16px;
+    border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent);
+    border-radius: 10px;
     background: color-mix(in srgb, var(--warning) 8%, transparent);
     color: var(--text-muted);
   }
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    height: 20px;
-    padding: 0 8px;
-    border: 1px solid color-mix(in srgb, var(--warning) 50%, transparent);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--warning) 14%, transparent);
+  .beta :global(svg) {
+    flex: none;
+    margin-top: 1px;
     color: var(--warning);
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
   }
-  .exp {
-    display: flex;
-    align-items: flex-start;
-    gap: 16px;
-    margin-top: 10px;
-    padding: 14px 16px;
-    background: var(--surface-1);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-  }
-  .exp.soon {
+  .soon {
     opacity: 0.6;
   }
-  .exp .body {
-    flex: 1;
-    min-width: 0;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 13.5px;
+  .state {
+    color: var(--text-dim);
+    font-size: 12.5px;
   }
   .where {
+    margin: 0;
     color: var(--accent);
   }
-  .switch {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    height: 28px;
-    padding: 0 12px 0 4px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    color: var(--text-muted);
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .switch i {
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    background: var(--text-dim);
-  }
-  .switch.on {
-    border-color: var(--accent);
+  .sub {
+    margin: 0 0 12px;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
     color: var(--text);
   }
-  .switch.on i {
-    background: var(--accent);
-  }
   .means {
-    margin-top: 14px;
-    padding: 12px 16px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    font-size: 12.5px;
-    color: var(--text-muted);
-  }
-  .means ul {
-    margin: 6px 0 0;
+    margin: 0;
     padding-left: 18px;
-    line-height: 1.7;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .means li {
+    margin-bottom: 10px;
   }
   .keystate {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    margin: 10px 0;
-    padding: 12px 16px;
-    background: var(--surface-1);
-    border: 1px solid var(--border);
-    border-radius: 10px;
     font-size: 12.5px;
   }
   .two {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 16px;
-  }
-  .panel {
-    padding: 14px 16px;
-    background: var(--surface-1);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-  }
-  .panel h3 {
-    margin-top: 0;
-    font-size: 10.5px;
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
-    color: var(--text-dim);
+    align-items: start;
   }
   .keytext {
     display: block;
@@ -467,18 +421,15 @@
     margin: 8px 0 0;
   }
   .known {
-    margin: 8px 0 0;
+    margin: 0;
     padding: 0;
     list-style: none;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--surface-1);
   }
   .known li {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 10px 16px;
+    padding: 10px 0;
     font-size: 12.5px;
   }
   .known li + li {
@@ -487,11 +438,11 @@
   .known .muted {
     flex: 1;
   }
-  .state {
+  .kstate {
     color: var(--text-dim);
     font-size: 11.5px;
   }
-  .state.ok {
+  .kstate.ok {
     color: var(--success);
   }
   .note {
@@ -532,6 +483,20 @@
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 8px;
+    border: 1px solid color-mix(in srgb, var(--warning) 50%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--warning) 14%, transparent);
+    color: var(--warning);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
   }
   .dialog header h2 {
     margin: 0;
