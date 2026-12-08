@@ -39,6 +39,7 @@ mod tags;
 mod telemetry;
 mod updater;
 mod usage;
+mod usb_disk;
 mod waveform;
 
 use tauri::Manager;
