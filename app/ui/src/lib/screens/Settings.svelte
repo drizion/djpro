@@ -125,7 +125,9 @@
     font-size: 13px;
     line-height: 1.5;
   }
-  main > :global(div) {
+  /* Só o conteúdo das seções é limitado; overlays de modal (.backdrop,
+     position: fixed) também são filhos diretos e precisam cobrir a janela toda. */
+  main > :global(div:not(.backdrop)) {
     max-width: 1100px;
   }
 </style>
