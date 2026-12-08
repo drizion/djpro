@@ -21,7 +21,7 @@ use crate::pdb::library::read_export_pdb;
 /// De qual banco a biblioteca foi lida.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// `exportLibrary.db` (OneLibrary; tem os cues no próprio banco).
+    /// `exportLibrary.db` (`OneLibrary`; tem os cues no próprio banco).
     OneLibrary,
     /// `export.pdb` (os cues só existem nos arquivos de análise).
     Pdb,
