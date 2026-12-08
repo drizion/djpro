@@ -6,6 +6,7 @@
 //! - erros chegam à UI como [`error::IpcError`] com um `code` estável, traduzido pelo i18n.
 
 mod artwork;
+mod audio_pass;
 mod bpm;
 mod commands;
 mod conversion;
