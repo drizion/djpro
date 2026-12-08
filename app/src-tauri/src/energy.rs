@@ -89,11 +89,13 @@ pub(crate) fn energy_start(
     Ok(())
 }
 
+/// Pede para parar. Devolve `false` quando não havia análise rodando (a interface então se corrige).
 #[tauri::command]
-pub(crate) fn energy_cancel(state: State<'_, AppState>) {
-    if let Some(t) = guard(&state.energy).as_ref() {
+pub(crate) fn energy_cancel(state: State<'_, AppState>) -> bool {
+    guard(&state.energy).as_ref().is_some_and(|t| {
         t.cancel();
-    }
+        true
+    })
 }
 
 /// Decodifica (estéreo, taxa original) e mede. `None` se não deu.

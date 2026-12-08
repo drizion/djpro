@@ -8,6 +8,7 @@
   import { fmt, t, tError } from '../i18n';
   import { open } from '@tauri-apps/plugin-dialog';
   import { ipc, isIpcError, onSignatureEvents, type DupGroup, type Duplicates, type FolderCheck, type SignatureStatus } from '../ipc';
+  import { enqueue, isBusy } from '../stores/jobs.svelte';
   import { refreshSidebar } from '../stores/library.svelte';
   import { toast } from '../stores/toast.svelte';
 
@@ -58,11 +59,19 @@
   }
 
   async function analyze(): Promise<void> {
-    sigLive = { done: sig?.done ?? 0, total: sig?.total ?? 0 };
+    if (isBusy('signature')) return;
     try {
-      await ipc.signatureStart();
+      // Fila de processos pesados: começa já ou quando o anterior terminar.
+      await enqueue('signature', async () => {
+        sigLive = { done: sig?.done ?? 0, total: sig?.total ?? 0 };
+        try {
+          await ipc.signatureStart();
+        } catch (e) {
+          sigLive = null;
+          throw e;
+        }
+      });
     } catch (e) {
-      sigLive = null;
       toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
     }
   }
@@ -165,7 +174,7 @@
         {#if sigLive}
           <Button kind="ghost" onclick={() => ipc.signatureCancel()}>{t('dup-sig-cancel')}</Button>
         {:else}
-          <Button kind="outline" onclick={analyze}>{t('dup-sig-start')}</Button>
+          <Button kind="outline" disabled={isBusy('signature')} onclick={analyze}>{t('dup-sig-start')}</Button>
         {/if}
       </div>
     {/if}

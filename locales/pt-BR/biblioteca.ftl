@@ -1218,6 +1218,11 @@ tb-analyze-key = Tom
 tb-analyze-energy = Energia
 tb-analyze-genre = Sugerir gênero
 tb-analyze-cancel = Cancelar { $what }
+tb-analyze-queued = Na fila de processos, começa quando o anterior terminar
+tb-queued = { $count ->
+    [one] 1 na fila
+   *[other] { $count } na fila
+}
 tb-analyze-bpm-range = Faixa de BPM esperada
 tb-running-one = { $what } { $done }/{ $total }
 tb-running-many = { $count } análises

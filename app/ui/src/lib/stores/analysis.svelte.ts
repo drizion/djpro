@@ -8,6 +8,7 @@
  */
 import { ipc, isIpcError, onSignatureEvents } from '../ipc';
 import { tError } from '../i18n';
+import { enqueue, isBusy } from './jobs.svelte';
 import { toast } from './toast.svelte';
 
 const AUTO_KEY = 'djpro.autoAnalyze';
@@ -67,14 +68,22 @@ export function stopListening(): void {
  */
 export async function startAnalysis(sources?: number[], quiet = false): Promise<void> {
   await ensureListening();
-  if (analysis.progress) return;
-  analysis.progress = { done: 0, total: 0 };
+  if (analysis.progress || isBusy('signature')) return;
   try {
-    await ipc.signatureStart(sources);
+    // Entra na fila de processos pesados: começa já ou quando o anterior terminar.
+    await enqueue('signature', async () => {
+      analysis.progress = { done: 0, total: 0 };
+      try {
+        await ipc.signatureStart(sources);
+      } catch (e) {
+        // "scan-running": já há uma análise em curso, então o andamento segue pelos eventos.
+        if (!(isIpcError(e) && e.code === 'scan-running')) analysis.progress = null;
+        throw e;
+      }
+    });
   } catch (e) {
     // "scan-running": já há uma análise em curso; o andamento chega pelos eventos.
     if (isIpcError(e) && e.code === 'scan-running') return;
-    analysis.progress = null;
     if (!quiet) toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
   }
 }

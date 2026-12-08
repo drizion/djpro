@@ -97,11 +97,13 @@ pub(crate) fn bpm_start(
     Ok(())
 }
 
+/// Pede para parar. Devolve `false` quando não havia análise rodando (a interface então se corrige).
 #[tauri::command]
-pub(crate) fn bpm_cancel(state: State<'_, AppState>) {
-    if let Some(t) = guard(&state.bpm).as_ref() {
+pub(crate) fn bpm_cancel(state: State<'_, AppState>) -> bool {
+    guard(&state.bpm).as_ref().is_some_and(|t| {
         t.cancel();
-    }
+        true
+    })
 }
 
 /// Guarda a sugestão de BPM (e o beatgrid que veio com ela). `false` se o valor não é numérico.

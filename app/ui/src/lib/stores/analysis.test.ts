@@ -7,6 +7,8 @@ vi.mock('../ipc', () => ({
   onSignatureEvents: vi.fn(async () => () => {}),
 }));
 vi.mock('../i18n', () => ({ tError: (c: string) => c }));
+// A fila de processos tem testes próprios (jobs.test.ts): aqui o pedido começa na hora.
+vi.mock('./jobs.svelte', () => ({ enqueue: (_kind: string, start: () => Promise<void>) => start(), isBusy: () => false }));
 vi.mock('./toast.svelte', () => ({ toast: vi.fn() }));
 
 const store = new Map<string, string>();

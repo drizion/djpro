@@ -1104,6 +1104,17 @@ Todo processo que percorre muitas faixas (assinatura, BPM, timbre, waveform, con
 - **Todo processo pesado tem benchmark.** Um benchmark manual (teste `#[ignore]` ou `criterion`) mede faixas por segundo e pico de memória, compara com o jeito anterior e aceita uma pasta real (`DJPRO_BENCH_DIR`) para medir em HD de verdade. Mudança que mexe no desempenho de um processo pesado informa no PR o resultado antes e depois, e **nenhuma otimização é declarada sem medição**.
 - **Metas** (§18): cada processo pesado tem meta de tempo por faixa e de memória, e o benchmark é o que verifica a meta. Em HD USB a assinatura deve ficar limitada pela leitura sequencial do disco, não pelo número de arquivos.
 
+
+### 13.6 Fila de processos pesados
+
+Os processos que analisam o áudio das faixas (**BPM, tom, energia e assinatura**) rodam **um de cada vez**. Cada um já ocupa os núcleos e o disco que a máquina oferece (§13.5: workers pela CPU e memória, leitores pelo tipo de disco), então dois juntos só disputam recursos e os dois terminam mais tarde, além de travar a interface em PC fraco.
+
+- **Entra na fila quem pede enquanto outro roda.** O pedido aparece em Processamentos, na seção **Na fila**, com a posição, e começa sozinho quando o anterior termina, é cancelado ou falha. "Analisar tudo" (BPM, tom e energia) vira, naturalmente, três etapas em sequência.
+- **Cancelar** um item da fila o tira sem tocar no backend; cancelar o que está rodando libera a vez ao próximo. Um item que espera e falha ao começar fica registrado como falha e a fila segue.
+- **O estado da interface acompanha o backend em qualquer tela.** Os avisos de fim das análises são ouvidos desde a abertura do app, não só pela Biblioteca; e cancelar quando o backend diz que não havia nada rodando corrige a interface na hora.
+- **Fora da fila**: escaneamento, conversão, exportação, gravação de tags, capas e pendrive (cada um tem a própria tela e confirmação do DJ) e o preparo do Garimpo (interativo).
+- **Adaptação ao hardware.** O que se adapta é cada processo (§13.5); a fila só garante que a máquina não é dividida entre eles. O limite de um pesado por vez é uma constante (`HEAVY`/`heavyRunning` em `jobs.svelte.ts`); só se sobe se um benchmark mostrar que dois processos juntos terminam antes que em sequência na máquina em questão.
+
 ### 13.3 Módulos previstos
 
 | Módulo | Produz | Fase | Observações |

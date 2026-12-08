@@ -8,9 +8,10 @@
   import { go } from '../stores/router.svelte';
   import { workspace } from '../stores/workspace.svelte';
   import { lib, redo, undo } from '../stores/library.svelte';
-  import { runningCount } from '../stores/jobs.svelte';
+  import { queuedJobs, runningCount } from '../stores/jobs.svelte';
 
   const running = $derived(runningCount());
+  const waiting = $derived(queuedJobs().length);
 
   let { active, children, status }: { active: string; children: Snippet; status?: Snippet } = $props();
 
@@ -53,12 +54,12 @@
         class="icon queue"
         class:on={active === 'queue'}
         data-tour="nav-queue"
-        title={running > 0 ? t('queue-nav-running', { count: running }) : t('queue-title')}
+        title={running > 0 ? t('queue-nav-running', { count: running }) + (waiting > 0 ? ' · ' + t('queue-nav-queued', { count: waiting }) : '') : waiting > 0 ? t('queue-nav-queued', { count: waiting }) : t('queue-title')}
         aria-label={t('queue-title')}
         onclick={() => active !== 'queue' && go('queue')}
       >
         <Icon name="activity" />
-        {#if running > 0}<span class="badge" aria-hidden="true">{running}</span>{/if}
+        {#if running + waiting > 0}<span class="badge" aria-hidden="true">{running + waiting}</span>{/if}
       </button>
       <button class="icon" class:on={active === 'settings'} title={t('nav-settings')} aria-label={t('nav-settings')} onclick={() => go('settings')}>
         <Icon name="settings" />

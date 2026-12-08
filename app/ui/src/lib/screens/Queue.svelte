@@ -9,6 +9,7 @@
   import {
     canCancel,
     cancelJob,
+    cancelQueued,
     clearFinished,
     dismissJob,
     formatDuration,
@@ -43,8 +44,9 @@
   });
 
   const active = $derived(jobs.list.filter((j) => j.status === 'running').sort((a, b) => a.startedAt - b.startedAt));
+  const waiting = $derived(jobs.list.filter((j) => j.status === 'queued').sort((a, b) => a.id - b.id));
   const finished = $derived(
-    jobs.list.filter((j) => j.status !== 'running').sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0)),
+    jobs.list.filter((j) => j.status !== 'running' && j.status !== 'queued').sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0)),
   );
 
   function percent(job: Job): number | null {
@@ -73,7 +75,7 @@
       {/if}
     </header>
 
-    {#if active.length === 0 && finished.length === 0}
+    {#if active.length === 0 && waiting.length === 0 && finished.length === 0}
       <div class="empty" data-testid="queue-empty">
         <Icon name="activity" size={36} />
         <strong>{t('queue-empty-title')}</strong>
@@ -126,6 +128,30 @@
           {/each}
         </ul>
       </section>
+
+      {#if waiting.length > 0}
+        <section data-testid="queue-waiting">
+          <h2>{t('queue-section-queued')} <span class="count num">{waiting.length}</span></h2>
+          <p class="muted none">{t('queue-queued-hint')}</p>
+          <ul>
+            {#each waiting as job, i (job.id)}
+              <li class="job queued" data-kind={job.kind}>
+                <span class="ico"><Icon name={ICONS[job.kind]} /></span>
+                <div class="body">
+                  <div class="line">
+                    <strong>{t(jobName(job.kind))}</strong>
+                    <span class="muted num">{t('queue-position', { position: i + 1 })}</span>
+                  </div>
+                  <div class="sub muted">{t('queue-status-queued')}</div>
+                </div>
+                <div class="acts">
+                  <Button kind="outline" icon="x" onclick={() => cancelQueued(job.id)}>{t('queue-cancel')}</Button>
+                </div>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
 
       {#if finished.length > 0}
         <section>
@@ -240,6 +266,9 @@
     background: var(--surface-1);
     border: 1px solid var(--border);
     border-radius: 10px;
+  }
+  .job.queued {
+    border-style: dashed;
   }
   .job.running {
     border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
