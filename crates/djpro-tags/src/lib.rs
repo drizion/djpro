@@ -538,7 +538,11 @@ mod tests {
     /// um disco frio; o que o teste mede de verdade é a escrita e a quantidade de disco usada.
     #[test]
     #[ignore = "benchmark manual"]
-    #[allow(clippy::print_stdout, clippy::cast_precision_loss)]
+    #[allow(
+        clippy::print_stdout,
+        clippy::cast_precision_loss,
+        clippy::too_many_lines
+    )]
     fn bench_gravacao_tags() {
         use std::time::Instant;
 
