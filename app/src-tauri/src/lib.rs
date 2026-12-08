@@ -42,6 +42,7 @@ mod updater;
 mod usage;
 mod usb_disk;
 mod waveform;
+mod workers;
 
 use tauri::Manager;
 
