@@ -21,7 +21,6 @@ use djpro_db::{
     timbre as timbre_db,
 };
 use djpro_modules::builtin::bpm::ID as BPM_ID;
-use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -99,26 +98,22 @@ fn prepare(app: &AppHandle, o: &PrepOptions) -> IpcResult<PrepResult> {
         .bpm
         .as_ref()
         .map(|b| bpm::module_for(b.min, b.max, Vec::new(), &b.favorites));
-    let (audio, tempos) = rayon::join(
-        || {
-            need_timbre
-                .par_iter()
-                .map(|(id, path)| (*id, djpro_audio::analyze_file(path)))
-                .collect::<Vec<_>>()
-        },
-        || {
-            let Some(module) = &module else {
-                return Vec::new();
-            };
-            need_bpm
-                .par_iter()
-                .map(|(id, path)| {
-                    let s = bpm::analyze_file(module, path).and_then(|(s, _)| s.into_iter().next());
-                    (*id, s)
-                })
-                .collect::<Vec<_>>()
-        },
-    );
+    // Um arquivo por vez, sem paralelismo: no Garimpo a faixa atual está tocando do mesmo disco, e
+    // várias leituras simultâneas (principalmente em HD USB) travam a reprodução.
+    let audio: Vec<_> = need_timbre
+        .iter()
+        .map(|(id, path)| (*id, djpro_audio::analyze_file(path)))
+        .collect();
+    let tempos: Vec<_> = match &module {
+        Some(module) => need_bpm
+            .iter()
+            .map(|(id, path)| {
+                let s = bpm::analyze_file(module, path).and_then(|(s, _)| s.into_iter().next());
+                (*id, s)
+            })
+            .collect(),
+        None => Vec::new(),
+    };
     let now = jiff::Timestamp::now().as_second();
     for (id, result) in audio {
         signature::store(&conn, id, result, now)?;
