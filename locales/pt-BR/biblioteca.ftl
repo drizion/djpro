@@ -549,6 +549,11 @@ theme-custom = Minha paleta
 theme-customize = Paleta própria
 theme-customize-hint = Os temas embutidos não mudam. Crie uma cópia do tema atual para ajustar as cores do seu jeito.
 theme-create = Criar paleta a partir do tema atual
+theme-contrast-ok = Contraste do texto dentro do recomendado
+theme-preview-title = Prévia ao vivo
+theme-preview-note = A prévia usa as cores do tema em edição
+theme-preview-suggest = Tech House 87%
+theme-preview-next = Próxima
 theme-copy-name = { $name } (minha)
 theme-name = Nome
 theme-delete = Excluir paleta
@@ -1176,6 +1181,23 @@ menu-playlist-delete = Apagar (as faixas não são tocadas)
 menu-playlist-add = Adicionar à playlist
 menu-playlist-new = Nova playlist com estas faixas…
 menu-playlist-remove = Tirar de { $name }
+
+## Ajustes: seções e textos novos
+settings-nav-general = Geral
+settings-nav-appearance = Aparência
+settings-nav-automation = Automação
+settings-nav-experimental = Recursos experimentais
+settings-nav-key = Chave do pendrive
+settings-intro-general = Versão do app, atualizações, privacidade e o passeio de boas-vindas.
+settings-intro-appearance = Escolha um tema ou crie a sua paleta. A prévia ao lado mostra as cores em uso.
+settings-intro-automation = As análises sugerem valores. Nada é aplicado sem você aceitar.
+settings-intro-experimental = Funções ainda em teste. Todas nascem desligadas: você liga uma de cada vez, depois de ler o aviso.
+settings-privacy-title = Privacidade
+settings-limit-title = Como o limite funciona
+settings-limit-at = Limite em { $pct }%
+settings-limit-accepted = aceita em lote
+settings-limit-asks = pede confirmação
+settings-limit-note = Com confiança baixa o Garimpo também lista outros BPMs possíveis. As faixas acima são só um exemplo.
 
 # ---- Barra da Biblioteca (menu Analisar, Gravar tags, Exibir e Filtros) ----
 tb-search-label = Buscar nas faixas
