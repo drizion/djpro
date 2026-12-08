@@ -150,3 +150,12 @@ pelo exemplo `montar_pendrive`. **Nenhum aparelho nem Rekordbox abriu esse resul
 
 DJPro é GPL-3.0-or-later. `rbxport` (GPL-2.0-or-later) e `pyrekordbox` (MIT) foram usados apenas
 como referência de formato; `rekordcrate` (MPL-2.0) também. Nenhum código foi copiado.
+
+## Leitura da biblioteca (`reader`)
+
+`reader::read_library` lê uma Device Library pronta (spec §14.2.9): prefere o `exportLibrary.db`
+(os cues vêm do banco) e cai para o `export.pdb` (os cues vêm do `.EXT`: `PCO2`, ou os `PCOB`
+dos `.DAT` e `.EXT` se não houver). A grade vem do `PQTZ` do `.DAT`. As ondas **não** são
+decodificadas: só se registra se a faixa tem `PWV5`. Análise ausente ou ilegível vira aviso da
+faixa, não erro. Evidência: **Referência** (ida e volta com arquivos gerados pelo DJPro; ainda
+não conferido com um pendrive real do Rekordbox, e o `-wal` do `exportLibrary.db` é ignorado).
