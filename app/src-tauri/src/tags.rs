@@ -14,7 +14,7 @@ use djpro_db::{
     query::{self, TrackRow},
     writeback::{self, PendingTags, Written},
 };
-use djpro_tags::{TagWrite, read};
+use djpro_tags::TagWrite;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -235,9 +235,9 @@ fn write_one(state: &AppState, p: &PendingTags) -> Result<(Written, bool), &'sta
         tracing::warn!(faixa = p.id.0, erro = %e, "{what}");
         code
     };
-    let mut original = read(&p.path)
-        .map_err(|e| fail("ler tags", &e, e.code()))?
-        .tags;
+    // O arquivo é lido uma vez (spec §13.5): as tags originais e o conteúdo para a gravação.
+    let loaded = djpro_tags::load(&p.path).map_err(|e| fail("ler tags", &e, e.code()))?;
+    let mut original = loaded.original().clone();
     let artwork = artwork_write(state, p).map_err(|e| fail("ler capa", &e.detail, e.code))?;
     if p.artwork_edited {
         original.artwork_hash = backup_artwork(state, p)
@@ -252,8 +252,9 @@ fn write_one(state: &AppState, p: &PendingTags) -> Result<(Written, bool), &'sta
         artwork,
         ..to_write(p)
     };
-    let did_change =
-        djpro_tags::write(&p.path, &write).map_err(|e| fail("gravar tags", &e, e.code()))?;
+    let did_change = loaded
+        .write(&write)
+        .map_err(|e| fail("gravar tags", &e, e.code()))?;
 
     let meta = std::fs::metadata(&p.path).map_err(|e| fail("ler arquivo", &e, "io"))?;
     let secs = meta
