@@ -17,13 +17,13 @@ use djpro_modules::{
     Module, TrackView, Value,
     builtin::key::{ID, KeyModule},
 };
-use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
     commands::lock,
     error::{IpcError, IpcResult},
+    file_pipeline,
     state::{AppState, guard},
 };
 
@@ -90,11 +90,19 @@ pub(crate) fn key_cancel(state: State<'_, AppState>) -> bool {
 }
 
 /// Decodifica a faixa e roda o módulo. `None` se não deu (curta demais, ilegível).
-fn analyze_file(path: &std::path::Path) -> Option<djpro_modules::Suggestion> {
+/// Decodifica a faixa (já lida para a memória, spec §13.5) e roda o módulo. `None` se não deu
+/// (curta demais, ilegível).
+pub(crate) fn analyze_loaded(job: file_pipeline::Loaded) -> Option<djpro_modules::Suggestion> {
     let mut pcm: Vec<f32> = Vec::new();
-    let rate = djpro_audio::decode_mono(path, |block, _| pcm.extend_from_slice(block)).ok()?;
+    let rate = job
+        .decode_mono(|block, _| pcm.extend_from_slice(block))
+        .ok()?;
+    analyze_pcm(&pcm, rate)
+}
+
+fn analyze_pcm(pcm: &[f32], rate: u32) -> Option<djpro_modules::Suggestion> {
     let view = TrackView {
-        pcm_mono: Some(&pcm),
+        pcm_mono: Some(pcm),
         sample_rate: rate,
         ..TrackView::default()
     };
@@ -125,18 +133,17 @@ fn run(
         !explicit,
     )?;
     let total = todo.len() as u64;
-    let (tx, rx) = std::sync::mpsc::channel();
     let (mut analyzed, mut failed, mut seen) = (0u64, 0u64, 0u64);
-    std::thread::scope(|scope| -> IpcResult<()> {
-        scope.spawn(|| {
-            todo.par_iter().for_each_with(tx, |tx, (id, path)| {
-                if cancel.is_canceled() {
-                    return;
-                }
-                let _ = tx.send((*id, analyze_file(path)));
-            });
-        });
-        for (id, result) in rx {
+    let mut todo = todo;
+    let plan = file_pipeline::plan(&mut todo);
+    file_pipeline::run(
+        &todo,
+        cancel,
+        plan.workers,
+        plan.readers,
+        "tom",
+        analyze_loaded,
+        |id, result| {
             let now = jiff::Timestamp::now().as_second();
             match result.as_ref().and_then(|s| text(&s.value).map(|k| (s, k))) {
                 Some((s, key)) => {
@@ -185,9 +192,9 @@ fn run(
                     },
                 );
             }
-        }
-        Ok(())
-    })?;
+            Ok(())
+        },
+    )?;
     Ok(KeyDone {
         analyzed,
         failed,

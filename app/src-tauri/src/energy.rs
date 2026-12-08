@@ -21,13 +21,13 @@ use djpro_db::{
     edit::{self, Edit, Field},
     suggestions::{self, NewSuggestion},
 };
-use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
     commands::lock,
     error::{IpcError, IpcResult},
+    file_pipeline,
     state::{AppState, guard},
 };
 
@@ -99,9 +99,10 @@ pub(crate) fn energy_cancel(state: State<'_, AppState>) -> bool {
 }
 
 /// Decodifica (estéreo, taxa original) e mede. `None` se não deu.
-fn measure(path: &std::path::Path) -> Option<Loudness> {
+/// Decodifica (estéreo, taxa original; a faixa já lida para a memória, spec §13.5) e mede.
+pub(crate) fn measure_loaded(job: file_pipeline::Loaded) -> Option<Loudness> {
     let mut meter: Option<LoudnessMeter> = None;
-    djpro_audio::decode_interleaved(path, |s, channels, rate| {
+    job.decode_interleaved(|s, channels, rate| {
         meter
             .get_or_insert_with(|| LoudnessMeter::new(rate, channels))
             .push(s);
@@ -170,19 +171,18 @@ fn run(
         !explicit,
     )?;
     let total = todo.len() as u64;
-    let (tx, rx) = std::sync::mpsc::channel();
     let (mut analyzed, mut failed, mut seen) = (0u64, 0u64, 0u64);
     let mut lufs: Vec<(TrackId, Vec<Edit>)> = Vec::new();
-    std::thread::scope(|scope| -> IpcResult<()> {
-        scope.spawn(|| {
-            todo.par_iter().for_each_with(tx, |tx, (id, path)| {
-                if cancel.is_canceled() {
-                    return;
-                }
-                let _ = tx.send((*id, measure(path)));
-            });
-        });
-        for (id, result) in rx {
+    let mut todo = todo;
+    let plan = file_pipeline::plan(&mut todo);
+    file_pipeline::run(
+        &todo,
+        cancel,
+        plan.workers,
+        plan.readers,
+        "energia",
+        measure_loaded,
+        |id, result| {
             let now = jiff::Timestamp::now().as_second();
             match result {
                 Some(l) => {
@@ -209,9 +209,9 @@ fn run(
                     },
                 );
             }
-        }
-        Ok(())
-    })?;
+            Ok(())
+        },
+    )?;
     // Uma ação só para todos os LUFS medidos (mesmo se cancelou no meio).
     let action = if lufs.is_empty() {
         None
