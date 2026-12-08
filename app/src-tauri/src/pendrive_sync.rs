@@ -50,6 +50,7 @@ use crate::{
     pendrive_cache::{self as pd_cache, Cached},
     pendrive_known as pd_known,
     state::{AppState, guard},
+    workers::worker_count,
 };
 
 /// Quantas linhas da prévia vão para a tela (o resto vira "+ N outras").
@@ -446,30 +447,6 @@ struct Collected {
     db_ids: Vec<i64>,
     skipped: usize,
     reused: usize,
-}
-
-/// Memória reservada por faixa em análise (o andamento guarda a faixa inteira em mono).
-const MEM_PER_WORKER: u64 = 512 * 1024 * 1024;
-/// Teto de faixas analisadas ao mesmo tempo: acima disso o disco vira o gargalo.
-const MAX_WORKERS: usize = 8;
-
-/// Quantas faixas analisar em paralelo, conforme a máquina: deixa um núcleo livre para a
-/// interface e o resto do sistema, e não passa do que a memória livre comporta. Em PC fraco
-/// (1–2 núcleos ou pouca memória) fica em 1, igual ao comportamento sequencial de antes.
-fn workers_for(cores: usize, free_mem: Option<u64>) -> usize {
-    let by_cpu = cores.saturating_sub(1).clamp(1, MAX_WORKERS);
-    let by_mem = free_mem.map_or(MAX_WORKERS, |m| {
-        usize::try_from(m / MEM_PER_WORKER).unwrap_or(MAX_WORKERS)
-    });
-    by_cpu.min(by_mem).max(1)
-}
-
-fn worker_count() -> usize {
-    let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    let mut sys = sysinfo::System::new();
-    sys.refresh_memory();
-    let free = sys.available_memory();
-    workers_for(cores, (free > 0).then_some(free))
 }
 
 fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collected>, IpcError> {
@@ -995,18 +972,6 @@ mod tests {
         assert_eq!(slots, vec![1, 3, 0, 0]);
         assert_eq!(cues[3].end_ms, Some(6000));
         assert_eq!(cues[0].comment, "Drop");
-    }
-
-    #[test]
-    fn workers_adapt_to_cpu_and_memory() {
-        const GIB: u64 = 1024 * 1024 * 1024;
-        assert_eq!(workers_for(1, None), 1);
-        assert_eq!(workers_for(2, Some(16 * GIB)), 1);
-        assert_eq!(workers_for(4, Some(16 * GIB)), 3);
-        assert_eq!(workers_for(32, Some(64 * GIB)), MAX_WORKERS);
-        // Muitos núcleos, pouca memória: a memória manda.
-        assert_eq!(workers_for(16, Some(GIB)), 2);
-        assert_eq!(workers_for(16, Some(100)), 1);
     }
 
     /// Medição manual: `cargo test -p djpro-app --release -- --ignored --nocapture bench_analise`.

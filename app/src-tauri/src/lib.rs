@@ -40,6 +40,7 @@ mod telemetry;
 mod updater;
 mod usage;
 mod waveform;
+mod workers;
 
 use tauri::Manager;
 
