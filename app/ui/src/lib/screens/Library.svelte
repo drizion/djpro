@@ -18,7 +18,7 @@
   import Icon from '../components/ui/Icon.svelte';
   import Splitter from '../components/ui/Splitter.svelte';
   import { fmt, t } from '../i18n';
-  import { ipc, onArtworkDone, onBpmEvents, onEnergyEvents, onKeyEvents, type SourceStatus } from '../ipc';
+  import { ipc, onArtworkDone, type SourceStatus } from '../ipc';
   import { go } from '../stores/router.svelte';
   import { maybeAutoAnalyze } from '../stores/analysis.svelte';
   import type { TrackRow } from '../ipc';
@@ -36,12 +36,6 @@
   import {
     applyEdits,
     onArtworkRead,
-    onBpmDone,
-    onBpmProgress,
-    onEnergyDone,
-    onEnergyProgress,
-    onKeyDone,
-    onKeyProgress,
     initLibrary,
     lib,
     redo,
@@ -75,30 +69,9 @@
       .relocateSources()
       .then((s) => (sources = s))
       .catch(() => {});
-    let off: (() => void) | undefined;
-    void onBpmEvents({
-      progress: (p) => onBpmProgress(p.done, p.total ?? 0),
-      done: (d) => void onBpmDone(d.analyzed, d.failed),
-      failed: () => void onBpmDone(0, 0),
-    }).then((u) => (off = u));
-    let offKey: (() => void) | undefined;
-    void onKeyEvents({
-      progress: (p) => onKeyProgress(p.done, p.total ?? 0),
-      done: (d) => void onKeyDone(d.analyzed, d.failed),
-      failed: () => void onKeyDone(0, 0),
-    }).then((u) => (offKey = u));
-    let offEnergy: (() => void) | undefined;
-    void onEnergyEvents({
-      progress: (p) => onEnergyProgress(p.done, p.total ?? 0),
-      done: (d) => void onEnergyDone(d.analyzed, d.failed, d.action),
-      failed: () => void onEnergyDone(0, 0, null),
-    }).then((u) => (offEnergy = u));
     let offArt: (() => void) | undefined;
     void onArtworkDone((d) => onArtworkRead(d.found)).then((u) => (offArt = u));
     return () => {
-      off?.();
-      offKey?.();
-      offEnergy?.();
       offArt?.();
     };
   });

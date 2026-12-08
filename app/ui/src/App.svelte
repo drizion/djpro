@@ -6,6 +6,7 @@
   import { onMount } from 'svelte';
   import Queue from './lib/screens/Queue.svelte';
   import { startJobs } from './lib/stores/jobs.svelte';
+  import { startAnalysisEvents } from './lib/stores/library.svelte';
   import { loadTelemetry } from './lib/stores/telemetry.svelte';
   import { startAutoUpdateCheck } from './lib/stores/update.svelte';
   import Home from './lib/screens/Home.svelte';
@@ -31,6 +32,7 @@
   onMount(() => {
     void loadTelemetry();
     void startJobs();
+    void startAnalysisEvents();
     startAutoUpdateCheck();
   });
 

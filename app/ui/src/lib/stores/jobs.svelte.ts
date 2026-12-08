@@ -199,7 +199,8 @@ export async function cancelJob(kind: JobKind): Promise<void> {
   if (!job || !cancel || job.canceling) return;
   job.canceling = true;
   try {
-    await cancel();
+    // `false`: o backend não tinha nada rodando (o fim se perdeu); fecha o trabalho aqui.
+    if ((await cancel()) === false) finishJob(kind, 'canceled');
   } catch {
     job.canceling = false;
   }

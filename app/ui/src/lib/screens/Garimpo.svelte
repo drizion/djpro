@@ -10,7 +10,7 @@
   import WaveformPanel from '../components/library/WaveformPanel.svelte';
   import { fmt, t } from '../i18n';
   import { isFirstBeatKeepGridKey, isFirstBeatKey } from '../shortcuts';
-  import { ipc, onBpmEvents, type ArtistCount, type GenreCount } from '../ipc';
+  import { ipc, type ArtistCount, type GenreCount } from '../ipc';
   import { familyOf, findGenre, isUnused, stylesOf } from '../genres';
   import { labelOf, shown } from '../stores/families.svelte';
   import { go } from '../stores/router.svelte';
@@ -20,8 +20,6 @@
     genreChoices,
     genreSuggestionFor,
     lib,
-    onBpmDone,
-    onBpmProgress,
     refreshSidebar,
     rejectSuggestions,
     suggestionFor,
@@ -171,15 +169,7 @@
   onMount(() => {
     void refreshSidebar();
     void start();
-    let off: (() => void) | undefined;
-    // O resultado da análise de BPM chega por evento, como na Biblioteca.
-    void onBpmEvents({
-      progress: (p) => onBpmProgress(p.done, p.total ?? 0),
-      done: (d) => void onBpmDone(d.analyzed, d.failed),
-      failed: () => void onBpmDone(0, 0),
-    }).then((u) => (off = u));
     return () => {
-      off?.();
       leave();
     };
   });

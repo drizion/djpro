@@ -80,11 +80,13 @@ pub(crate) fn key_start(
     Ok(())
 }
 
+/// Pede para parar. Devolve `false` quando não havia análise rodando (a interface então se corrige).
 #[tauri::command]
-pub(crate) fn key_cancel(state: State<'_, AppState>) {
-    if let Some(t) = guard(&state.key).as_ref() {
+pub(crate) fn key_cancel(state: State<'_, AppState>) -> bool {
+    guard(&state.key).as_ref().is_some_and(|t| {
         t.cancel();
-    }
+        true
+    })
 }
 
 /// Decodifica a faixa e roda o módulo. `None` se não deu (curta demais, ilegível).

@@ -8,6 +8,9 @@ import {
   artworkThumbUrl,
   ipc,
   isIpcError,
+  onBpmEvents,
+  onEnergyEvents,
+  onKeyEvents,
   onTagsProgress,
   type TagsProgress,
   type ActionSummary,
@@ -27,7 +30,7 @@ import {
   type View,
 } from '../ipc';
 import { t, tError } from '../i18n';
-import { finishTags } from './jobs.svelte';
+import { finishJob, finishTags } from './jobs.svelte';
 import { toast } from './toast.svelte';
 
 export const PAGE = 200;
@@ -576,6 +579,56 @@ export async function onBpmDone(analyzed: number, failed: number): Promise<void>
   for (const fn of bpmDoneListeners) fn();
   await refreshSidebar();
   toast(failed ? t('bpm-done-failed', { analyzed, failed }) : t('bpm-done', { analyzed }));
+}
+
+/**
+ * Liga, uma única vez e logo na abertura do app, os avisos de fim das análises de BPM, tom e
+ * energia. Antes só a Biblioteca (e o Garimpo) ouvia: se o DJ parasse a análise na tela de
+ * Processamentos, o aviso se perdia e o botão da Biblioteca ficava "analisando" para sempre.
+ */
+let analysisEvents: Promise<void> | null = null;
+export function startAnalysisEvents(): Promise<void> {
+  analysisEvents ??= Promise.all([
+    onBpmEvents({
+      progress: (p) => onBpmProgress(p.done, p.total ?? 0),
+      done: (d) => void onBpmDone(d.analyzed, d.failed),
+      failed: () => void onBpmDone(0, 0),
+    }),
+    onKeyEvents({
+      progress: (p) => onKeyProgress(p.done, p.total ?? 0),
+      done: (d) => void onKeyDone(d.analyzed, d.failed),
+      failed: () => void onKeyDone(0, 0),
+    }),
+    onEnergyEvents({
+      progress: (p) => onEnergyProgress(p.done, p.total ?? 0),
+      done: (d) => void onEnergyDone(d.analyzed, d.failed, d.action),
+      failed: () => void onEnergyDone(0, 0, null),
+    }),
+  ])
+    .then(() => undefined)
+    .catch(() => undefined);
+  return analysisEvents;
+}
+
+type Analysis = 'bpm' | 'key' | 'energy';
+
+/**
+ * Para uma análise. Se o backend diz que não havia nada rodando (o aviso de fim se perdeu ou a
+ * análise já acabou), a interface se corrige na hora em vez de ficar "analisando".
+ */
+export async function cancelAnalysisJob(kind: Analysis): Promise<void> {
+  const cancel = { bpm: ipc.bpmCancel, key: ipc.keyCancel, energy: ipc.energyCancel }[kind];
+  let running = true;
+  try {
+    running = (await cancel()) !== false;
+  } catch {
+    return;
+  }
+  if (running) return;
+  if (kind === 'bpm') lib.bpmJob = null;
+  else if (kind === 'key') lib.keyJob = null;
+  else lib.energyJob = null;
+  finishJob(kind, 'canceled');
 }
 
 // ---- Tom (spec §13.3) ----

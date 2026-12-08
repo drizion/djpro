@@ -13,6 +13,7 @@
   import {
     acceptSuggestions,
     analyzeBpm,
+    cancelAnalysisJob,
     analyzeEnergy,
     analyzeKey,
     AUTO_WRITE_SECONDS,
@@ -41,9 +42,9 @@
   type Job = { id: 'bpm' | 'key' | 'energy'; label: string; job: { done: number; total: number }; cancel: () => Promise<unknown> };
   const jobs = $derived.by<Job[]>(() => {
     const all: (Job | null)[] = [
-      lib.bpmJob ? { id: 'bpm', label: t('tb-analyze-bpm'), job: lib.bpmJob, cancel: () => ipc.bpmCancel() } : null,
-      lib.keyJob ? { id: 'key', label: t('tb-analyze-key'), job: lib.keyJob, cancel: () => ipc.keyCancel() } : null,
-      lib.energyJob ? { id: 'energy', label: t('tb-analyze-energy'), job: lib.energyJob, cancel: () => ipc.energyCancel() } : null,
+      lib.bpmJob ? { id: 'bpm', label: t('tb-analyze-bpm'), job: lib.bpmJob, cancel: () => cancelAnalysisJob('bpm') } : null,
+      lib.keyJob ? { id: 'key', label: t('tb-analyze-key'), job: lib.keyJob, cancel: () => cancelAnalysisJob('key') } : null,
+      lib.energyJob ? { id: 'energy', label: t('tb-analyze-energy'), job: lib.energyJob, cancel: () => cancelAnalysisJob('energy') } : null,
     ];
     return all.filter((j): j is Job => j !== null);
   });
