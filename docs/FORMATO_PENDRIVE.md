@@ -159,3 +159,11 @@ dos `.DAT` e `.EXT` se não houver). A grade vem do `PQTZ` do `.DAT`. As ondas *
 decodificadas: só se registra se a faixa tem `PWV5`. Análise ausente ou ilegível vira aviso da
 faixa, não erro. Evidência: **Referência** (ida e volta com arquivos gerados pelo DJPro; ainda
 não conferido com um pendrive real do Rekordbox, e o `-wal` do `exportLibrary.db` é ignorado).
+
+## Prévia da importação (`import_preview`, `djpro pendrive-preview`)
+
+A faixa do pendrive é uma cópia do áudio, então o casamento com a biblioteca é por conteúdo:
+mesmo tamanho e hash rápido igual; sem hash na biblioteca, nome e tamanho. Mesmo nome e tamanho
+com hashes diferentes é faixa nova. Faixa sem o áudio no pendrive não entra. Os cues novos são
+os que `djpro_db::cues::missing` considera ausentes (hot cue de slot livre; memória sem outra a
+menos de 50 ms); só os hot cues A a H cabem. A prévia não grava nada, nem no pendrive.
