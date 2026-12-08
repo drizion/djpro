@@ -9,6 +9,7 @@
   import { activeCount, bpmBounds, minRating } from '../../filters';
   import { fmt, t } from '../../i18n';
   import { ipc } from '../../ipc';
+  import { isBusy, queuedJobs } from '../../stores/jobs.svelte';
   import { layout, resetLayout, toggle } from '../../stores/layout.svelte';
   import {
     acceptSuggestions,
@@ -48,11 +49,13 @@
     ];
     return all.filter((j): j is Job => j !== null);
   });
-  const busy = $derived(jobs.length > 0 || lib.genreBusy);
+  const waiting = $derived(queuedJobs().length);
+  const busy = $derived(jobs.length > 0 || lib.genreBusy || waiting > 0);
   const running = (id: Job['id']): Job | undefined => jobs.find((j) => j.id === id);
   /** Texto curto do botão durante a análise; a contagem fica no menu e na dica. */
   const runningText = $derived.by(() => {
     if (jobs.length > 1) return t('tb-running-many', { count: jobs.length });
+    if (jobs.length === 0 && waiting > 0) return t('tb-queued', { count: waiting });
     return jobs[0]?.label ?? (lib.genreBusy ? t('genre-sug-running') : '');
   });
   /** Andamento geral das análises (0–1); `null` = sem número (sugerir gênero). */
@@ -64,9 +67,10 @@
   const runningTip = $derived(jobs.map((j) => t('tb-running-one', { what: j.label, done: fmt.number(j.job.done), total: fmt.number(j.job.total) })).join(' · '));
 
   function runAll(): void {
-    if (!lib.bpmJob) void analyzeBpm(bpmRange);
-    if (!lib.keyJob) void analyzeKey();
-    if (!lib.energyJob) void analyzeEnergy();
+    // Um de cada vez: os que não cabem agora esperam na fila de processos.
+    if (!isBusy('bpm')) void analyzeBpm(bpmRange);
+    if (!isBusy('key')) void analyzeKey();
+    if (!isBusy('energy')) void analyzeEnergy();
   }
 
   // ---- Sugestões prontas ----
@@ -164,13 +168,18 @@
                 <Icon name="x" size={14} />
                 <span>{t('tb-analyze-cancel', { what: it.label })}<small class="num">{fmt.number(j.job.done)}/{fmt.number(j.job.total)}</small></span>
               </button>
+            {:else if isBusy(it.id)}
+              <button class="mi" role="menuitem" disabled>
+                <Icon name={it.icon} size={14} />
+                <span>{it.label}<small>{t('tb-analyze-queued')}</small></span>
+              </button>
             {:else}
               <button class="mi" role="menuitem" onclick={() => { close(); void it.run(); }}>
                 <Icon name={it.icon} size={14} />
                 <span>{it.label}</span>
               </button>
             {/if}
-            {#if it.id === 'bpm' && !lib.bpmJob}
+            {#if it.id === 'bpm' && !lib.bpmJob && !isBusy('bpm')}
               <div class="ranges" role="radiogroup" aria-label={t('tb-analyze-bpm-range')}>
                 {#each Object.keys(bpmRanges) as r (r)}
                   <button class="rng" role="radio" aria-checked={bpmRange === r} onclick={() => (bpmRange = r as BpmRange)}>{t(`bpm-range-${r}`)}</button>

@@ -30,7 +30,7 @@ import {
   type View,
 } from '../ipc';
 import { t, tError } from '../i18n';
-import { finishJob, finishTags } from './jobs.svelte';
+import { enqueue, finishJob, finishTags } from './jobs.svelte';
 import { toast } from './toast.svelte';
 
 export const PAGE = 200;
@@ -561,11 +561,19 @@ export async function reanalyzeBpm(trackId: number, range: BpmRange = 'default')
 
 /** Analisa o BPM das faixas sem BPM (ou das selecionadas, reanalisando). */
 export async function analyzeBpm(range: BpmRange, ids?: number[], exclude: number[] = []): Promise<void> {
+  // Entra na fila de processos pesados: começa já ou quando o anterior terminar.
+  const options = { only_missing: !ids, ...bpmRanges[range], ids: ids ?? null, exclude_bpm: exclude, favorite_bpm: [...bpmPref.favorites] };
   try {
-    lib.bpmJob = { done: 0, total: 0 };
-    await ipc.bpmStart({ only_missing: !ids, ...bpmRanges[range], ids: ids ?? null, exclude_bpm: exclude, favorite_bpm: [...bpmPref.favorites] });
+    await enqueue('bpm', async () => {
+      lib.bpmJob = { done: 0, total: 0 };
+      try {
+        await ipc.bpmStart(options);
+      } catch (e) {
+        lib.bpmJob = null;
+        throw e;
+      }
+    });
   } catch (e) {
-    lib.bpmJob = null;
     fail(e);
   }
 }
@@ -652,10 +660,16 @@ export function keyValue(s: PendingSuggestion): string {
 /** Analisa o tom das faixas sem tom (ou das escolhidas, reanalisando). */
 export async function analyzeKey(ids?: number[]): Promise<void> {
   try {
-    lib.keyJob = { done: 0, total: 0 };
-    await ipc.keyStart({ only_missing: !ids, ids: ids ?? null });
+    await enqueue('key', async () => {
+      lib.keyJob = { done: 0, total: 0 };
+      try {
+        await ipc.keyStart({ only_missing: !ids, ids: ids ?? null });
+      } catch (e) {
+        lib.keyJob = null;
+        throw e;
+      }
+    });
   } catch (e) {
-    lib.keyJob = null;
     fail(e);
   }
 }
@@ -678,10 +692,16 @@ export const energySuggestionFor = (trackId: number): PendingSuggestion | undefi
 /** Mede loudness e sugere energia das faixas sem energia (ou das escolhidas, reanalisando). */
 export async function analyzeEnergy(ids?: number[]): Promise<void> {
   try {
-    lib.energyJob = { done: 0, total: 0 };
-    await ipc.energyStart({ only_missing: !ids, ids: ids ?? null });
+    await enqueue('energy', async () => {
+      lib.energyJob = { done: 0, total: 0 };
+      try {
+        await ipc.energyStart({ only_missing: !ids, ids: ids ?? null });
+      } catch (e) {
+        lib.energyJob = null;
+        throw e;
+      }
+    });
   } catch (e) {
-    lib.energyJob = null;
     fail(e);
   }
 }

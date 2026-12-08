@@ -142,4 +142,77 @@ describe('fila de processos', () => {
     expect(store.formatDuration(65_000)).toBe('1:05');
     expect(store.formatDuration(3_725_000)).toBe('1:02:05');
   });
+
+  describe('fila de processos pesados', () => {
+    const starter = () => vi.fn(async () => {});
+
+    it('o primeiro começa na hora e o segundo espera a vez', async () => {
+      const bpm = starter();
+      const sig = starter();
+      await store.enqueue('bpm', bpm);
+      await store.enqueue('signature', sig);
+      expect(bpm).toHaveBeenCalledTimes(1);
+      expect(sig).not.toHaveBeenCalled();
+      expect(jobs.list.map((j) => `${j.kind}:${j.status}`)).toEqual(['bpm:running', 'signature:queued']);
+      expect(store.isBusy('signature')).toBe(true);
+    });
+
+    it('quando o pesado termina, o próximo da fila começa sozinho', async () => {
+      const sig = starter();
+      await store.enqueue('bpm', starter());
+      await store.enqueue('signature', sig);
+      call('bpm', 'done', { analyzed: 2, failed: 0, canceled: false });
+      expect(sig).toHaveBeenCalledTimes(1);
+      expect(jobs.list.map((j) => `${j.kind}:${j.status}`)).toEqual(['bpm:done', 'signature:running']);
+    });
+
+    it('cancelar o que roda também libera a vez do próximo', async () => {
+      const key = starter();
+      await store.enqueue('bpm', starter());
+      await store.enqueue('key', key);
+      call('bpm', 'done', { analyzed: 0, failed: 0, canceled: true });
+      expect(key).toHaveBeenCalledTimes(1);
+      expect(jobs.list[0]!.status).toBe('canceled');
+    });
+
+    it('tirar da fila antes de começar não chama o backend', async () => {
+      const key = starter();
+      await store.enqueue('bpm', starter());
+      await store.enqueue('key', key);
+      store.cancelQueued(jobs.list[1]!.id);
+      call('bpm', 'done', { analyzed: 1, failed: 0, canceled: false });
+      expect(key).not.toHaveBeenCalled();
+      expect(jobs.list[1]!.status).toBe('canceled');
+    });
+
+    it('se o início do que esperava falha, ele vira falha e a fila segue', async () => {
+      const energy = starter();
+      await store.enqueue('bpm', starter());
+      await store.enqueue('key', async () => {
+        throw { code: 'io' };
+      });
+      await store.enqueue('energy', energy);
+      call('bpm', 'done', { analyzed: 1, failed: 0, canceled: false });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(energy).toHaveBeenCalledTimes(1);
+      expect(jobs.list.some((j) => j.kind === 'key' && j.status === 'failed' && j.error === 'io')).toBe(true);
+    });
+
+    it('se o backend recusa o início de quem começou na hora, o erro volta e a fila anda', async () => {
+      await expect(
+        store.enqueue('bpm', async () => {
+          throw { code: 'scan-running' };
+        }),
+      ).rejects.toMatchObject({ code: 'scan-running' });
+      expect(jobs.list).toHaveLength(0);
+    });
+
+    it('trabalho que não é pesado não entra na fila', async () => {
+      const run = starter();
+      await store.enqueue('bpm', starter());
+      await store.enqueue('convert', run);
+      expect(run).toHaveBeenCalledTimes(1);
+    });
+  });
 });

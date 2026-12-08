@@ -37,7 +37,7 @@ export type JobKind =
   | 'pendrive-plan'
   | 'pendrive-apply';
 
-export type JobStatus = 'running' | 'done' | 'canceled' | 'failed';
+export type JobStatus = 'queued' | 'running' | 'done' | 'canceled' | 'failed';
 
 /** Texto traduzível: a chave vai para `t()` na tela, nunca o texto pronto. */
 export type JobText = { key: string; args?: Record<string, number | string> };
@@ -67,6 +67,18 @@ export type Job = {
 export const MAX_FINISHED = 20;
 
 export const jobs = $state<{ list: Job[] }>({ list: [] });
+
+/**
+ * Trabalhos pesados (analisam o áudio das faixas): um de cada vez. Cada um já usa todos os
+ * núcleos e o disco com folga (spec §13.5), então dois juntos só disputam CPU, memória e disco e
+ * os dois terminam mais tarde. Quem pede enquanto outro roda entra na fila e começa sozinho
+ * quando o anterior termina, é cancelado ou falha.
+ */
+export const HEAVY: readonly JobKind[] = ['bpm', 'key', 'energy', 'signature'];
+const isHeavy = (kind: JobKind): boolean => HEAVY.includes(kind);
+
+/** O que inicia o trabalho no backend; guardado fora do `$state` porque é uma função. */
+const starters = new Map<number, () => Promise<void>>();
 
 type Meta = {
   /** Chave do nome do trabalho em `fila.ftl`. */
@@ -111,18 +123,21 @@ export function runningCount(): number {
   return jobs.list.filter((j) => j.status === 'running').length;
 }
 
-function running(kind: JobKind): Job | undefined {
-  return jobs.list.find((j) => j.kind === kind && j.status === 'running');
+/** Trabalhos esperando a vez, na ordem em que entraram. */
+export function queuedJobs(): Job[] {
+  return jobs.list.filter((j) => j.status === 'queued').sort((a, b) => a.id - b.id);
 }
 
-/** O trabalho em andamento desse tipo; cria um se o primeiro aviso chegou só agora. */
-function ensure(kind: JobKind): Job {
-  const found = running(kind);
-  if (found) return found;
-  jobs.list.push({
+/** Este tipo de trabalho está rodando ou esperando a vez? (Os botões não pedem de novo.) */
+export function isBusy(kind: JobKind): boolean {
+  return jobs.list.some((j) => j.kind === kind && (j.status === 'running' || j.status === 'queued'));
+}
+
+function blank(kind: JobKind, status: JobStatus): Job {
+  return {
     id: nextId++,
     kind,
-    status: 'running',
+    status,
     done: 0,
     total: null,
     stage: null,
@@ -133,7 +148,68 @@ function ensure(kind: JobKind): Job {
     summary: null,
     failures: 0,
     error: null,
-  });
+  };
+}
+
+const heavyRunning = (): boolean => jobs.list.some((j) => j.status === 'running' && isHeavy(j.kind));
+
+/**
+ * Pede um trabalho pesado: começa já se não há outro pesado rodando, senão espera na fila.
+ * `start` chama o comando do backend; se ele recusar, o erro volta para quem pediu.
+ */
+export async function enqueue(kind: JobKind, start: () => Promise<void>): Promise<void> {
+  if (!isHeavy(kind)) return start();
+  const job = blank(kind, heavyRunning() || queuedJobs().length > 0 ? 'queued' : 'running');
+  jobs.list.push(job);
+  const live = jobs.list[jobs.list.length - 1]!;
+  if (live.status === 'queued') {
+    starters.set(live.id, start);
+    return;
+  }
+  await begin(live, start, true);
+}
+
+/** Chama o início no backend; se falhar, o trabalho falha e o próximo da fila segue. */
+async function begin(job: Job, start: () => Promise<void>, rethrow: boolean): Promise<void> {
+  try {
+    await start();
+  } catch (e) {
+    const code = typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : 'unknown';
+    drop(job.id);
+    startNext();
+    if (rethrow) throw e;
+    // Sem quem receba o erro (trabalho que esperou na fila): fica registrado como falha.
+    jobs.list.push({ ...blank(job.kind, 'failed'), endedAt: Date.now(), error: code });
+    trim();
+  }
+}
+
+function drop(id: number): void {
+  starters.delete(id);
+  jobs.list = jobs.list.filter((j) => j.id !== id);
+}
+
+/** Libera a vez ao próximo da fila, se nenhum pesado está rodando. */
+function startNext(): void {
+  if (heavyRunning()) return;
+  const next = queuedJobs()[0];
+  const start = next && starters.get(next.id);
+  if (!next || !start) return;
+  starters.delete(next.id);
+  next.status = 'running';
+  next.startedAt = Date.now();
+  void begin(next, start, false);
+}
+
+function running(kind: JobKind): Job | undefined {
+  return jobs.list.find((j) => j.kind === kind && j.status === 'running');
+}
+
+/** O trabalho em andamento desse tipo; cria um se o primeiro aviso chegou só agora. */
+function ensure(kind: JobKind): Job {
+  const found = running(kind);
+  if (found) return found;
+  jobs.list.push(blank(kind, 'running'));
   // Devolve o item já dentro do `$state` (o proxy), para a UI enxergar as mudanças seguintes.
   return jobs.list[jobs.list.length - 1]!;
 }
@@ -168,11 +244,12 @@ export function finishJob(
   job.error = extra.error ?? null;
   if (status === 'done' && job.total !== null) job.done = job.total;
   trim();
+  if (isHeavy(kind)) startNext();
 }
 
 /** Mantém só os `MAX_FINISHED` terminados mais recentes. */
 function trim(): void {
-  const finished = jobs.list.filter((j) => j.status !== 'running');
+  const finished = jobs.list.filter((j) => j.status !== 'running' && j.status !== 'queued');
   if (finished.length <= MAX_FINISHED) return;
   const drop = new Set(
     finished
@@ -184,12 +261,23 @@ function trim(): void {
 }
 
 export function dismissJob(id: number): void {
+  starters.delete(id);
   jobs.list = jobs.list.filter((j) => j.id !== id);
 }
 
-/** Tira da lista tudo o que já terminou. */
+/** Tira da lista tudo o que já terminou (o que está rodando ou esperando fica). */
 export function clearFinished(): void {
-  jobs.list = jobs.list.filter((j) => j.status === 'running');
+  jobs.list = jobs.list.filter((j) => j.status === 'running' || j.status === 'queued');
+}
+
+/** Tira um trabalho da fila antes de começar: nada foi pedido ao backend, então só marca cancelado. */
+export function cancelQueued(id: number): void {
+  const job = jobs.list.find((j) => j.id === id && j.status === 'queued');
+  if (!job) return;
+  starters.delete(id);
+  job.status = 'canceled';
+  job.endedAt = Date.now();
+  trim();
 }
 
 /** Pede ao backend para parar. O trabalho só vira "cancelado" quando o backend avisa o fim. */

@@ -3,6 +3,10 @@
 
 queue-title = Fila de processos
 queue-nav = Fila
+queue-nav-queued = { $count ->
+    [one] 1 esperando na fila
+   *[other] { $count } esperando na fila
+}
 queue-nav-running = { $count ->
     [one] Fila: 1 processo em andamento
    *[other] Fila: { $count } processos em andamento
@@ -10,6 +14,10 @@ queue-nav-running = { $count ->
 queue-subtitle = Acompanhe aqui tudo o que o DJPro está processando, de qualquer tela.
 
 queue-section-running = Em andamento
+queue-section-queued = Na fila
+queue-queued-hint = As análises pesadas rodam uma de cada vez. Estas começam sozinhas, na ordem, quando a anterior terminar.
+queue-position = { $position }º da fila
+queue-status-queued = Esperando a vez
 queue-section-finished = Recentes
 queue-empty-title = Nada em processamento
 queue-empty-hint = Quando você analisar BPM, exportar, converter ou aplicar no pendrive, o andamento aparece aqui.
