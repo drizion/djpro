@@ -10,6 +10,7 @@
   import HistoryDialog from '../components/library/HistoryDialog.svelte';
   import SimilarDialog from '../components/library/SimilarDialog.svelte';
   import Inspector from '../components/library/Inspector.svelte';
+  import LibraryToolbar from '../components/library/LibraryToolbar.svelte';
   import Sidebar from '../components/library/Sidebar.svelte';
   import TrackTable from '../components/library/TrackTable.svelte';
   import WaveformPanel from '../components/library/WaveformPanel.svelte';
@@ -33,18 +34,7 @@
     toggle,
   } from '../stores/layout.svelte';
   import {
-    acceptSuggestions,
-    analyzeBpm,
-    analyzeEnergy,
-    analyzeKey,
     applyEdits,
-    AUTO_WRITE_SECONDS,
-    bpmRanges,
-    bpmPref,
-    highConfidence,
-    highConfidenceGenres,
-    highConfidenceKeys,
-    suggestGenres,
     onArtworkRead,
     onBpmDone,
     onBpmProgress,
@@ -52,7 +42,6 @@
     onEnergyProgress,
     onKeyDone,
     onKeyProgress,
-    type BpmRange,
     initLibrary,
     lib,
     redo,
@@ -61,10 +50,7 @@
     selectAllLoaded,
     selectedRows,
     setSearch,
-    setAutoWrite,
     undo,
-    cancelWrite,
-    writeTags,
   } from '../stores/library.svelte';
 
   let table = $state<ReturnType<typeof TrackTable>>();
@@ -72,7 +58,6 @@
   const selectedCount = $derived(Object.keys(lib.selected).length);
   const single = $derived(selectedCount === 1 ? selectedRows()[0] : undefined);
 
-  let bpmRange = $state<BpmRange>('default');
   /** Largura do contêiner dos painéis; os limites dos painéis dependem dela. */
   let total = $state(1280);
   $effect(() => fit(total));
@@ -183,95 +168,12 @@
           <Button kind="outline" icon="folder" onclick={() => go('reconnect')}>{t('rc-title')}</Button>
         </div>
       {/if}
-      <div class="toolbar">
-        <label class="search">
-          <Icon name="search" />
-          <input
-            type="search"
-            value={lib.query.search}
-            placeholder={t('lib-search-placeholder')}
-            oninput={(e) => setSearch(e.currentTarget.value)}
-          />
-        </label>
-        <div class="bpm" data-tour="bpm">
-          {#if lib.bpmJob}
-            <span class="muted num">{t('bpm-running', lib.bpmJob)}</span>
-            <Button kind="ghost" onclick={() => ipc.bpmCancel()}>{t('dup-sig-cancel')}</Button>
-          {:else}
-            <select bind:value={bpmRange} aria-label={t('bpm-range')} title={t('bpm-range')}>
-              {#each Object.keys(bpmRanges) as r (r)}<option value={r}>{t(`bpm-range-${r}`)}</option>{/each}
-            </select>
-            <Button kind="ghost" icon="waveform" onclick={() => analyzeBpm(bpmRange)}>{t('bpm-analyze')}</Button>
-          {/if}
-          {#if highConfidence().length}
-            <Button kind="outline" icon="sparkle" onclick={() => acceptSuggestions(highConfidence().map((s) => s.id))}>
-              {t('bpm-accept-all', { count: highConfidence().length, percent: Math.round(bpmPref.confidence * 100) })}
-            </Button>
-          {/if}
-          {#if lib.keyJob}
-            <span class="muted num">{t('key-running', lib.keyJob)}</span>
-            <Button kind="ghost" onclick={() => ipc.keyCancel()}>{t('dup-sig-cancel')}</Button>
-          {:else}
-            <Button kind="ghost" icon="music" onclick={() => analyzeKey()}>{t('key-analyze')}</Button>
-          {/if}
-          {#if lib.energyJob}
-            <span class="muted num">{t('energy-running', lib.energyJob)}</span>
-            <Button kind="ghost" onclick={() => ipc.energyCancel()}>{t('dup-sig-cancel')}</Button>
-          {:else}
-            <Button kind="ghost" icon="sparkle" onclick={() => analyzeEnergy()}>{t('energy-analyze')}</Button>
-          {/if}
-          <Button kind="ghost" icon="sparkle" disabled={lib.genreBusy} onclick={() => suggestGenres()}>
-            {lib.genreBusy ? t('genre-sug-running') : t('genre-sug-run')}
-          </Button>
-          {#if highConfidenceGenres().length}
-            <Button kind="outline" icon="sparkle" onclick={() => acceptSuggestions(highConfidenceGenres().map((s) => s.id))}>
-              {t('genre-sug-accept-all', { count: highConfidenceGenres().length, percent: Math.round(bpmPref.confidence * 100) })}
-            </Button>
-          {/if}
-          {#if highConfidenceKeys().length}
-            <Button kind="outline" icon="sparkle" onclick={() => acceptSuggestions(highConfidenceKeys().map((s) => s.id))}>
-              {t('key-accept-all', { count: highConfidenceKeys().length, percent: Math.round(bpmPref.confidence * 100) })}
-            </Button>
-          {/if}
-        </div>
-        <div class="write">
-          <Button kind="ghost" icon="file" disabled={selectedCount === 0} onclick={() => (filenameOpen = true)}>
-            {t('filename-open')}
-          </Button>
-          <label class="auto" title={t('tags-auto-hint', { seconds: AUTO_WRITE_SECONDS })}>
-            <input type="checkbox" checked={lib.autoWrite} onchange={(e) => setAutoWrite(e.currentTarget.checked)} />
-            {t('tags-auto')}
-          </label>
-          {#if lib.writing}
-            <div class="progress" role="status" aria-live="polite">
-              <div class="bar"><i style:width="{lib.writeProgress ? (lib.writeProgress.done / Math.max(1, lib.writeProgress.total)) * 100 : 0}%"></i></div>
-              <span class="num">
-                {#if lib.writeProgress}
-                  {t('tags-progress', { done: fmt.number(lib.writeProgress.done), total: fmt.number(lib.writeProgress.total) })}
-                  {#if lib.writeProgress.failed}<em class="bad">{t('tags-progress-failed', { count: lib.writeProgress.failed })}</em>{/if}
-                {:else}{t('tags-writing')}{/if}
-              </span>
-              {#if lib.writeProgress}<span class="file" title={lib.writeProgress.file}>{lib.writeProgress.file}</span>{/if}
-            </div>
-            <Button kind="ghost" icon="x" onclick={cancelWrite}>{t('tags-cancel')}</Button>
-          {:else}
-            <Button kind="outline" icon="check" disabled={lib.pending === 0} onclick={() => writeTags()}>
-              {t('tags-write', { count: lib.pending })}
-            </Button>
-          {/if}
-        </div>
-        <span class="views" role="group" aria-label={t('layout-views')}>
-          <button class="vt" class:on={layout.show.sidebar} aria-pressed={layout.show.sidebar} title={t('layout-toggle-sidebar')} aria-label={t('layout-toggle-sidebar')} onclick={() => toggle('sidebar')}><Icon name="panelLeft" /></button>
-          <button class="vt" class:on={layout.show.wave} aria-pressed={layout.show.wave} title={t('layout-toggle-wave')} aria-label={t('layout-toggle-wave')} onclick={() => toggle('wave')}><Icon name="panelBottom" /></button>
-          <button class="vt" class:on={layout.show.inspector} aria-pressed={layout.show.inspector} title={t('layout-toggle-inspector')} aria-label={t('layout-toggle-inspector')} onclick={() => toggle('inspector')}><Icon name="panelRight" /></button>
-          <button class="vt" title={t('layout-reset')} aria-label={t('layout-reset')} onclick={resetLayout}><Icon name="reset" /></button>
-        </span>
-        <span class="count">
-          {#if selectedCount}{t('lib-selected', { count: selectedCount })} · {/if}
-          {t('lib-count', { shown: fmt.number(lib.total), total: fmt.number(lib.stats?.total ?? lib.total) })}
-        </span>
-      </div>
+      <LibraryToolbar {selectedCount} onfilename={() => (filenameOpen = true)} />
       <TrackTable bind:this={table} />
+      <div class="listfoot num" role="status">
+        {#if selectedCount}{t('lib-selected', { count: selectedCount })} · {/if}
+        {t('lib-count', { shown: fmt.number(lib.total), total: fmt.number(lib.stats?.total ?? lib.total) })}
+      </div>
       {#if layout.show.wave}
         <Splitter
           orientation="horizontal"
@@ -368,139 +270,9 @@
   .reconnect :global(svg) {
     color: var(--warning);
   }
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 12px;
-    padding: 8px 12px;
-  }
-  .views {
-    display: flex;
-    gap: 2px;
-  }
-  .vt {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    background: none;
-    border: 0;
-    border-radius: var(--radius-md);
-    color: var(--text-dim);
-    cursor: pointer;
-  }
-  .vt:hover {
-    background: var(--surface-3);
-    color: var(--text);
-  }
-  .vt.on {
-    color: var(--accent);
-  }
-  .search {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: 1 1 160px;
-    max-width: 420px;
-    min-width: 0;
-    height: 30px;
-    padding: 0 10px;
-    background: var(--surface-1);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    color: var(--text-dim);
-  }
-  .search:focus-within {
-    border-color: var(--accent);
-  }
-  .search input {
-    flex: 1;
-    background: none;
-    border: 0;
-    outline: none;
-    color: var(--text);
-    font: 12px var(--font-mono);
-    user-select: text;
-  }
-  .write :global(button) {
-    white-space: nowrap;
-  }
-  .bpm {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-left: auto;
-  }
-  .bpm select {
-    height: 28px;
-    padding: 0 6px;
-    background: var(--surface-1);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    color: var(--text-muted);
-    font: inherit;
-    font-size: 12px;
-  }
-  .bpm :global(button) {
-    white-space: nowrap;
-  }
-  .muted {
-    color: var(--text-muted);
-    font-size: 12px;
-  }
-  .progress {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 180px;
-    max-width: 260px;
-    font-size: 11.5px;
-    color: var(--text-muted);
-  }
-  .progress .bar {
-    height: 4px;
-    border-radius: 2px;
-    background: var(--surface-3);
-    overflow: hidden;
-  }
-  .progress .bar i {
-    display: block;
-    height: 100%;
-    background: var(--accent);
-    transition: width 0.15s linear;
-  }
-  .progress .file {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    color: var(--text-dim);
-    font-size: 10.5px;
-  }
-  .progress .bad {
-    margin-left: 6px;
-    font-style: normal;
-    color: var(--danger);
-  }
-  .write {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 12px;
-  }
-  .auto {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--text-muted);
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .auto input {
-    accent-color: var(--accent);
-  }
-  .count {
+  .listfoot {
+    padding: 4px 12px;
+    border-top: 1px solid var(--border);
     color: var(--text-muted);
     font-size: 12px;
   }
