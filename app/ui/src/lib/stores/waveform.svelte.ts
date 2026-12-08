@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import { ipc, isIpcError, type Cue, type CueResult } from '../ipc';
 import { DEFAULT_LOOP_BEATS, loopDigits, loopMs, planFirstBeat, snapToBeat, stepLoop, wrapLoop } from '../beatgrid';
 import { formatTime, type Waveform } from '../waveform';
-import { lib, onBpmFinished, onRowsChanged } from './library.svelte';
+import { lib, onBpmFinished, onRowsChanged, onTagsWritten } from './library.svelte';
 import { toast } from './toast.svelte';
 
 export const ZOOM_MIN = 2;
@@ -122,6 +122,29 @@ export function pause(): void {
   fake = null;
 }
 
+/**
+ * Gravar tags troca o arquivo (cópia + renomear), e o `<audio>` continua preso ao antigo: o som
+ * para. Ao fim da gravação reabrimos a faixa tocando e voltamos à mesma posição.
+ */
+function reopenAfterWrite(): void {
+  const el = audio;
+  const id = wave.trackId;
+  if (!el || id === null) return;
+  const wasPlaying = playback.playing;
+  const from = el.currentTime > 0 ? el.currentTime : wave.position / 1000;
+  void ipc.trackAudioUrl(id).then((url) => {
+    if (el !== audio || !url) return;
+    retries = 0;
+    el.src = url;
+    el.currentTime = from;
+    if (wasPlaying) {
+      el.play().catch(() => undefined);
+      lastMs = from * 1000;
+    }
+  });
+}
+onTagsWritten(reopenAfterWrite);
+
 const MAX_RETRIES = 3;
 let retries = 0;
 
@@ -134,6 +157,9 @@ function openAudio(url: string): HTMLAudioElement {
   const el = new Audio(url);
   el.addEventListener('error', () => {
     if (el !== audio) return;
+    // Gravando tags: o arquivo está sendo trocado por uma cópia nova. Sem aviso de erro; o player
+    // reabre a faixa quando a gravação termina (`reopenAfterWrite`).
+    if (lib.writing) return;
     const code = el.error?.code ?? 0;
     const formatProblem = code === 3 || code === 4; // MEDIA_ERR_DECODE / SRC_NOT_SUPPORTED
     const wasPlaying = playback.playing;

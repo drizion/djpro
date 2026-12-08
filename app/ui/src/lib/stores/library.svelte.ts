@@ -421,6 +421,17 @@ export function setAutoWrite(on: boolean): void {
   else clearTimeout(autoTimer);
 }
 
+const tagsWrittenListeners = new Set<() => void>();
+
+/**
+ * Avisa quando uma gravação de tags termina (com sucesso ou não). Gravar troca o arquivo por uma
+ * cópia nova, então quem lê o arquivo em streaming (o player) precisa reabri-lo.
+ */
+export function onTagsWritten(fn: () => void): () => void {
+  tagsWrittenListeners.add(fn);
+  return () => tagsWrittenListeners.delete(fn);
+}
+
 /** Grava as tags das faixas selecionadas (`ids`) ou de todas as pendentes. */
 export async function writeTags(ids?: number[]): Promise<void> {
   if (lib.writing) return;
@@ -448,6 +459,7 @@ export async function writeTags(ids?: number[]): Promise<void> {
     off();
     lib.writing = false;
     lib.writeProgress = null;
+    for (const fn of tagsWrittenListeners) fn();
   }
 }
 
