@@ -197,6 +197,14 @@ function previewPoint(): number {
   return dropMs != null && dropMs < d ? dropMs : d * PREVIEW_START;
 }
 
+/** Pré-carrega as próximas waveforms uma por vez (em paralelo travava a música em HD USB) e para se o usuário seguiu adiante. */
+async function prefetchWaveforms(i: number): Promise<void> {
+  for (const next of gar.queue.slice(i + 1, i + 1 + PREFETCH)) {
+    if (gar.index !== i) return;
+    await ipc.trackWaveform(next.id).catch(() => {});
+  }
+}
+
 /** Chega numa faixa: carrega a waveform, toca a partir do ponto representativo e pré-carrega as próximas. */
 async function arrive(i: number): Promise<void> {
   gar.index = i;
@@ -208,7 +216,7 @@ async function arrive(i: number): Promise<void> {
   dropMs = null;
   const [, drop] = await Promise.all([loadWaveform(row.id), ipc.trackDrop(row.id).catch(() => null)]);
   if (current()?.id === row.id) dropMs = drop;
-  for (const next of gar.queue.slice(i + 1, i + 1 + PREFETCH)) void ipc.trackWaveform(next.id).catch(() => {});
+  void prefetchWaveforms(i);
   // Se o usuário já seguiu adiante enquanto carregava, não toca esta.
   if (gar.autoplay && wave.data && current()?.id === row.id) {
     seek(previewPoint());

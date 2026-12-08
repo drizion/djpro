@@ -122,6 +122,42 @@ export function pause(): void {
   fake = null;
 }
 
+const MAX_RETRIES = 3;
+let retries = 0;
+
+/**
+ * Cria o `<audio>` da prévia. Se a leitura falhar no meio (HD USB ocupado ou oscilando), tenta
+ * reabrir o arquivo e continuar da posição atual algumas vezes antes de desistir; só diz que o
+ * formato não é suportado quando o erro é mesmo de formato/decodificação.
+ */
+function openAudio(url: string): HTMLAudioElement {
+  const el = new Audio(url);
+  el.addEventListener('error', () => {
+    if (el !== audio) return;
+    const code = el.error?.code ?? 0;
+    const formatProblem = code === 3 || code === 4; // MEDIA_ERR_DECODE / SRC_NOT_SUPPORTED
+    const wasPlaying = playback.playing;
+    const from = el.currentTime > 0 ? el.currentTime * 1000 : wave.position;
+    if (retries < MAX_RETRIES && (!formatProblem || from > 0)) {
+      retries += 1;
+      const delay = 300 * 2 ** (retries - 1);
+      setTimeout(() => {
+        if (el !== audio) return;
+        el.src = url;
+        el.currentTime = from / 1000;
+        if (wasPlaying) el.play().catch(() => undefined);
+      }, delay);
+      return;
+    }
+    toast(t(formatProblem && from === 0 ? 'player-unsupported' : 'player-read-failed'), 'error');
+    stopPlayback();
+  });
+  el.addEventListener('playing', () => {
+    retries = 0;
+  });
+  return el;
+}
+
 function stopPlayback(): void {
   pause();
   if (audio) {
@@ -142,11 +178,8 @@ export async function togglePlay(): Promise<void> {
       const url = await ipc.trackAudioUrl(id);
       if (id !== wave.trackId) return; // trocou de faixa enquanto preparava
       if (url) {
-        audio = new Audio(url);
-        audio.addEventListener('error', () => {
-          toast(t('player-unsupported'), 'error');
-          stopPlayback();
-        });
+        audio = openAudio(url);
+        retries = 0;
       }
     }
     if (audio) {

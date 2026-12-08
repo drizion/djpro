@@ -3,7 +3,12 @@
 // Conversão da contagem de canais (≤ 32) para `f32` é exata.
 #![allow(clippy::cast_precision_loss)]
 
-use std::{fs::File, path::Path};
+use std::{
+    fs::File,
+    io::{self, Read, Seek, SeekFrom},
+    path::Path,
+    time::Duration,
+};
 
 use symphonia::core::{
     audio::SampleBuffer,
@@ -67,8 +72,10 @@ pub fn decode_mono_bytes(
 /// Formato desconhecido, arquivo ilegível ou sem faixa de áudio.
 pub fn decode_interleaved(path: &Path, sink: impl FnMut(&[f32], usize, u32)) -> Result<u32> {
     let file = File::open(path)?;
+    let len = file.metadata()?.len();
     decode_source(
-        Box::new(file),
+        Box::new(RetryReader::new(file, len)),
+        len,
         path.extension().and_then(|e| e.to_str()),
         sink,
     )
@@ -85,17 +92,22 @@ pub fn decode_interleaved_bytes(
     extension: Option<&str>,
     sink: impl FnMut(&[f32], usize, u32),
 ) -> Result<u32> {
-    decode_source(Box::new(std::io::Cursor::new(bytes)), extension, sink)
+    let len = bytes.len() as u64;
+    decode_source(Box::new(std::io::Cursor::new(bytes)), len, extension, sink)
 }
 
 fn decode_source(
     source: Box<dyn MediaSource>,
+    len: u64,
     extension: Option<&str>,
     mut sink: impl FnMut(&[f32], usize, u32),
 ) -> Result<u32> {
     let stream = MediaSourceStream::new(
         source,
-        symphonia::core::io::MediaSourceStreamOptions::default(),
+        symphonia::core::io::MediaSourceStreamOptions {
+            // 1 MiB (potência de 2): menos leituras em disco lento ou ocupado (HD USB).
+            buffer_len: 1 << 20,
+        },
     );
     let mut hint = Hint::new();
     if let Some(ext) = extension {
@@ -108,7 +120,7 @@ fn decode_source(
             &FormatOptions::default(),
             &MetadataOptions::default(),
         )
-        .map_err(|e| Error::Unsupported(e.to_string()))?;
+        .map_err(|e| probe_error(&e, len))?;
     let mut format = probed.format;
     let track = format
         .default_track()
@@ -150,4 +162,171 @@ fn decode_source(
         return Err(Error::Decode("taxa de amostragem desconhecida".into()));
     }
     Ok(rate)
+}
+
+/// Esperas entre tentativas quando o disco devolve uma leitura vazia antes do fim do arquivo.
+const RETRY_DELAYS_MS: [u64; 5] = [50, 150, 400, 1000, 2000];
+
+/// Leitor que não confunde uma falha momentânea do disco com o fim do arquivo.
+///
+/// Em HD USB saturado (ou com a conexão oscilando) uma leitura pode voltar vazia no meio do
+/// arquivo. O symphonia trata isso como EOF e acusa "formato não suportado". Aqui, se a leitura
+/// volta vazia mas a posição ainda está antes do tamanho conhecido, tentamos de novo com espera
+/// crescente; esgotadas as tentativas, o erro é de E/S (não de formato).
+struct RetryReader<R> {
+    file: R,
+    len: u64,
+    pos: u64,
+}
+
+impl<R> RetryReader<R> {
+    fn new(file: R, len: u64) -> Self {
+        Self { file, len, pos: 0 }
+    }
+}
+
+impl<R: Read + Seek> Read for RetryReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let mut attempt = 0;
+        loop {
+            let res = self.file.read(buf);
+            let retryable = match &res {
+                Ok(0) => !buf.is_empty() && self.pos < self.len,
+                Ok(n) => {
+                    self.pos += *n as u64;
+                    return res;
+                }
+                Err(e) => e.kind() == io::ErrorKind::Interrupted || is_transient(e),
+            };
+            if !retryable {
+                return res;
+            }
+            let Some(ms) = RETRY_DELAYS_MS.get(attempt) else {
+                return Err(match res {
+                    Err(e) => e,
+                    Ok(_) => io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        format!("leitura vazia em {} de {} bytes", self.pos, self.len),
+                    ),
+                });
+            };
+            tracing::warn!(
+                pos = self.pos,
+                len = self.len,
+                tentativa = attempt + 1,
+                "leitura falhou antes do fim do arquivo; tentando de novo"
+            );
+            std::thread::sleep(Duration::from_millis(*ms));
+            // Garante que o ponteiro está onde achamos que está antes de repetir.
+            self.file.seek(SeekFrom::Start(self.pos))?;
+            attempt += 1;
+        }
+    }
+}
+
+/// Erros de E/S que costumam passar sozinhos (disco ocupado, timeout, conexão oscilando).
+fn is_transient(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock | io::ErrorKind::ConnectionReset
+    )
+}
+
+impl<R: Read + Seek> Seek for RetryReader<R> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.pos = self.file.seek(to)?;
+        Ok(self.pos)
+    }
+}
+
+impl<R: Read + Seek + Send + Sync> symphonia::core::io::MediaSource for RetryReader<R> {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.len)
+    }
+}
+
+/// Traduz a falha do probe: arquivo curto demais ou erro de leitura não são "formato não
+/// suportado" (era assim que um arquivo truncado ou um disco instável aparecia ao usuário).
+fn probe_error(e: &SymError, len: u64) -> Error {
+    match e {
+        _ if len < 16 => Error::Decode(format!("arquivo vazio ou truncado ({len} bytes)")),
+        SymError::IoError(io) => Error::Io(io::Error::new(io.kind(), io.to_string())),
+        _ => Error::Unsupported(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::unwrap_in_result)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+
+    /// Devolve leitura vazia nas primeiras `fail` chamadas, como um USB engasgado.
+    struct Flaky {
+        inner: Cursor<Vec<u8>>,
+        fail: usize,
+    }
+    impl Read for Flaky {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.fail > 0 {
+                self.fail -= 1;
+                return Ok(0);
+            }
+            self.inner.read(buf)
+        }
+    }
+    impl Seek for Flaky {
+        fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+            self.inner.seek(to)
+        }
+    }
+
+    #[test]
+    fn leitura_vazia_antes_do_fim_e_repetida() {
+        let data: Vec<u8> = (0..100).collect();
+        let flaky = Flaky {
+            inner: Cursor::new(data.clone()),
+            fail: 2,
+        };
+        let mut r = RetryReader::new(flaky, 100);
+        let mut out = Vec::new();
+        r.read_to_end(&mut out).unwrap();
+        assert_eq!(out, data);
+    }
+
+    #[test]
+    fn leitura_vazia_persistente_vira_erro_de_es() {
+        let flaky = Flaky {
+            inner: Cursor::new(vec![0; 10]),
+            fail: 100,
+        };
+        let mut r = RetryReader::new(flaky, 10);
+        let err = r.read(&mut [0; 4]).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn fim_real_do_arquivo_nao_e_repetido() {
+        let mut r = RetryReader::new(Cursor::new(vec![1, 2, 3]), 3);
+        let mut out = Vec::new();
+        r.read_to_end(&mut out).unwrap();
+        assert_eq!(out, [1, 2, 3]);
+    }
+
+    #[test]
+    fn arquivo_truncado_nao_e_formato_nao_suportado() {
+        let dir = std::env::temp_dir().join("djpro-trunc-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("curto.mp3");
+        std::fs::write(&f, [0xFF, 0xFB]).unwrap();
+        let err = decode_interleaved(&f, |_, _, _| {}).unwrap_err();
+        assert!(
+            matches!(err, Error::Decode(ref m) if m.contains("truncado")),
+            "{err}"
+        );
+    }
 }
