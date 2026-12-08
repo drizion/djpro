@@ -509,6 +509,86 @@ mod tests {
     }
 
     #[test]
+    fn reader_gets_back_tracks_grid_cues_and_playlists_from_both_databases() {
+        use crate::reader::{Source, read_library};
+        let mut input = input_with(vec![track(1, "Artista A", "C:/musicas/um.mp3")]);
+        input.tracks[0].meta.cues = vec![
+            Cue {
+                slot: 1,
+                start_ms: 1500,
+                ..Cue::default()
+            },
+            Cue {
+                slot: 0,
+                start_ms: 4000,
+                ..Cue::default()
+            },
+        ];
+        let c = compose(&input).unwrap();
+        let by_path = |c: &Composed, drop: &str| {
+            c.files
+                .iter()
+                .filter(|f| f.path != drop)
+                .map(|f| (f.path.clone(), f.bytes.clone()))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        for (drop, source) in [
+            ("PIONEER/rekordbox/export.pdb", Source::OneLibrary),
+            ("PIONEER/rekordbox/exportLibrary.db", Source::Pdb),
+        ] {
+            let files = by_path(&c, drop);
+            let got = read_library(&mut |p| {
+                files
+                    .get(p)
+                    .cloned()
+                    .ok_or_else(|| std::io::ErrorKind::NotFound.into())
+            })
+            .unwrap();
+            assert_eq!(got.source, source);
+            assert_eq!(got.tracks.len(), 1);
+            let t = &got.tracks[0];
+            assert_eq!(t.meta.artist, "Artista A");
+            assert_eq!(t.grid.as_ref().unwrap().beats.len(), 1);
+            assert!(t.has_waveforms);
+            assert!(t.warnings.is_empty(), "{:?}", t.warnings);
+            let mut cues: Vec<(u8, u32)> =
+                t.meta.cues.iter().map(|c| (c.slot, c.start_ms)).collect();
+            cues.sort_unstable();
+            assert_eq!(cues, [(0, 4000), (1, 1500)]);
+            assert_eq!(got.library.playlists.len(), 1);
+        }
+    }
+
+    #[test]
+    fn reader_warns_but_keeps_the_track_when_analysis_is_missing() {
+        use crate::reader::read_library;
+        let c = compose(&input_with(vec![track(1, "A", "C:/x/um.mp3")])).unwrap();
+        let files: std::collections::BTreeMap<_, _> = c
+            .files
+            .iter()
+            .filter(|f| !f.path.contains("ANLZ"))
+            .map(|f| (f.path.clone(), f.bytes.clone()))
+            .collect();
+        let got = read_library(&mut |p| {
+            files
+                .get(p)
+                .cloned()
+                .ok_or_else(|| std::io::ErrorKind::NotFound.into())
+        })
+        .unwrap();
+        assert_eq!(got.tracks.len(), 1);
+        assert!(got.tracks[0].grid.is_none());
+        assert!(
+            got.tracks[0]
+                .warnings
+                .iter()
+                .any(|w| w.contains("ANLZ0000"))
+        );
+        let none = read_library(&mut |_| Err(std::io::ErrorKind::NotFound.into()));
+        assert!(matches!(none, Err(crate::reader::ReadError::NoDatabase)));
+    }
+
+    #[test]
     fn folder_playlists_survive_both_databases() {
         let mut input = input_with(vec![
             track(1, "A", "C:/x/um.mp3"),
