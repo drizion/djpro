@@ -24,6 +24,7 @@
     highConfidenceGenres,
     highConfidenceKeys,
     lib,
+    rejectSuggestions,
     setAutoWrite,
     setFilters,
     setSearch,
@@ -73,6 +74,9 @@
     { id: 'key', label: t('tb-analyze-key'), list: highConfidenceKeys() },
     { id: 'genre', label: t('tb-filters-genre'), list: highConfidenceGenres() },
   ].filter((s) => s.list.length));
+  const allSuggIds = (): number[] => sugg.flatMap((s) => s.list.map((x) => x.id));
+  /** Todas as sugestões pendentes, também as de baixa confiança que a faixa não lista (deixa a tela limpa). */
+  const everySuggIds = (): number[] => [...lib.suggestions, ...lib.keySuggestions, ...lib.energySuggestions, ...lib.genreSuggestions].map((x) => x.id);
   const percent = $derived(Math.round(bpmPref.confidence * 100));
 
   // ---- Filtros: chips ----
@@ -277,7 +281,24 @@
         </button>
       {/each}
       <span class="grow"></span>
-      <button class="accept" onclick={() => acceptSuggestions(sugg.flatMap((s) => s.list.map((x) => x.id)))}>{t('tb-sugg-accept-all', { percent })}</button>
+      <span class="acceptsplit">
+        <button class="accept" onclick={() => acceptSuggestions(allSuggIds())}>{t('tb-sugg-accept-all', { percent })}</button>
+        <Popover label={t('tb-sugg-more')} align="right" minWidth={190}>
+          {#snippet trigger({ open, toggle: tg })}
+            <button class="accept side" aria-haspopup="menu" aria-expanded={open} title={t('tb-sugg-more')} aria-label={t('tb-sugg-more')} onclick={tg}>
+              <Icon name="down" size={13} />
+            </button>
+          {/snippet}
+          {#snippet children(close)}
+            <div class="menu" role="menu">
+              <button class="mi" role="menuitem" onclick={() => { close(); void rejectSuggestions(everySuggIds()); }}>
+                <Icon name="x" size={14} />
+                <span>{t('tb-sugg-reject-all', { count: fmt.number(everySuggIds().length) })}</span>
+              </button>
+            </div>
+          {/snippet}
+        </Popover>
+      </span>
     </div>
   {/if}
 </div>
@@ -578,6 +599,22 @@
   }
   .accept:hover {
     filter: brightness(1.1);
+  }
+  .acceptsplit {
+    display: inline-flex;
+  }
+  .acceptsplit :global(.pop) {
+    display: inline-flex;
+  }
+  .accept:not(.side) {
+    border-radius: var(--radius-md) 0 0 var(--radius-md);
+  }
+  .accept.side {
+    display: grid;
+    place-items: center;
+    padding: 0 6px;
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+    border-left: 1px solid var(--accent-contrast);
   }
   @container (max-width: 700px) {
     .lbl {

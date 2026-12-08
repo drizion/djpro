@@ -863,7 +863,7 @@ export const ipc = {
   /** `confirm`: o DJ olhou a faixa ao aceitar, então um gênero sugerido já nasce confirmado. */
   suggestionsAccept: (ids: number[], value?: string, confirm?: boolean) =>
     invoke<ChangeResult>('suggestions_accept', { ids, value: value ?? null, confirm: confirm ?? false }),
-  suggestionsReject: (ids: number[]) => invoke<void>('suggestions_reject', { ids }),
+  suggestionsReject: (ids: number[]) => invoke<ChangeResult>('suggestions_reject', { ids }),
   exportPreview: (config: ExportConfig, rootName: string, destination?: string, ids?: number[]) =>
     invoke<ExportPreview>('export_preview', { config, rootName, ids: ids ?? null, destination: destination || null }),
   exportProfiles: () => invoke<ExportProfile[]>('export_profiles'),

@@ -143,7 +143,7 @@ function artworkDto(id: number): Artwork {
   return { id, hash, mime: normalized ? 'image/jpeg' : 'image/png', width: normalized ? 800 : 1400, height: normalized ? 800 : 1400 };
 }
 
-type Change = { id: number; field: Edit['field'] | 'smart' | 'playlist' | 'profile' | 'genre_state'; old: string | null; neu: string | null };
+type Change = { id: number; field: Edit['field'] | 'smart' | 'playlist' | 'profile' | 'genre_state' | 'suggestion'; old: string | null; neu: string | null };
 
 /** Perfis de exportação simulados: id → perfil. */
 const profiles = new Map<number, ExportProfile>();
@@ -178,8 +178,21 @@ function setPlaylist(id: number, v: string | null): void {
 }
 
 /** Aplica uma alteração registrada (faixa ou lista). */
+/** Recusar/desfazer uma sugestão: `v` é a sugestão em JSON (pendente) ou `null` (recusada). */
+function setSuggestion(id: number, v: string | null, listOf: (field: string) => PendingSuggestion[]): void {
+  for (const list of [bpmSuggestions, keySuggestions, energySuggestions, genreSuggestions]) {
+    const i = list.findIndex((s) => s.id === id);
+    if (i >= 0) list.splice(i, 1);
+  }
+  if (v != null) {
+    const s = JSON.parse(v) as PendingSuggestion;
+    listOf(s.field).push(s);
+  }
+}
+
 function applyChange(c: Change, v: string | null): void {
-  if (c.field === 'smart') setSmart(c.id, v);
+  if (c.field === 'suggestion') setSuggestion(c.id, v, (f) => (f === 'key' ? keySuggestions : f === 'energy' ? energySuggestions : f === 'genre' ? genreSuggestions : bpmSuggestions));
+  else if (c.field === 'smart') setSmart(c.id, v);
   else if (c.field === 'playlist') setPlaylist(c.id, v);
   else if (c.field === 'profile') setProfile(c.id, v);
   else set(tracks[c.id - 1] as TrackRow, c.field, v);
@@ -1348,14 +1361,24 @@ export const mockLibrary = {
     }
     return res;
   },
-  rejectSuggestions(ids: number[]): null {
-    for (const list of [bpmSuggestions, keySuggestions, energySuggestions, genreSuggestions]) {
-      for (const id of ids) {
-        const i = list.findIndex((s) => s.id === id);
-        if (i >= 0) list.splice(i, 1);
-      }
-    }
-    return null;
+  rejectSuggestions(ids: number[]): ChangeResult {
+    const all = [...bpmSuggestions, ...keySuggestions, ...energySuggestions, ...genreSuggestions].filter((s) => ids.includes(s.id));
+    if (!all.length) return state(null, []);
+    const changes: Change[] = all.map((s) => ({ id: s.id, field: 'suggestion', old: JSON.stringify(s), neu: null }));
+    for (const c of changes) applyChange(c, null);
+    for (let i = actions.length - 1; i >= 0; i--) if (actions[i]?.undone) actions.splice(i, 1);
+    const touched = [...new Set(all.map((s) => s.track_id))];
+    const a: Action = {
+      id: (actions.at(-1)?.id ?? 0) + 1,
+      description_key: 'history-suggestion-reject',
+      args_json: JSON.stringify({ count: touched.length, fields: [...new Set(all.map((s) => s.field))] }),
+      tracks: [],
+      changes,
+      undone: false,
+      at: Math.floor(Date.now() / 1000),
+    };
+    actions.push(a);
+    return state(a, []);
   },
 
   /** Planejador simplificado (o real fica em `djpro-export`): pastas, nome, contagens e árvore. */

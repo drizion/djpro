@@ -528,6 +528,10 @@ fn replay(tx: &Transaction<'_>, action: i64, back: bool, now: i64) -> Result<Vec
             tracks.push(TrackId(id));
             continue;
         }
+        if entity == "track" && field == crate::suggestions::REJECT_FIELD {
+            crate::suggestions::replay_reject(tx, old.as_deref(), new.as_deref(), back)?;
+            continue;
+        }
         if entity == "track" && field == genre_state::FIELD {
             genre_state::replay_change(tx, id, old.as_deref(), new.as_deref(), back)?;
             tracks.push(TrackId(id));

@@ -269,7 +269,15 @@ pub(crate) fn suggestions_accept(
     })
 }
 
+/// Recusa sugestões numa ação do histórico (desfazível).
 #[tauri::command]
-pub(crate) fn suggestions_reject(state: State<'_, AppState>, ids: Vec<i64>) -> IpcResult<()> {
-    state.with_db(|c| suggestions::reject(c, &ids))
+pub(crate) fn suggestions_reject(
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+) -> IpcResult<ChangeResult> {
+    let now = jiff::Timestamp::now().as_second();
+    state.with_db(|c| {
+        let a = suggestions::reject_recorded(c, &ids, now)?;
+        change_result(c, a)
+    })
 }

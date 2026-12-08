@@ -6,7 +6,10 @@
 
 use std::path::PathBuf;
 
-use djpro_core::{history::Origin, ids::TrackId};
+use djpro_core::{
+    history::{ActionKind, Change, Entity, Origin},
+    ids::TrackId,
+};
 use rusqlite::{Connection, params};
 use serde::Serialize;
 
@@ -14,7 +17,11 @@ use crate::{
     Result,
     edit::{self, ActionSummary, Edit, Field},
     genre_state::GenreState,
+    history::{self, NewAction},
 };
+
+/// Campo do `change_log` das recusas: o valor guardado é `{"id": <sugestão>, "state": <estado>}`.
+pub const REJECT_FIELD: &str = "suggestion_state";
 
 /// Faixas que o módulo ainda não analisou nesta versão (`skip_done`) ou todas as pedidas. Com `only_empty`, só as que não têm
 /// valor no campo que o módulo produz (ex.: sem BPM).
@@ -331,6 +338,97 @@ pub fn reject(conn: &Connection, suggestion_ids: &[i64]) -> Result<()> {
     Ok(())
 }
 
+/// Recusa as sugestões pendentes numa única ação do histórico (desfazível): "Sugestões recusadas".
+/// Só entram as que ainda estão pendentes; sem nenhuma, nada é registrado (`Ok(None)`).
+pub fn reject_recorded(
+    conn: &mut Connection,
+    suggestion_ids: &[i64],
+    now: i64,
+) -> Result<Option<ActionSummary>> {
+    let tx = conn.transaction()?;
+    let mut changes = Vec::new();
+    let mut fields: Vec<String> = Vec::new();
+    let mut tracks: Vec<TrackId> = Vec::new();
+    for &sid in suggestion_ids {
+        let row: Option<(i64, String)> = tx
+            .query_row(
+                "SELECT track_id, field FROM suggestion WHERE id = ?1 AND state = 'pending'",
+                [sid],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok();
+        let Some((track, field)) = row else {
+            continue;
+        };
+        tx.execute(
+            "UPDATE suggestion SET state = 'rejected' WHERE id = ?1",
+            [sid],
+        )?;
+        changes.push(Change {
+            entity: Entity::Track,
+            entity_id: track,
+            field: REJECT_FIELD.to_owned(),
+            old_value: Some(format!(r#"{{"id":{sid},"state":"pending"}}"#)),
+            new_value: Some(format!(r#"{{"id":{sid},"state":"rejected"}}"#)),
+        });
+        if !fields.contains(&field) {
+            fields.push(field);
+        }
+        if !tracks.contains(&TrackId(track)) {
+            tracks.push(TrackId(track));
+        }
+    }
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    let args = serde_json::json!({ "fields": fields, "count": tracks.len() }).to_string();
+    let id = history::record_in(
+        &tx,
+        &NewAction {
+            kind: ActionKind::Metadata,
+            origin: &Origin::User,
+            description_key: "history-suggestion-reject",
+            description_args_json: Some(&args),
+            screen: Some("library"),
+            at_unix: now,
+        },
+        &changes,
+    )?;
+    tx.commit()?;
+    Ok(Some(ActionSummary {
+        id,
+        description_key: "history-suggestion-reject".to_owned(),
+        args_json: Some(args),
+        tracks,
+    }))
+}
+
+/// Desfaz (`back`) ou refaz uma recusa registrada por [`reject_recorded`].
+pub(crate) fn replay_reject(
+    conn: &Connection,
+    old: Option<&str>,
+    new: Option<&str>,
+    back: bool,
+) -> Result<()> {
+    let text = if back { old } else { new };
+    let Some(text) = text else {
+        return Ok(());
+    };
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|_| crate::Error::Invalid {
+        field: REJECT_FIELD,
+        value: text.to_owned(),
+    })?;
+    if let (Some(id), Some(state)) = (v["id"].as_i64(), v["state"].as_str())
+        && matches!(state, "pending" | "rejected")
+    {
+        conn.execute(
+            "UPDATE suggestion SET state = ?1 WHERE id = ?2",
+            params![state, id],
+        )?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -361,6 +459,31 @@ mod tests {
         .unwrap();
         tx.commit().unwrap();
         conn
+    }
+
+    #[test]
+    fn reject_is_recorded_and_undoable() {
+        let mut conn = seed();
+        save(&conn, TrackId(1), &sug("125.5", 0.9), 1).unwrap();
+        save(&conn, TrackId(3), &sug("128", 0.8), 1).unwrap();
+        let ids: Vec<i64> = pending(&conn, Field::Bpm, 0.0, None)
+            .unwrap()
+            .iter()
+            .map(|p| p.id)
+            .collect();
+        assert_ne!(ids.len(), 0);
+        let a = reject_recorded(&mut conn, &ids, 10).unwrap().unwrap();
+        assert_eq!(a.description_key, "history-suggestion-reject");
+        assert_eq!(pending(&conn, Field::Bpm, 0.0, None).unwrap().len(), 0);
+        // Recusar de novo não registra nada: já não estão pendentes.
+        assert!(reject_recorded(&mut conn, &ids, 11).unwrap().is_none());
+        undo(&mut conn, 12).unwrap().unwrap();
+        assert_eq!(
+            pending(&conn, Field::Bpm, 0.0, None).unwrap().len(),
+            ids.len()
+        );
+        redo(&mut conn, 13).unwrap().unwrap();
+        assert_eq!(pending(&conn, Field::Bpm, 0.0, None).unwrap().len(), 0);
     }
 
     fn sug(value: &str, confidence: f32) -> NewSuggestion<'static> {
