@@ -8,6 +8,7 @@
   import FilenameDialog from '../components/library/FilenameDialog.svelte';
   import GenresDialog from '../components/library/GenresDialog.svelte';
   import HistoryDialog from '../components/library/HistoryDialog.svelte';
+  import ReviewClearDialog from '../components/library/ReviewClearDialog.svelte';
   import SimilarDialog from '../components/library/SimilarDialog.svelte';
   import Inspector from '../components/library/Inspector.svelte';
   import LibraryToolbar from '../components/library/LibraryToolbar.svelte';
@@ -54,6 +55,7 @@
 
   let table = $state<ReturnType<typeof TrackTable>>();
   let filenameOpen = $state(false);
+  let clearOpen = $state(false);
   const selectedCount = $derived(Object.keys(lib.selected).length);
 
   /** Tira as faixas selecionadas da lista de ausentes (não apaga nada; desfaz com Ctrl+Z). */
@@ -105,7 +107,7 @@
   /** Atalhos da biblioteca (spec §10.2). Dentro de campos de texto, o navegador cuida. */
   function onkeydown(e: KeyboardEvent): void {
     const mod = e.ctrlKey || e.metaKey;
-    if (inField(e) || dialogs.history || filenameOpen || dialogs.genres || dialogs.similar) return;
+    if (inField(e) || dialogs.history || filenameOpen || clearOpen || dialogs.genres || dialogs.similar) return;
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       void (e.shiftKey ? redo() : undo());
@@ -173,6 +175,15 @@
           <Button kind="outline" icon="folder" onclick={() => go('reconnect')}>{t('rc-title')}</Button>
         </div>
       {/if}
+      {#if lib.query.view === 'review' && lib.total}
+        <div class="reconnect" role="status">
+          <Icon name="trash" />
+          <span>{t('review-banner', { count: lib.total })}</span>
+          <Button kind="outline" icon="trash" title={t('review-clear-hint')} onclick={() => (clearOpen = true)}>
+            {t('review-clear')}
+          </Button>
+        </div>
+      {/if}
       <LibraryToolbar {selectedCount} onfilename={() => (filenameOpen = true)} />
       <TrackTable bind:this={table} />
       <div class="listfoot num" role="status">
@@ -223,6 +234,10 @@
 
 {#if filenameOpen}
   <FilenameDialog ids={Object.keys(lib.selected).map(Number)} onclose={() => (filenameOpen = false)} />
+{/if}
+
+{#if clearOpen}
+  <ReviewClearDialog count={lib.total} onclose={() => (clearOpen = false)} />
 {/if}
 
 {#if dialogs.history}

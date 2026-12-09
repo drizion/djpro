@@ -539,6 +539,28 @@ int-rb-step-4 = Arraste as playlists (ou a pasta inteira) para a coleção.
 
 lib-view-review = Para revisar
 field-review = Para revisar/remover
+review-banner = { $count ->
+    [one] 1 faixa marcada para remover. Nada foi apagado ainda.
+   *[other] { $count } faixas marcadas para remover. Nada foi apagado ainda.
+}
+review-clear = Limpar
+review-clear-hint = Manda os arquivos de todas as faixas desta lista para a lixeira
+review-clear-title = Limpar Para revisar?
+review-clear-body = { $count ->
+    [one] O arquivo desta faixa vai para a lixeira do sistema e ela sai da biblioteca.
+   *[other] Os arquivos destas { $count } faixas vão para a lixeira do sistema e elas saem da biblioteca.
+}
+review-clear-note = Dá para desfazer com Ctrl+Z, que traz os arquivos de volta da lixeira.
+review-clear-check = Tenho certeza e quero mandar esses arquivos para a lixeira
+review-clear-cancel = Cancelar
+review-cleared = { $count ->
+    [one] 1 arquivo foi para a lixeira
+   *[other] { $count } arquivos foram para a lixeira
+}
+history-review-clear = Para revisar limpo: { $count ->
+    [one] 1 arquivo na lixeira
+   *[other] { $count } arquivos na lixeira
+}
 
 ## Garimpo (spec §12)
 gar-title = Garimpo

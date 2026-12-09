@@ -625,6 +625,8 @@ export function installMockBackend(): void {
           return null;
         case 'duplicates_apply_cancel':
           return null;
+        case 'review_clear':
+          return mockLibrary.reviewClear();
         case 'duplicates_resolve':
           return mockLibrary.dupResolve(String(a.key));
         case 'manifest_export':

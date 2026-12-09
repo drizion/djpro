@@ -309,6 +309,49 @@ pub(crate) async fn duplicates_resolve(
     .map_err(|e| IpcError::internal(&e.to_string()))?
 }
 
+/// "Limpar" da lista Para revisar: manda para a lixeira do SO os arquivos de todas as faixas
+/// marcadas. Registra uma ação de arquivos (desfaz pelo Ctrl+Z, que restaura da lixeira); a marca
+/// "Para revisar" continua nas faixas, então desfazer as devolve à lista.
+#[tauri::command]
+pub(crate) async fn review_clear(app: AppHandle) -> IpcResult<ResolveReport> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let marked = state.with_db(|c| duplicates::review_tracks(c))?;
+        let mut trashed: Vec<(TrackId, PathBuf)> = Vec::new();
+        let mut failed = Vec::new();
+        for (id, path) in marked {
+            // Arquivo que já não existe (apagado à mão): nada a mover, mas sai da lista.
+            if !path.exists() {
+                trashed.push((id, path));
+                continue;
+            }
+            match trash::delete(&path) {
+                Ok(()) => trashed.push((id, path)),
+                Err(e) => failed.push(fail(id, "trash-failed", &e)),
+            }
+        }
+        let (can_undo, can_redo) = state.with_db(|c| {
+            let args = format!(r#"{{"count":{}}}"#, trashed.len());
+            duplicates::record_trashed_as(
+                c,
+                &trashed,
+                &Origin::User,
+                now(),
+                ("history-review-clear", &args, "library"),
+            )?;
+            edit::can_undo_redo(c)
+        })?;
+        Ok(ResolveReport {
+            trashed: trashed.len(),
+            failed,
+            can_undo,
+            can_redo,
+        })
+    })
+    .await
+    .map_err(|e| IpcError::internal(&e.to_string()))?
+}
+
 /// Restaura da lixeira os arquivos de `paths` (o mais recente de cada caminho).
 #[cfg(not(target_os = "macos"))]
 fn restore(paths: &[PathBuf]) -> Result<(), String> {

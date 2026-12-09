@@ -645,6 +645,25 @@ pub fn record_trashed(
     origin: &Origin,
     now: i64,
 ) -> Result<Option<ActionId>> {
+    let args = format!(r#"{{"count":{},"kept":{}}}"#, trashed.len(), kept.0);
+    record_trashed_as(
+        conn,
+        trashed,
+        origin,
+        now,
+        ("history-dup-resolve", &args, "duplicates"),
+    )
+}
+
+/// Como [`record_trashed`], para qualquer tela que mande faixas para a lixeira: `describe` é a
+/// chave da descrição no histórico, os argumentos dela (JSON) e a tela de origem.
+pub fn record_trashed_as(
+    conn: &mut Connection,
+    trashed: &[(TrackId, PathBuf)],
+    origin: &Origin,
+    now: i64,
+    describe: (&str, &str, &str),
+) -> Result<Option<ActionId>> {
     if trashed.is_empty() {
         return Ok(None);
     }
@@ -664,15 +683,15 @@ pub fn record_trashed(
             });
         }
     }
-    let args = format!(r#"{{"count":{},"kept":{}}}"#, trashed.len(), kept.0);
+    let (key, args, screen) = describe;
     let action = record_in(
         &tx,
         &NewAction {
             kind: ActionKind::FileOp,
             origin,
-            description_key: "history-dup-resolve",
-            description_args_json: Some(&args),
-            screen: Some("duplicates"),
+            description_key: key,
+            description_args_json: Some(args),
+            screen: Some(screen),
             at_unix: now,
         },
         &changes,
@@ -687,6 +706,24 @@ pub fn record_trashed(
     }
     tx.commit()?;
     Ok(Some(action))
+}
+
+/// Faixas marcadas em "Para revisar" cujo arquivo ainda conta como presente, com o caminho
+/// completo. É o que o "Limpar" manda para a lixeira.
+pub fn review_tracks(conn: &Connection) -> Result<Vec<(TrackId, PathBuf)>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, s.root_path, t.rel_path FROM track t JOIN source s ON s.id = t.source_id
+         WHERE t.review = 1 AND t.status != 'missing' ORDER BY t.id",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                TrackId(r.get(0)?),
+                Path::new(&r.get::<_, String>(1)?).join(r.get::<_, String>(2)?),
+            ))
+        })?
+        .collect::<std::result::Result<_, _>>()?;
+    Ok(rows)
 }
 
 /// Operação de arquivo registrada numa ação: a faixa, o caminho e o tipo (`trash` = foi para a
@@ -1169,6 +1206,41 @@ mod tests {
             state_key(&conn).unwrap(),
             before,
             "editar uma faixa muda a chave"
+        );
+    }
+
+    #[test]
+    fn review_clear_trashes_only_marked_tracks_and_is_undoable() {
+        let mut conn = seed();
+        assert!(review_tracks(&conn).unwrap().is_empty());
+        conn.execute("UPDATE track SET review = 1 WHERE id IN (1, 2)", [])
+            .unwrap();
+        let marked = review_tracks(&conn).unwrap();
+        assert_eq!(marked.len(), 2);
+
+        let action = record_trashed_as(
+            &mut conn,
+            &marked,
+            &Origin::User,
+            10,
+            ("history-review-clear", r#"{"count":2}"#, "library"),
+        )
+        .unwrap()
+        .unwrap();
+        // Saem da lista (viram ausentes) e a ação guarda os dois caminhos.
+        assert!(review_tracks(&conn).unwrap().is_empty());
+        assert_eq!(action_files(&conn, action).unwrap().len(), 2);
+        assert_eq!(next_file_action(&conn, false).unwrap(), Some(action));
+
+        // Desfazer traz as faixas de volta para Para revisar (a marca nunca foi tirada).
+        set_files_state(&mut conn, action, true, true, 12).unwrap();
+        assert_eq!(review_tracks(&conn).unwrap().len(), 2);
+
+        // Sem nada marcado, não registra ação.
+        assert!(
+            record_trashed_as(&mut conn, &[], &Origin::User, 13, ("k", "{}", "library"))
+                .unwrap()
+                .is_none()
         );
     }
 
