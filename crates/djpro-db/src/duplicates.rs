@@ -116,6 +116,24 @@ pub struct Group {
     pub convertible: bool,
 }
 
+/// Impressão digital do que a busca de duplicatas lê: muda quando uma faixa é adicionada,
+/// editada, sumida, reanalisada ou tem o hash calculado, e quando um grupo é ignorado ou uma
+/// fonte é excluída. Com a mesma chave o resultado da busca é o mesmo, então dá para reaproveitar
+/// o anterior sem refazer a comparação das fingerprints.
+pub fn state_key(conn: &Connection) -> Result<String> {
+    Ok(conn.query_row(
+        "SELECT (SELECT count(*) FROM track) || ':' || (SELECT coalesce(max(updated_at), 0) FROM track)
+             || ':' || (SELECT coalesce(sum(updated_at), 0) FROM track)
+             || ':' || (SELECT count(*) FROM track_signature) || ':' || (SELECT coalesce(max(computed_at), 0) FROM track_signature)
+             || ':' || (SELECT coalesce(max(file_hash_at), 0) FROM track_signature)
+             || ':' || (SELECT count(*) FROM duplicate_ignored) || ':' || (SELECT coalesce(max(at), 0) FROM duplicate_ignored)
+             || ':' || (SELECT coalesce(group_concat(id), '') FROM source WHERE excluded = 1)
+             || ':' || (SELECT coalesce(max(id), 0) FROM history_action)",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
 /// Calcula (ou atualiza) o hash completo dos candidatos a duplicata idêntica: arquivos que já
 /// compartilham tamanho e hash rápido. `hasher` lê o arquivo inteiro. Arquivos ilegíveis são
 /// ignorados. Devolve quantos hashes foram calculados.
@@ -1096,6 +1114,33 @@ mod tests {
                 .unwrap()
                 .iter()
                 .any(|g| g.key == key)
+        );
+    }
+
+    #[test]
+    fn state_key_changes_only_when_the_search_input_changes() {
+        let conn = seed();
+        ensure_file_hashes(&conn, 5, &fake_hash).unwrap();
+        let before = state_key(&conn).unwrap();
+        assert_eq!(
+            state_key(&conn).unwrap(),
+            before,
+            "sem mudança, mesma chave"
+        );
+        let key = find_groups(&conn, &no_fp).unwrap()[0].key.clone();
+        ignore(&conn, &key, 6).unwrap();
+        let ignored = state_key(&conn).unwrap();
+        assert_ne!(ignored, before, "ignorar um grupo muda a chave");
+        unignore(&conn, &key).unwrap();
+        conn.execute(
+            "UPDATE track SET updated_at = updated_at + 1 WHERE id = 1",
+            [],
+        )
+        .unwrap();
+        assert_ne!(
+            state_key(&conn).unwrap(),
+            before,
+            "editar uma faixa muda a chave"
         );
     }
 

@@ -188,6 +188,7 @@ player-unsupported = Não foi possível tocar este arquivo aqui (o formato pode 
 dup-title = Duplicatas
 dup-summary = { $groups } grupos · { $files } arquivos · { $size } recuperáveis
 dup-scanning = Procurando duplicatas…
+dup-refreshing = Conferindo mudanças…
 dup-empty = Nenhuma duplicata encontrada
 dup-level-identical = Idêntico
 dup-level-version = Versão?
