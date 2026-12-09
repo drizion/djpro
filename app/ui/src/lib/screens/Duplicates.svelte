@@ -26,8 +26,37 @@
   let autoConfirm = $state(false);
   let autoLive = $state<{ done: number; total: number; stage: string } | null>(null);
   let autoDone = $state<DupBulkDone | null>(null);
+  /** Qual processo em massa está no cartão: aplicar áudio igual ou converter para MP3 320. */
+  let autoKind = $state<'apply' | 'convert'>('apply');
+  /** "Converter para MP3 320": confirmação do lote inteiro ou de um grupo. */
+  let convertAllConfirm = $state(false);
+  let convertConfirming = $state<string | null>(null);
+  const convertible = $derived(data?.groups.filter((g) => g.convertible) ?? []);
+  const convertFiles = $derived(convertible.reduce((n, g) => n + g.members.length, 0));
+
+  async function convertGroups(groups: DupGroup[]): Promise<void> {
+    autoKind = 'convert';
+    convertAllConfirm = false;
+    convertConfirming = null;
+    autoDone = null;
+    try {
+      await enqueue('duplicates', async () => {
+        autoLive = { done: 0, total: 0, stage: 'dup-bulk-search' };
+        try {
+          // A faixa marcada na tela é a origem do áudio; sem marca, a de melhor qualidade.
+          await ipc.duplicatesConvertStart(groups.map((g) => ({ key: g.key, source: chosen[g.key] ?? null })));
+        } catch (e) {
+          autoLive = null;
+          throw e;
+        }
+      });
+    } catch (e) {
+      toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
+    }
+  }
 
   async function applyAll(): Promise<void> {
+    autoKind = 'apply';
     autoConfirm = false;
     autoDone = null;
     try {
@@ -224,13 +253,20 @@
     {#if autoLive || autoDone || (data && data.auto.groups > 0)}
       <div class="auto">
         <div class="auto-text">
-          <strong>{t('dup-auto-title')}</strong>
+          <strong>{autoLive || autoDone ? t(autoKind === 'convert' ? 'dup-convert-title' : 'dup-auto-title') : t('dup-auto-title')}</strong>
           {#if autoLive}
             <span>{t(autoLive.stage)}{autoLive.total ? ' · ' + t('dup-bulk-progress', { done: autoLive.done, total: autoLive.total }) : ''}</span>
             <progress max={autoLive.total || undefined} value={autoLive.total ? autoLive.done : undefined}></progress>
           {:else if autoDone}
-            <span class="num">{t('dup-bulk-done', { count: autoDone.trashed, size: fmt.bytes(autoDone.bytes_freed) })}</span>
+            {#if autoDone.converted > 0}
+              <span class="num">{t('dup-convert-done', { converted: autoDone.converted, count: autoDone.trashed })}</span>
+            {:else}
+              <span class="num">{t('dup-bulk-done', { count: autoDone.trashed, size: fmt.bytes(autoDone.bytes_freed) })}</span>
+            {/if}
             {#if autoDone.canceled}<span class="muted">{t('dup-bulk-canceled')}</span>{/if}
+            {#if autoDone.skipped.some((x) => x.reason !== 'keep-corrupt' && x.reason !== 'nothing-to-trash')}
+              <span class="warn">{t('dup-convert-skipped', { count: autoDone.skipped.filter((x) => x.reason !== 'keep-corrupt' && x.reason !== 'nothing-to-trash').length })}</span>
+            {/if}
             {#if autoDone.skipped.some((x) => x.reason === 'keep-corrupt')}
               <span class="warn">{t('dup-bulk-skipped', { count: autoDone.skipped.filter((x) => x.reason === 'keep-corrupt').length })}</span>
             {/if}
@@ -248,6 +284,27 @@
           <Button kind="primary" onclick={applyAll}>{t('dup-auto-confirm', { files: data.auto.files })}</Button>
         {:else if data && data.auto.groups > 0}
           <Button kind="primary" disabled={busy !== null || isBusy('duplicates')} onclick={() => (autoConfirm = true)}>{t('dup-auto-button')}</Button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if !autoLive && !autoDone && convertible.length > 0}
+      <div class="auto convert">
+        <div class="auto-text">
+          <strong>{t('dup-convert-title')}</strong>
+          <span class="num">{t('dup-convert-summary', { groups: convertible.length, files: convertFiles })}</span>
+          <span class="muted">{t('dup-convert-explain')}</span>
+          {#if convertAllConfirm}<em>{t('dup-convert-confirm-note')}</em>{/if}
+        </div>
+        {#if convertAllConfirm}
+          <Button kind="ghost" onclick={() => (convertAllConfirm = false)}>{t('genres-cancel')}</Button>
+          <Button kind="primary" onclick={() => convertGroups(convertible)}>
+            {t('dup-convert-confirm-all', { groups: convertible.length, files: convertFiles })}
+          </Button>
+        {:else}
+          <Button kind="primary" disabled={busy !== null || isBusy('duplicates')} onclick={() => (convertAllConfirm = true)}>
+            {t('dup-convert-button')}
+          </Button>
         {/if}
       </div>
     {/if}
@@ -293,12 +350,22 @@
                 </span>
                 <Button kind="ghost" onclick={() => (confirming = null)}>{t('genres-cancel')}</Button>
                 <Button kind="primary" disabled={busy === g.key} onclick={() => resolve(g)}>{t('genres-confirm')}</Button>
+              {:else if convertConfirming === g.key}
+                <span class="confirm">
+                  {t('dup-convert-confirm-one', { format: quality(g.members.find((m) => m.id === keepOf(g)) ?? g.members[0]!), count: g.members.length })}
+                  <em>{t('dup-convert-confirm-note')}</em>
+                </span>
+                <Button kind="ghost" onclick={() => (convertConfirming = null)}>{t('genres-cancel')}</Button>
+                <Button kind="primary" disabled={busy !== null || isBusy('duplicates')} onclick={() => convertGroups([g])}>{t('genres-confirm')}</Button>
               {:else}
                 {#if comparing !== g.key}
                   <Button kind="ghost" icon="play" onclick={() => (comparing = g.key)}>{t('ab-open')}</Button>
                 {/if}
                 <span class="spacer"></span>
                 <Button kind="ghost" onclick={() => ignore(g)}>{t('dup-ignore')}</Button>
+                {#if g.convertible}
+                  <Button kind="outline" disabled={busy !== null || isBusy('duplicates')} onclick={() => (convertConfirming = g.key)}>{t('dup-convert-one')}</Button>
+                {/if}
                 <Button kind="outline" disabled={busy !== null} onclick={() => (confirming = g.key)}>{t('dup-resolve')}</Button>
               {/if}
             </footer>
@@ -423,6 +490,9 @@
   }
   .auto-text .warn {
     color: var(--warning);
+  }
+  .auto.convert {
+    border-color: var(--success);
   }
   .auto progress {
     width: 100%;

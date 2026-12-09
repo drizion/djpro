@@ -134,6 +134,17 @@ async function fakeDuplicatesApply(): Promise<void> {
   await emit('duplicates://done', mockLibrary.dupApplyAuto());
 }
 
+/** Conversão para MP3 320 simulada (grupo a grupo). */
+async function fakeDuplicatesConvert(keys: string[]): Promise<void> {
+  await emit('duplicates://progress', { done: 0, total: 0, stage_key: 'dup-bulk-search' });
+  await new Promise((r) => setTimeout(r, 500));
+  for (let done = 1; done <= keys.length; done++) {
+    await emit('duplicates://progress', { done, total: keys.length, stage_key: 'dup-convert-apply' });
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  await emit('duplicates://done', mockLibrary.dupConvert(keys));
+}
+
 let mockTrash = [
   { stamp: '2026-12-07T21-45-00', path: 'Contents/Rampa/Tangerine.mp3', size: 8.6e6 },
   { stamp: '2026-12-07T21-45-00', path: 'Contents/Fisher/Atmosphere.mp3', size: 10.2e6 },
@@ -603,6 +614,9 @@ export function installMockBackend(): void {
           return mockLibrary.dupIgnore(String(a.key), cmd === 'duplicates_ignore');
         case 'duplicates_apply_auto':
           void fakeDuplicatesApply();
+          return null;
+        case 'duplicates_convert_start':
+          void fakeDuplicatesConvert((a.items as { key: string }[]).map((i) => i.key));
           return null;
         case 'duplicates_apply_cancel':
           return null;

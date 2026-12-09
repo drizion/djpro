@@ -383,7 +383,10 @@ export function startJobs(): Promise<void> {
       progress: (p) => reportProgress('duplicates', p.done, p.total, stage(p)),
       done: (d) =>
         finishJob('duplicates', outcome(d.canceled), {
-          summary: { key: 'queue-done-duplicates', args: { count: d.trashed, groups: d.resolved } },
+          summary: {
+            key: d.converted > 0 ? 'queue-done-duplicates-convert' : 'queue-done-duplicates',
+            args: { count: d.trashed, groups: d.resolved, converted: d.converted },
+          },
           failures: d.failed.length + d.skipped.length,
         }),
       failed: (e) => finishJob('duplicates', 'failed', { error: e.code }),

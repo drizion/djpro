@@ -48,25 +48,27 @@ const BATCH_GROUPS: usize = 50;
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct SkippedGroup {
-    key: String,
+    pub(crate) key: String,
     /// `keep-corrupt` (o arquivo a manter não passou na checagem) ou `nothing-to-trash` (nenhuma
     /// cópia confirmou ser igual).
-    reason: &'static str,
+    pub(crate) reason: &'static str,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct BulkDone {
     /// Grupos elegíveis (idêntico e mesmo áudio) no início.
-    groups: u64,
+    pub(crate) groups: u64,
     /// Grupos resolvidos (ao menos uma cópia foi para a lixeira).
-    resolved: u64,
-    trashed: u64,
-    bytes_freed: i64,
-    skipped: Vec<SkippedGroup>,
-    failed: Vec<Failure>,
-    canceled: bool,
-    can_undo: bool,
-    can_redo: bool,
+    pub(crate) resolved: u64,
+    pub(crate) trashed: u64,
+    /// MP3 320 criados (só na conversão de duplicatas).
+    pub(crate) converted: u64,
+    pub(crate) bytes_freed: i64,
+    pub(crate) skipped: Vec<SkippedGroup>,
+    pub(crate) failed: Vec<Failure>,
+    pub(crate) canceled: bool,
+    pub(crate) can_undo: bool,
+    pub(crate) can_redo: bool,
 }
 
 /// O que conferir de cada arquivo, numa única leitura.
@@ -349,6 +351,7 @@ fn run(
         groups: total_groups,
         resolved: 0,
         trashed: 0,
+        converted: 0,
         bytes_freed: 0,
         skipped: Vec::new(),
         failed: Vec::new(),
@@ -441,6 +444,7 @@ mod tests {
             key: format!("k{}", members.len()),
             level,
             recoverable_bytes: 0,
+            convertible: false,
             members,
         }
     }

@@ -79,6 +79,13 @@ queue-done-duplicates = { $count ->
     [one] 1 grupo
    *[other] { $groups } grupos
 }
+queue-done-duplicates-convert = { $converted ->
+    [one] 1 MP3 320 criado
+   *[other] { $converted } MP3 320 criados
+}, { $count ->
+    [one] 1 arquivo na lixeira
+   *[other] { $count } arquivos na lixeira
+}
 queue-done-convert = { $count ->
     [one] 1 faixa convertida
    *[other] { $count } faixas convertidas

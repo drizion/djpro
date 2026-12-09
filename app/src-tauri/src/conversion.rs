@@ -75,7 +75,7 @@ pub(crate) struct ConvertDone {
     can_undo: bool,
 }
 
-fn to_write(p: &PendingTags) -> TagWrite {
+pub(crate) fn to_write(p: &PendingTags) -> TagWrite {
     TagWrite {
         title: p.title.clone(),
         artist: p.artist.clone(),
@@ -93,7 +93,7 @@ fn to_write(p: &PendingTags) -> TagWrite {
 
 /// Capa do MP3: a da faixa, normalizada para CDJ/XDJ (JPEG quadrado ≤ 800 px, spec §8).
 /// Sem capa, ou se a imagem sumiu do cache, o MP3 sai sem capa (não impede a conversão).
-fn cover_for(
+pub(crate) fn cover_for(
     cache: Option<&std::path::Path>,
     p: &PendingTags,
 ) -> djpro_tags::artwork::ArtworkWrite {
@@ -187,6 +187,8 @@ fn convert_one(
     })?;
     Ok(Created {
         original: c.id,
+        meta_from: c.id,
+        fill_from: Vec::new(),
         source_id: c.source_id,
         scanned,
         path: dst,

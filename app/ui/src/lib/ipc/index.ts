@@ -646,7 +646,14 @@ export type DupMember = {
   /** A regra de escolha sugere manter esta. */
   keep: boolean;
 };
-export type DupGroup = { key: string; level: DupLevel; members: DupMember[]; recoverable_bytes: number };
+export type DupGroup = {
+  key: string;
+  level: DupLevel;
+  members: DupMember[];
+  recoverable_bytes: number;
+  /** Mesma música em mais de um formato: dá para "converter para MP3 320 e manter só ele". */
+  convertible: boolean;
+};
 /** Reconectar pastas (spec §5.3, §7.8). */
 export type SourceStatus = { id: number; root: string; reachable: boolean; tracks: number; missing: number };
 export type RemapPreview = { found: number; missing: number; mismatched: number };
@@ -688,9 +695,14 @@ export type DupBulkDone = {
   groups: number;
   resolved: number;
   trashed: number;
+  /** MP3 320 criados (só na conversão). */
+  converted: number;
   bytes_freed: number;
-  /** Grupos que ficaram para a triagem manual (`keep-corrupt` ou `nothing-to-trash`). */
-  skipped: { key: string; reason: 'keep-corrupt' | 'nothing-to-trash' }[];
+  /** Grupos que ficaram para a triagem manual. */
+  skipped: {
+    key: string;
+    reason: 'keep-corrupt' | 'nothing-to-trash' | 'source-corrupt' | 'exists' | 'encode-failed';
+  }[];
   failed: { id: number; code: string }[];
   canceled: boolean;
   can_undo: boolean;
@@ -843,6 +855,13 @@ export const ipc = {
    */
   duplicatesApplyAuto: (prefer: number[]) => invoke<void>('duplicates_apply_auto', { prefer }),
   duplicatesApplyCancel: () => invoke<void>('duplicates_apply_cancel'),
+  /**
+   * Converte para MP3 320 e mantém só ele, em cada grupo pedido: `source` é o arquivo de onde sai o
+   * áudio (sem ele, o de melhor qualidade). Os metadados vêm do que tiver mais. Andamento por
+   * `duplicates://*`.
+   */
+  duplicatesConvertStart: (items: { key: string; source: number | null }[]) =>
+    invoke<void>('duplicates_convert_start', { items }),
   signatureStatus: () => invoke<SignatureStatus>('signature_status'),
   /** Analisa o som das faixas pendentes; `sources` limita a algumas pastas da biblioteca. */
   signatureStart: (sources?: number[]) => invoke<void>('signature_start', { sources: sources ?? null }),
