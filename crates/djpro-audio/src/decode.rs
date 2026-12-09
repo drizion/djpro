@@ -79,6 +79,7 @@ pub fn decode_interleaved(path: &Path, sink: impl FnMut(&[f32], usize, u32)) -> 
         path.extension().and_then(|e| e.to_str()),
         sink,
     )
+    .map(|(rate, _)| rate)
 }
 
 /// Como [`decode_interleaved`], mas a partir de um arquivo **já lido para a memória**. Serve
@@ -93,7 +94,56 @@ pub fn decode_interleaved_bytes(
     sink: impl FnMut(&[f32], usize, u32),
 ) -> Result<u32> {
     let len = bytes.len() as u64;
-    decode_source(Box::new(std::io::Cursor::new(bytes)), len, extension, sink)
+    decode_source(Box::new(std::io::Cursor::new(bytes)), len, extension, sink).map(|(rate, _)| rate)
+}
+
+/// Como [`decode_mono`], mas também conta os **problemas de integridade** do arquivo: pacotes que
+/// não decodificaram e arquivo que termina antes da duração declarada (truncado). `0` = íntegro.
+///
+/// # Errors
+/// Formato desconhecido, arquivo ilegível ou sem faixa de áudio.
+pub fn decode_mono_checked(path: &Path, sink: impl FnMut(&[f32], u32)) -> Result<(u32, u64)> {
+    let file = File::open(path)?;
+    let len = file.metadata()?.len();
+    let ext = path.extension().and_then(|e| e.to_str());
+    decode_source(
+        Box::new(RetryReader::new(file, len)),
+        len,
+        ext,
+        mono_sink(sink),
+    )
+}
+
+/// Como [`decode_mono_checked`], a partir do arquivo já lido para a memória.
+///
+/// # Errors
+/// Formato desconhecido ou sem faixa de áudio.
+pub fn decode_mono_bytes_checked(
+    bytes: Vec<u8>,
+    extension: Option<&str>,
+    sink: impl FnMut(&[f32], u32),
+) -> Result<(u32, u64)> {
+    let len = bytes.len() as u64;
+    decode_source(
+        Box::new(std::io::Cursor::new(bytes)),
+        len,
+        extension,
+        mono_sink(sink),
+    )
+}
+
+/// Adapta um `sink` mono a um que recebe blocos intercalados.
+fn mono_sink(mut sink: impl FnMut(&[f32], u32)) -> impl FnMut(&[f32], usize, u32) {
+    let mut mono: Vec<f32> = Vec::new();
+    move |samples, channels, rate| {
+        mono.clear();
+        mono.extend(
+            samples
+                .chunks_exact(channels)
+                .map(|f| f.iter().sum::<f32>() / channels as f32),
+        );
+        sink(&mono, rate);
+    }
 }
 
 fn decode_source(
@@ -101,7 +151,7 @@ fn decode_source(
     len: u64,
     extension: Option<&str>,
     mut sink: impl FnMut(&[f32], usize, u32),
-) -> Result<u32> {
+) -> Result<(u32, u64)> {
     let stream = MediaSourceStream::new(
         source,
         symphonia::core::io::MediaSourceStreamOptions {
@@ -131,6 +181,8 @@ fn decode_source(
         .map_err(|e| Error::Unsupported(e.to_string()))?;
 
     let mut rate = track.codec_params.sample_rate.unwrap_or(0);
+    let expected_frames = track.codec_params.n_frames;
+    let (mut frames, mut bad) = (0_u64, 0_u64);
     let mut samples: Option<SampleBuffer<f32>> = None;
     loop {
         let packet = match format.next_packet() {
@@ -146,6 +198,7 @@ fn decode_source(
             Ok(d) => d,
             Err(SymError::DecodeError(e)) => {
                 tracing::debug!(erro = e, "pacote ignorado");
+                bad += 1;
                 continue;
             }
             Err(e) => return Err(Error::Decode(e.to_string())),
@@ -156,12 +209,17 @@ fn decode_source(
         let buf = samples.get_or_insert_with(|| SampleBuffer::new(block.capacity() as u64, spec));
         buf.copy_interleaved_ref(block);
 
+        frames += (buf.samples().len() / channels) as u64;
         sink(buf.samples(), channels, rate);
     }
     if rate == 0 {
         return Err(Error::Decode("taxa de amostragem desconhecida".into()));
     }
-    Ok(rate)
+    // Terminou antes da duração que o próprio arquivo declara: truncado.
+    if expected_frames.is_some_and(|n| frames * 100 < n * 99) {
+        bad += 1;
+    }
+    Ok((rate, bad))
 }
 
 /// Esperas entre tentativas quando o disco devolve uma leitura vazia antes do fim do arquivo.

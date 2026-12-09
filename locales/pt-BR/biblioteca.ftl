@@ -222,6 +222,39 @@ dup-level-same-audio = Mesmo áudio
 dup-level-same-song = Mesma música
 dup-hint-same-audio = O áudio é idêntico; só mudam tags, capa ou o formato do arquivo. Mantenha um.
 dup-hint-same-song = É a mesma gravação em formatos ou qualidades diferentes. Mantenha a de melhor qualidade.
+dup-auto-title = Aplicar todas as duplicatas de áudio igual
+dup-auto-summary = { $groups ->
+    [one] 1 grupo
+   *[other] { $groups } grupos
+} com o mesmo áudio · { $files ->
+    [one] 1 cópia vai
+   *[other] { $files } cópias vão
+} para a lixeira · { $size } recuperáveis
+dup-auto-explain = Vale para "Idêntico" e "Mesmo áudio", inclusive o que está dentro de "Mesma música" (WAV e FLAC com o mesmo áudio, por exemplo). Antes de apagar, o app confere que o arquivo mantido abre e toca inteiro e que cada cópia é mesmo igual a ele. Mantém o que tem mais metadados, ou o que você marcou. Versões e gravações parecidas ficam aqui para você decidir.
+dup-auto-button = Aplicar todas
+dup-auto-confirm = Mandar { $files ->
+    [one] 1 cópia
+   *[other] { $files } cópias
+} para a lixeira?
+dup-auto-confirm-note = Cada lote de até 50 grupos vira uma ação no histórico (Ctrl+Z restaura).
+dup-auto-cancel = Parar
+dup-bulk-search = Procurando grupos de áudio igual…
+dup-bulk-verify = Conferindo se os arquivos abrem e se as cópias são iguais…
+dup-bulk-apply = Mandando as cópias para a lixeira…
+dup-bulk-progress = { $done } de { $total }
+dup-bulk-done = { $count ->
+    [one] 1 cópia foi para a lixeira
+   *[other] { $count } cópias foram para a lixeira
+} ({ $size } liberados)
+dup-bulk-canceled = Interrompido: o que já foi para a lixeira continua lá e dá para desfazer.
+dup-bulk-skipped = { $count ->
+    [one] 1 grupo ficou para você decidir: o arquivo a manter não passou na conferência.
+   *[other] { $count } grupos ficaram para você decidir: o arquivo a manter não passou na conferência.
+}
+dup-bulk-failed = { $count ->
+    [one] 1 arquivo não foi mexido (mudou ou não pôde ser lido).
+   *[other] { $count } arquivos não foram mexidos (mudaram ou não puderam ser lidos).
+}
 dup-sig-title = Assinatura das faixas
 dup-sig-progress = { $done } de { $total } faixas analisadas
 dup-sig-explain = Analisar o áudio permite achar a mesma música em outros formatos (WAV e MP3, por exemplo) e as faixas que soam parecido.

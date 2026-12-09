@@ -16,6 +16,7 @@ vi.mock('../ipc', () => ({
     keyCancel: vi.fn(),
     energyCancel: vi.fn(),
     signatureCancel: vi.fn(),
+    duplicatesApplyCancel: vi.fn(),
     convertCancel: vi.fn(),
     exportCancel: vi.fn(),
     tagsCancel: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock('../ipc', () => ({
   onKeyEvents: (h: Handlers) => listener('key')(h),
   onEnergyEvents: (h: Handlers) => listener('energy')(h),
   onSignatureEvents: (h: Handlers) => listener('signature')(h),
+  onDuplicatesEvents: (h: Handlers) => listener('duplicates')(h),
   onConvertEvents: (h: Handlers) => listener('convert')(h),
   onExportEvents: (h: Handlers) => listener('export')(h),
   onPendriveEvents: (h: Handlers) => listener('pendrive')(h),
@@ -65,6 +67,24 @@ describe('fila de processos', () => {
     expect(jobs.list[0]).toMatchObject({ kind: 'bpm', status: 'running', done: 40, total: 100 });
     expect(store.runningCount()).toBe(1);
     expect(store.fraction(jobs.list[0]!)).toBeCloseTo(0.4);
+  });
+
+  it('resolver duplicatas em massa é pesado: espera a vez e guarda o resumo', () => {
+    call('duplicates', 'progress', progress(2, 10));
+    call('duplicates', 'done', {
+      trashed: 7,
+      resolved: 4,
+      failed: [{ id: 1, code: 'changed' }],
+      skipped: [{ key: 'k', reason: 'keep-corrupt' }],
+      canceled: false,
+    });
+    expect(jobs.list[0]).toMatchObject({
+      kind: 'duplicates',
+      status: 'done',
+      failures: 2,
+      summary: { key: 'queue-done-duplicates', args: { count: 7, groups: 4 } },
+    });
+    expect(store.HEAVY).toContain('duplicates');
   });
 
   it('guarda o resultado quando termina e deixa de contar como em andamento', () => {

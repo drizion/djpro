@@ -18,6 +18,7 @@ import type {
   ExportProfile,
   ExportProfilePatch,
   DupMember,
+  DupBulkDone,
   Duplicates,
   GenreGuess,
   GenreResult,
@@ -774,12 +775,36 @@ export const mockLibrary = {
     };
     const all: DupGroup[] = [
       { key: 'identical:1,2', level: 'identical' as const, members: [member(1, true), member(2, false)], recoverable_bytes: 30_200_000 },
+      { key: 'same-audio:6,7,8', level: 'same-audio' as const, members: [member(6, true), member(7, false), member(8, false)], recoverable_bytes: 61_300_000 },
       { key: 'version:3,4,5', level: 'version' as const, members: [member(3, true), member(4, false), member(5, false)], recoverable_bytes: 60_900_000 },
     ].filter((g) => !dupGone.has(g.key));
+    const auto = all.filter((g) => g.level === 'identical' || g.level === 'same-audio');
     return {
       groups: all,
       files: all.reduce((n, g) => n + g.members.length, 0),
       recoverable_bytes: all.reduce((n, g) => n + g.recoverable_bytes, 0),
+      auto: {
+        groups: auto.length,
+        files: auto.reduce((n, g) => n + g.members.length - 1, 0),
+        bytes: auto.reduce((n, g) => n + g.recoverable_bytes, 0),
+      },
+    };
+  },
+  /** Resolve em massa os grupos de áudio igual (simulado); devolve o resumo do fim. */
+  dupApplyAuto(): DupBulkDone {
+    const auto = mockLibrary.duplicates().groups.filter((g) => g.level === 'identical' || g.level === 'same-audio');
+    for (const g of auto) dupGone.add(g.key);
+    const st = state(null, []);
+    return {
+      groups: auto.length,
+      resolved: auto.length,
+      trashed: auto.reduce((n, g) => n + g.members.length - 1, 0),
+      bytes_freed: auto.reduce((n, g) => n + g.recoverable_bytes, 0),
+      skipped: [],
+      failed: [],
+      canceled: false,
+      can_undo: st.can_undo,
+      can_redo: st.can_redo,
     };
   },
   dupIgnore(key: string, on: boolean): null {

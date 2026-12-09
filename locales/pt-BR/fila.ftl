@@ -46,6 +46,7 @@ queue-job-bpm = Análise de BPM e grade
 queue-job-key = Análise de tom
 queue-job-energy = Análise de energia e loudness
 queue-job-signature = Assinatura de áudio (duplicatas e parecidas)
+queue-job-duplicates = Duplicatas: aplicar todas
 queue-job-convert = Conversão para MP3 320
 queue-job-export = Exportação de faixas
 queue-job-tags = Gravação de tags nos arquivos
@@ -70,6 +71,13 @@ queue-done-energy = Energia e loudness medidos em { $count ->
 queue-done-signature = Assinatura de áudio calculada para { $count ->
     [one] 1 faixa
    *[other] { $count } faixas
+}
+queue-done-duplicates = { $count ->
+    [one] 1 cópia na lixeira
+   *[other] { $count } cópias na lixeira
+} em { $groups ->
+    [one] 1 grupo
+   *[other] { $groups } grupos
 }
 queue-done-convert = { $count ->
     [one] 1 faixa convertida

@@ -680,7 +680,22 @@ export type SimilarResult = { items: SimilarItem[]; analyzed: boolean; with_timb
 
 /** Deslocamento de cada versão em relação à primeira (comparar A/B). */
 export type Alignment = { id: number; offset_ms: number; aligned: boolean };
-export type Duplicates = { groups: DupGroup[]; files: number; recoverable_bytes: number };
+/** O que o "Aplicar todas" resolve sozinho: grupos de áudio igual (spec §7.5). */
+export type DupAuto = { groups: number; files: number; bytes: number };
+export type Duplicates = { groups: DupGroup[]; files: number; recoverable_bytes: number; auto: DupAuto };
+/** Fim da resolução em massa (`duplicates://done`). */
+export type DupBulkDone = {
+  groups: number;
+  resolved: number;
+  trashed: number;
+  bytes_freed: number;
+  /** Grupos que ficaram para a triagem manual (`keep-corrupt` ou `nothing-to-trash`). */
+  skipped: { key: string; reason: 'keep-corrupt' | 'nothing-to-trash' }[];
+  failed: { id: number; code: string }[];
+  canceled: boolean;
+  can_undo: boolean;
+  can_redo: boolean;
+};
 export type ResolveReport = {
   trashed: number;
   failed: { id: number; code: string }[];
@@ -822,6 +837,12 @@ export const ipc = {
   duplicatesUnignore: (key: string) => invoke<void>('duplicates_unignore', { key }),
   duplicatesResolve: (key: string, keep: number) =>
     invoke<ResolveReport>('duplicates_resolve', { key, keep }),
+  /**
+   * Resolve em massa os grupos de áudio igual; o andamento chega por `duplicates://*`.
+   * `prefer`: faixas que o usuário marcou para manter nos grupos da tela.
+   */
+  duplicatesApplyAuto: (prefer: number[]) => invoke<void>('duplicates_apply_auto', { prefer }),
+  duplicatesApplyCancel: () => invoke<void>('duplicates_apply_cancel'),
   signatureStatus: () => invoke<SignatureStatus>('signature_status'),
   /** Analisa o som das faixas pendentes; `sources` limita a algumas pastas da biblioteca. */
   signatureStart: (sources?: number[]) => invoke<void>('signature_start', { sources: sources ?? null }),
@@ -968,6 +989,20 @@ export async function onSignatureEvents(handlers: {
     listen<JobProgress>('signature://progress', (e) => handlers.progress(e.payload)),
     listen<SignatureDone>('signature://done', (e) => handlers.done(e.payload)),
     listen<IpcError>('signature://failed', (e) => handlers.failed(e.payload)),
+  ]);
+  return () => offs.forEach((off) => off());
+}
+
+/** Eventos da resolução de duplicatas em massa. */
+export async function onDuplicatesEvents(handlers: {
+  progress: (p: JobProgress) => void;
+  done: (d: DupBulkDone) => void;
+  failed: (e: IpcError) => void;
+}): Promise<UnlistenFn> {
+  const offs = await Promise.all([
+    listen<JobProgress>('duplicates://progress', (e) => handlers.progress(e.payload)),
+    listen<DupBulkDone>('duplicates://done', (e) => handlers.done(e.payload)),
+    listen<IpcError>('duplicates://failed', (e) => handlers.failed(e.payload)),
   ]);
   return () => offs.forEach((off) => off());
 }

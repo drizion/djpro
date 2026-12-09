@@ -8,7 +8,10 @@ mod decode;
 pub mod mp3;
 pub mod waveform;
 
-pub use decode::{decode_interleaved, decode_interleaved_bytes, decode_mono, decode_mono_bytes};
+pub use decode::{
+    decode_interleaved, decode_interleaved_bytes, decode_mono, decode_mono_bytes,
+    decode_mono_bytes_checked, decode_mono_checked,
+};
 
 /// Erros de áudio.
 #[derive(Debug, thiserror::Error)]
@@ -44,6 +47,70 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Arquivo ilegível, formato não suportado ou faixa com menos de 3 s.
 pub fn signature_of_file(path: &std::path::Path) -> Result<djpro_analysis::signature::Signature> {
     analyze_file(path).map(|a| a.signature)
+}
+
+/// Resultado da checagem de integridade de um arquivo de áudio.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verified {
+    /// Hash do áudio decodificado (spec §7.4); só calculado quando pedido e se a faixa tem
+    /// duração suficiente.
+    pub audio_hash: Option<String>,
+    /// Pacotes que não decodificaram, mais 1 se o arquivo termina antes da duração declarada.
+    /// `0` = íntegro.
+    pub problems: u64,
+}
+
+impl Verified {
+    #[must_use]
+    pub fn is_intact(&self) -> bool {
+        self.problems == 0
+    }
+}
+
+/// Decodifica o arquivo inteiro **uma vez** e diz se está íntegro (sem pacotes ruins nem
+/// truncamento). Com `want_hash`, calcula junto o hash do áudio (o mesmo de [`signature_of_file`]).
+///
+/// # Errors
+/// Arquivo ilegível, formato não suportado ou sem áudio.
+pub fn verify_file(path: &std::path::Path, want_hash: bool) -> Result<Verified> {
+    verify_with(want_hash, |sink| decode_mono_checked(path, sink))
+}
+
+/// Como [`verify_file`], com o arquivo já lido para a memória.
+///
+/// # Errors
+/// Formato não suportado ou sem áudio.
+pub fn verify_bytes(bytes: Vec<u8>, extension: Option<&str>, want_hash: bool) -> Result<Verified> {
+    verify_with(want_hash, |sink| {
+        decode_mono_bytes_checked(bytes, extension, sink)
+    })
+}
+
+fn verify_with(
+    want_hash: bool,
+    decode: impl FnOnce(&mut dyn FnMut(&[f32], u32)) -> Result<(u32, u64)>,
+) -> Result<Verified> {
+    use djpro_analysis::signature::SignatureBuilder;
+    let mut builder: Option<SignatureBuilder> = None;
+    let mut frames = 0_usize;
+    let (_, problems) = decode(&mut |block, rate| {
+        frames += block.len();
+        if want_hash {
+            if builder.is_none() {
+                builder = SignatureBuilder::new(rate).ok();
+            }
+            if let Some(b) = builder.as_mut() {
+                b.push(block);
+            }
+        }
+    })?;
+    if frames == 0 {
+        return Err(Error::Decode("faixa sem áudio".into()));
+    }
+    Ok(Verified {
+        audio_hash: builder.and_then(|b| b.finish().ok()).map(|s| s.audio_hash),
+        problems,
+    })
 }
 
 /// O que sai do passe de análise de áudio de uma faixa.
@@ -152,6 +219,30 @@ mod tests {
         let from_memory = analyze_bytes(bytes, Some("wav")).unwrap();
         assert_eq!(from_disk.signature, from_memory.signature);
         assert_eq!(from_disk.timbre, from_memory.timbre);
+    }
+
+    #[test]
+    fn verify_accepts_a_whole_file_and_flags_a_truncated_one() {
+        let wav = wav_bytes();
+        let ok = verify_bytes(wav.clone(), Some("wav"), true).unwrap();
+        assert!(ok.is_intact());
+        // O hash do áudio é o mesmo da assinatura.
+        let sig = analyze_bytes(wav.clone(), Some("wav")).unwrap().signature;
+        assert_eq!(ok.audio_hash.as_deref(), Some(sig.audio_hash.as_str()));
+
+        // Cortado ao meio: o cabeçalho ainda promete 5 s.
+        let cut = wav[..wav.len() / 2].to_vec();
+        let bad = verify_bytes(cut, Some("wav"), false).unwrap();
+        assert!(
+            !bad.is_intact(),
+            "arquivo truncado não pode passar: {bad:?}"
+        );
+        assert!(bad.audio_hash.is_none(), "sem hash quando não foi pedido");
+    }
+
+    #[test]
+    fn verify_fails_on_garbage() {
+        assert!(verify_bytes(vec![7; 4096], Some("mp3"), true).is_err());
     }
 
     #[test]

@@ -77,6 +77,33 @@ pub struct Member {
     fingerprint: Vec<u32>,
 }
 
+impl Member {
+    /// Membro mínimo para testes de quem consome os grupos (o app).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn for_test(id: i64, keep: bool) -> Self {
+        Self {
+            id: TrackId(id),
+            rel_path: format!("{id}.wav"),
+            path: PathBuf::from(format!("/x/{id}.wav")),
+            source: "/x".into(),
+            format: "wav".into(),
+            bitrate: None,
+            file_size: 10,
+            rating: 0,
+            genre: None,
+            title: None,
+            artist: None,
+            filled: 0,
+            keep,
+            created_at: id,
+            file_hash: None,
+            audio_hash: None,
+            fingerprint: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Group {
     pub key: String,
@@ -108,6 +135,9 @@ pub fn ensure_file_hashes(
     let todo: Vec<(i64, String, String)> = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<_, _>>()?;
+    // Leitura em ordem de caminho: em HD/pendrive isso evita saltos de uma pasta para outra.
+    let mut todo = todo;
+    todo.sort_by(|a, b| (&a.1, &a.2).cmp(&(&b.1, &b.2)));
     let mut done = 0;
     for (id, root, rel) in todo {
         match hasher(&Path::new(&root).join(&rel)) {
@@ -128,12 +158,19 @@ pub fn ensure_file_hashes(
 }
 
 /// Pontuação da regra de escolha (maior = melhor): qualidade, mais metadados, mais antiga.
-fn score(m: &Member) -> (u32, u8, i64, i64) {
+///
+/// Quando o áudio é o mesmo (idêntico ou mesmo áudio) a qualidade não muda nada, então quem tem
+/// **mais metadados** vem primeiro; nos demais níveis a qualidade manda.
+fn score(level: Level, m: &Member) -> (u32, u32, i64, i64) {
     let quality = match m.format.as_str() {
         "wav" | "aiff" | "flac" => 1_000_000,
         _ => m.bitrate.unwrap_or(128),
     };
-    (quality, m.filled, -m.created_at, -m.id.0)
+    let filled = u32::from(m.filled);
+    match level {
+        Level::Identical | Level::SameAudio => (filled, quality, -m.created_at, -m.id.0),
+        Level::SameSong | Level::Version => (quality, filled, -m.created_at, -m.id.0),
+    }
 }
 
 /// Chave de comparação de artista/título: minúsculas, só letras e números.
@@ -155,14 +192,14 @@ fn finish(level: Level, mut members: Vec<Member>) -> Group {
     let best = members
         .iter()
         .enumerate()
-        .max_by_key(|(_, m)| score(m))
+        .max_by_key(|(_, m)| score(level, m))
         .map_or(0, |(i, _)| i);
     for (i, m) in members.iter_mut().enumerate() {
         m.keep = i == best;
     }
     let total: i64 = members.iter().map(|m| m.file_size).sum();
     let kept = members.get(best).map_or(0, |m| m.file_size);
-    members.sort_by_key(|m| std::cmp::Reverse(score(m)));
+    members.sort_by_key(|m| std::cmp::Reverse(score(level, m)));
     Group {
         key: group_key(level, &members),
         level,
@@ -282,26 +319,37 @@ fn cluster_by_fingerprint(
             k
         })
         .collect();
-    let mut index: HashMap<u16, Vec<usize>> = HashMap::new();
+    // Prefixo de 16 bits → faixas que o têm (vetor direto: sem hash a cada consulta).
+    let mut index: Vec<Vec<usize>> = vec![Vec::new(); 1 << 16];
     for (n, ks) in keys.iter().enumerate() {
         for &k in ks {
-            index.entry(k).or_default().push(n);
+            index[usize::from(k)].push(n);
         }
     }
 
     let mut parent: Vec<usize> = (0..with_fp.len()).collect();
+    // Contador por faixa em vez de um `HashMap` por faixa: é o laço mais quente da busca
+    // (faixas × prefixos × tamanho da lista) e o vetor evita o custo do hash em cada acerto.
+    let mut hits: Vec<u32> = vec![0; with_fp.len()];
+    let mut touched: Vec<usize> = Vec::new();
     for n in 0..with_fp.len() {
-        let mut hits: HashMap<usize, usize> = HashMap::new();
         for k in &keys[n] {
             // Prefixos que aparecem em muitas faixas (silêncio) não ajudam a achar candidatos.
-            let Some(list) = index.get(k).filter(|l| l.len() <= 200) else {
+            let list = &index[usize::from(*k)];
+            if list.len() > 200 {
                 continue;
-            };
-            for &m in list.iter().filter(|&&m| m > n) {
-                *hits.entry(m).or_default() += 1;
+            }
+            // As listas estão em ordem crescente: só interessam as faixas depois de `n`.
+            let from = list.partition_point(|&m| m <= n);
+            for &m in &list[from..] {
+                if hits[m] == 0 {
+                    touched.push(m);
+                }
+                hits[m] += 1;
             }
         }
-        for (m, h) in hits {
+        for m in touched.drain(..) {
+            let h = std::mem::take(&mut hits[m]) as usize;
             let shorter = keys[n].len().min(keys[m].len());
             if h * 10 < shorter {
                 continue;
@@ -371,12 +419,32 @@ pub fn find_groups(
     conn: &Connection,
     similar: &dyn Fn(&[u32], &[u32]) -> f32,
 ) -> Result<Vec<Group>> {
+    find_groups_and_auto(conn, similar).map(|(groups, _)| groups)
+}
+
+/// Os grupos de áudio igual (idêntico e mesmo áudio), mesmo os que ficam escondidos dentro de um
+/// grupo de "mesma música". É o que a resolução automática pode aplicar sem conferir à mão.
+/// Sem comparar fingerprints: é rápido. Os ignorados ficam de fora.
+pub fn find_auto_groups(conn: &Connection) -> Result<Vec<Group>> {
     let all = load_members(conn)?;
+    auto_groups(conn, &all)
+}
+
+fn auto_groups(conn: &Connection, all: &[Member]) -> Result<Vec<Group>> {
+    let mut groups = equal_audio_groups(all);
+    drop_nested(&mut groups);
+    drop_ignored(conn, &mut groups)?;
+    sort_groups(&mut groups);
+    Ok(groups)
+}
+
+/// Níveis 1 e 2: mesmo conteúdo e mesmo áudio.
+fn equal_audio_groups(all: &[Member]) -> Vec<Group> {
     let mut groups = Vec::new();
 
     // 1. Idêntico: mesmo conteúdo.
     let mut by_hash: BTreeMap<&str, Vec<&Member>> = BTreeMap::new();
-    for m in &all {
+    for m in all {
         if let Some(h) = &m.file_hash {
             by_hash.entry(h).or_default().push(m);
         }
@@ -390,7 +458,7 @@ pub fn find_groups(
 
     // 2. Mesmo áudio: mesmo PCM em arquivos diferentes (tags, capa, container).
     let mut by_audio: BTreeMap<&str, Vec<&Member>> = BTreeMap::new();
-    for m in &all {
+    for m in all {
         if let Some(h) = &m.audio_hash {
             by_audio.entry(h).or_default().push(m);
         }
@@ -403,6 +471,35 @@ pub fn find_groups(
             ));
         }
     }
+    groups
+}
+
+fn drop_ignored(conn: &Connection, groups: &mut Vec<Group>) -> Result<()> {
+    let ignored: std::collections::HashSet<String> = conn
+        .prepare("SELECT group_key FROM duplicate_ignored")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    groups.retain(|g| !ignored.contains(&g.key));
+    Ok(())
+}
+
+fn sort_groups(groups: &mut [Group]) {
+    groups.sort_by(|a, b| {
+        b.recoverable_bytes
+            .cmp(&a.recoverable_bytes)
+            .then_with(|| a.key.cmp(&b.key))
+    });
+}
+
+/// Como [`find_groups`], e junto os grupos de [`find_auto_groups`] com a mesma carga do banco
+/// (as fingerprints são a parte pesada de ler).
+pub fn find_groups_and_auto(
+    conn: &Connection,
+    similar: &dyn Fn(&[u32], &[u32]) -> f32,
+) -> Result<(Vec<Group>, Vec<Group>)> {
+    let all = load_members(conn)?;
+    let auto = auto_groups(conn, &all)?;
+    let mut groups = equal_audio_groups(&all);
 
     // 3. Mesma música: fingerprints que coincidem em ≥ 90% da duração.
     let cluster = cluster_by_fingerprint(&all, similar);
@@ -450,18 +547,9 @@ pub fn find_groups(
     }
 
     drop_nested(&mut groups);
-
-    let ignored: std::collections::HashSet<String> = conn
-        .prepare("SELECT group_key FROM duplicate_ignored")?
-        .query_map([], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    groups.retain(|g| !ignored.contains(&g.key));
-    groups.sort_by(|a, b| {
-        b.recoverable_bytes
-            .cmp(&a.recoverable_bytes)
-            .then_with(|| a.key.cmp(&b.key))
-    });
-    Ok(groups)
+    drop_ignored(conn, &mut groups)?;
+    sort_groups(&mut groups);
+    Ok((groups, auto))
 }
 
 /// O que identifica uma faixa da biblioteca para comparar com arquivos de fora.
@@ -768,6 +856,113 @@ mod tests {
         } else {
             "SAME".into()
         })
+    }
+
+    fn member(id: i64, format: &str, filled: u8) -> Member {
+        Member {
+            id: TrackId(id),
+            rel_path: format!("{id}.{format}"),
+            path: PathBuf::from(format!("/x/{id}.{format}")),
+            source: "/x".into(),
+            format: format.into(),
+            bitrate: None,
+            file_size: 10,
+            rating: 0,
+            genre: None,
+            title: None,
+            artist: None,
+            filled,
+            keep: false,
+            created_at: id,
+            file_hash: None,
+            audio_hash: None,
+            fingerprint: Vec::new(),
+        }
+    }
+
+    /// Mede a busca de duplicatas numa biblioteca de 3 mil faixas (1 mil músicas × 3 cópias, cada
+    /// uma com fingerprint de ~4 min). Rode com:
+    /// `cargo test -p djpro-db --release bench_duplicatas -- --ignored --nocapture`
+    #[test]
+    #[ignore = "benchmark manual"]
+    #[allow(clippy::print_stdout, clippy::cast_possible_truncation)]
+    fn bench_duplicatas() {
+        use std::time::Instant;
+        let mut conn = crate::open_in_memory().unwrap();
+        let src = ensure_source(&conn, "/music", 0).unwrap();
+        let songs = 1000_u32;
+        let tx = conn.transaction().unwrap();
+        let rows: Vec<ScannedTrack> = (0..songs * 3)
+            .map(|i| {
+                track(
+                    &format!("s{}/c{}.wav", i / 3, i % 3),
+                    &format!("h{i}"),
+                    40_000_000 + i64::from(i),
+                    "wav",
+                    None,
+                    &format!("Artista {}", i / 3),
+                    &format!("Faixa {}", i / 3),
+                )
+            })
+            .collect();
+        upsert_scanned(&tx, src, &rows, 1).unwrap();
+        tx.commit().unwrap();
+        // Fingerprints pseudoaleatórias: as 3 cópias de uma música compartilham a mesma.
+        let ids: Vec<i64> = conn
+            .prepare("SELECT id FROM track ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for (n, id) in ids.iter().enumerate() {
+            let song = (n / 3) as u32;
+            let mut x = song.wrapping_mul(2_654_435_761).wrapping_add(1);
+            let fp: Vec<u32> = (0..2000)
+                .map(|_| {
+                    x ^= x << 13;
+                    x ^= x >> 17;
+                    x ^= x << 5;
+                    x
+                })
+                .collect();
+            crate::signature::save(
+                &conn,
+                TrackId(*id),
+                "t",
+                Some(&crate::signature::Computed {
+                    audio_hash: format!("a{}", n % 3 + song as usize * 3 % 7),
+                    fingerprint: fp,
+                    duration_ms: 240_000,
+                }),
+                1,
+            )
+            .unwrap();
+        }
+        let t = Instant::now();
+        let (groups, auto) = find_groups_and_auto(&conn, &|a, b| u8::from(a == b).into()).unwrap();
+        println!(
+            "3000 faixas: {} grupos na tela, {} automáticos, em {:?}",
+            groups.len(),
+            auto.len(),
+            t.elapsed()
+        );
+    }
+
+    #[test]
+    fn same_audio_keeps_the_file_with_more_metadata_even_if_lower_quality() {
+        // FLAC (lossless) sem tags × WAV com tags completas: o áudio é o mesmo.
+        let wav_tagged = member(2, "wav", 7);
+        let flac_bare = member(1, "flac", 1);
+        let g = finish(
+            Level::SameAudio,
+            vec![flac_bare.clone(), wav_tagged.clone()],
+        );
+        assert_eq!(g.members.iter().find(|m| m.keep).unwrap().id, wav_tagged.id);
+        // Na mesma música (gravações diferentes) a qualidade continua mandando.
+        let mp3 = member(3, "mp3", 7);
+        let g = finish(Level::SameSong, vec![mp3, flac_bare.clone()]);
+        assert_eq!(g.members.iter().find(|m| m.keep).unwrap().id, flac_bare.id);
     }
 
     #[test]

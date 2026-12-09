@@ -28,6 +28,7 @@
     key: 'music',
     energy: 'sparkle',
     signature: 'dup',
+    duplicates: 'dup',
     convert: 'convert',
     export: 'export',
     tags: 'pencil',
