@@ -38,7 +38,9 @@ impl Camelot {
     }
 
     fn parse_camelot(k: &str) -> Option<Self> {
-        let (num, letter) = k.split_at(k.len().checked_sub(1)?);
+        // Corta no último *caractere* (não byte): `B♭` tem `♭` de 3 bytes.
+        let (idx, _) = k.char_indices().next_back()?;
+        let (num, letter) = k.split_at(idx);
         let minor = match letter {
             "A" | "a" => true,
             "B" | "b" => false,
@@ -151,6 +153,15 @@ mod tests {
 
     fn c(k: &str) -> String {
         Camelot::parse(k).map(|c| c.to_string()).unwrap_or_default()
+    }
+
+    #[test]
+    fn does_not_panic_on_multibyte_suffix() {
+        // Regressão RUST-H: cortar `B♭` por byte caía no meio do `♭`.
+        assert_eq!(c("B♭"), "6B");
+        assert_eq!(c("E♭m"), "2A");
+        assert_eq!(c("♭"), "");
+        assert_eq!(c("日本語"), "");
     }
 
     #[test]
