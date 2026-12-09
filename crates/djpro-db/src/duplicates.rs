@@ -1212,7 +1212,7 @@ mod tests {
     #[test]
     fn review_clear_trashes_only_marked_tracks_and_is_undoable() {
         let mut conn = seed();
-        assert!(review_tracks(&conn).unwrap().is_empty());
+        assert_eq!(review_tracks(&conn).unwrap(), Vec::new());
         conn.execute("UPDATE track SET review = 1 WHERE id IN (1, 2)", [])
             .unwrap();
         let marked = review_tracks(&conn).unwrap();
@@ -1228,7 +1228,7 @@ mod tests {
         .unwrap()
         .unwrap();
         // Saem da lista (viram ausentes) e a ação guarda os dois caminhos.
-        assert!(review_tracks(&conn).unwrap().is_empty());
+        assert_eq!(review_tracks(&conn).unwrap(), Vec::new());
         assert_eq!(action_files(&conn, action).unwrap().len(), 2);
         assert_eq!(next_file_action(&conn, false).unwrap(), Some(action));
 
