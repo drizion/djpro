@@ -1249,11 +1249,15 @@
   }
   .alts {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+    min-width: 0;
+    max-width: 100%;
   }
   .alts .label {
     margin-right: 4px;
+    white-space: nowrap;
   }
   .detecting {
     display: inline-flex;
