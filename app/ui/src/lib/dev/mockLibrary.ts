@@ -355,7 +355,25 @@ const pending = (name: string): TrackRow[] =>
 /** Vira `true` quando a análise do som simulada termina (antes disso "Parecidas" pede a análise). */
 let timbreReady = false;
 
+/** Ausentes dispensados (`missing_dismiss`). */
+const dismissed = new Set<number>();
+
 export const mockLibrary = {
+  /** `?mock&missing=N`: marca as N últimas faixas como ausentes, para ver a lista "Ausentes". */
+  seedMissing(n: number): void {
+    for (const t of tracks.slice(-n)) t.status = 'missing';
+  },
+  missingCount(): number {
+    return tracks.filter((t) => t.status === 'missing' && !dismissed.has(t.id)).length;
+  },
+  dismissMissing(ids: number[], on: boolean): ChangeResult {
+    for (const id of ids) {
+      if (on) dismissed.add(id);
+      else dismissed.delete(id);
+    }
+    return state(null, ids);
+  },
+
   /** Simula a pasta tirada do fluxo: some das telas, mas os dados continuam guardados. */
   setExcluded(on: boolean): void {
     excluded = on;
@@ -363,7 +381,7 @@ export const mockLibrary = {
 
   query(q: TrackQuery): TrackPage {
     if (excluded) return { total: 0, rows: [] };
-    let list = tracks.filter((t) => (q.view === 'missing' ? t.status === 'missing' : t.status !== 'missing'));
+    let list = tracks.filter((t) => (q.view === 'missing' ? t.status === 'missing' && !dismissed.has(t.id) : t.status !== 'missing'));
     if (q.view === 'no-genre') list = list.filter((t) => !t.genre);
     if (q.view === 'no-bpm') list = list.filter((t) => t.bpm == null);
     if (q.view === 'dirty') list = list.filter((t) => t.dirty);

@@ -214,6 +214,20 @@ pub(crate) fn relocate_cancel(state: State<'_, AppState>) {
     }
 }
 
+/// Dispensa (ou volta a cobrar) faixas ausentes da lista "Ausentes". Não apaga nada: a faixa
+/// continua no banco e some só dessa lista; desfaz com Ctrl+Z.
+#[tauri::command]
+pub(crate) fn missing_dismiss(
+    state: State<'_, AppState>,
+    ids: Vec<TrackId>,
+    dismissed: bool,
+) -> IpcResult<ChangeResult> {
+    state.with_db(|c| {
+        let action = relocate::set_dismissed(c, &ids, dismissed, &Origin::User, now())?;
+        change_result(c, action)
+    })
+}
+
 /// Faixa que não foi religada e o porquê (`outside-sources`, `occupied`, `not-missing`).
 #[derive(Debug, Serialize)]
 pub(crate) struct SkippedDto {

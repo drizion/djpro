@@ -49,6 +49,10 @@ scan-progress = { $done } de { $total }
 scan-cancel = Parar escaneamento
 scan-canceled = Escaneamento interrompido. O que já foi lido está salvo.
 scan-unreachable = Pasta inacessível: { $path }
+scan-relocated = { $count ->
+    [one] 1 arquivo foi movido de pasta e foi religado sozinho, sem perder nota, cues nem histórico.
+   *[other] { $count } arquivos foram movidos de pasta e foram religados sozinhos, sem perder nota, cues nem histórico.
+}
 
 ## Passo 4 — resultado
 result-songs-found = { $count ->

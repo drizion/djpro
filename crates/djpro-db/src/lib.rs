@@ -75,6 +75,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/007_perfis_exportacao.sql")),
         M::up(include_str!("../migrations/008_genero_estado.sql")),
         M::up(include_str!("../migrations/009_playlists_pastas.sql")),
+        M::up(include_str!("../migrations/010_ausentes_dispensados.sql")),
     ])
 }
 

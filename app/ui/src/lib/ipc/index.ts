@@ -107,6 +107,7 @@ export type ScanReport = {
   new_or_changed: number;
   unchanged: number;
   missing: number;
+  relocated: number;
   unreadable: number;
   unreachable_sources: string[];
   canceled: boolean;
@@ -843,6 +844,7 @@ export const ipc = {
   relocateSearch: (roots: string[]) => invoke<RelocateCandidate[]>('relocate_search', { roots }),
   relocateCancel: () => invoke<void>('relocate_cancel'),
   relocateApply: (matches: [number, string][]) => invoke<RelinkResult>('relocate_apply', { matches }),
+  missingDismiss: (ids: number[], dismissed: boolean) => invoke<ChangeResult>('missing_dismiss', { ids, dismissed }),
   similarTracks: (ids: number[], weights: SimilarWeights, limit = 10) =>
     invoke<SimilarResult>('similar_tracks', { ids, weights, limit }),
   duplicatesIgnore: (key: string) => invoke<void>('duplicates_ignore', { key }),

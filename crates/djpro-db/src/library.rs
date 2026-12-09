@@ -164,8 +164,14 @@ pub fn mark_missing(tx: &Transaction<'_>, ids: &[TrackId], now: i64) -> Result<u
         "UPDATE track SET status = 'missing', updated_at = ?2 WHERE id = ?1 AND status != 'missing'",
     )?;
     let mut n = 0;
+    // Sumiu de novo depois de voltar: a dispensa anterior não vale mais.
+    let mut undismiss = tx.prepare_cached("DELETE FROM missing_dismissed WHERE track_id = ?1")?;
     for id in ids {
-        n += stmt.execute(params![id.0, now])?;
+        let changed = stmt.execute(params![id.0, now])?;
+        if changed > 0 {
+            undismiss.execute([id.0])?;
+        }
+        n += changed;
     }
     Ok(n)
 }
@@ -262,7 +268,8 @@ pub fn stats(conn: &Connection) -> Result<LibraryStats> {
         },
     )?;
     s.missing_files = conn.query_row(
-        "SELECT count(*) FROM track WHERE status = 'missing' AND source_id NOT IN (SELECT id FROM source WHERE excluded = 1)",
+        "SELECT count(*) FROM track WHERE status = 'missing' AND source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
+           AND id NOT IN (SELECT track_id FROM missing_dismissed)",
         [],
         |r| r.get(0),
     )?;

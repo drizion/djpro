@@ -159,6 +159,7 @@ pub fn run() {
             relocate::relocate_search,
             relocate::relocate_cancel,
             relocate::relocate_apply,
+            relocate::missing_dismiss,
             signature::signature_status,
             conversion::convert_preview,
             conversion::convert_start,

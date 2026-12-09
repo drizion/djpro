@@ -8,6 +8,7 @@
 //! | entidade | campo       | valores |
 //! |----------|-------------|---------|
 //! | `track`  | `location`  | `"<fonte>\|<caminho relativo>"` antes / depois |
+//! | `track`  | `missing_dismissed` | `1` dispensada / `0` cobrada, antes / depois |
 //! | `track`  | `status`    | `ok`, `missing`, `to_review` antes / depois (troca de raiz) |
 //! | `source` | `root_path` | raiz antes / depois |
 
@@ -143,7 +144,10 @@ pub enum Skipped {
 }
 
 /// Uma faixa "limpa": só dados de escaneamento, sem nota, edição, cue nem histórico.
-fn pristine(tx: &Transaction<'_>, id: i64) -> Result<bool> {
+///
+/// `ignore_rating`: a nota que veio da tag do arquivo (faixa recém-descoberta) não conta como
+/// dado do usuário.
+fn pristine(tx: &Transaction<'_>, id: i64, ignore_rating: bool) -> Result<bool> {
     let dirty: (i64, i64) =
         tx.query_row("SELECT dirty, rating FROM track WHERE id = ?1", [id], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -155,7 +159,7 @@ fn pristine(tx: &Transaction<'_>, id: i64) -> Result<bool> {
         [id],
         |r| r.get(0),
     )?;
-    Ok(dirty.0 == 0 && dirty.1 == 0 && !used)
+    Ok(dirty.0 == 0 && (ignore_rating || dirty.1 == 0) && !used)
 }
 
 /// Resultado de [`relink`]: a ação (se algo foi religado) e o que ficou de fora.
@@ -169,6 +173,35 @@ pub fn relink(
     matches: &[(TrackId, PathBuf)],
     origin: &Origin,
     now: i64,
+) -> Result<RelinkOutcome> {
+    relink_inner(conn, matches, origin, now, None, "history-relink")
+}
+
+/// Religação automática de arquivos movidos, logo após um escaneamento: o arquivo novo
+/// (`id > after_id`) ainda é só dado de escaneamento e cede o lugar à faixa antiga.
+pub fn relink_moved(
+    conn: &mut Connection,
+    matches: &[(TrackId, PathBuf)],
+    after_id: i64,
+    now: i64,
+) -> Result<RelinkOutcome> {
+    relink_inner(
+        conn,
+        matches,
+        &Origin::External,
+        now,
+        Some(after_id),
+        "history-relink-auto",
+    )
+}
+
+fn relink_inner(
+    conn: &mut Connection,
+    matches: &[(TrackId, PathBuf)],
+    origin: &Origin,
+    now: i64,
+    fresh_after: Option<i64>,
+    description_key: &'static str,
 ) -> Result<RelinkOutcome> {
     let roots = source_roots(conn)?;
     let tx = conn.transaction()?;
@@ -198,7 +231,8 @@ pub fn relink(
             )
             .optional()?;
         if let Some(other) = occupant {
-            if pristine(&tx, other)? {
+            let fresh = fresh_after.is_some_and(|after| other > after);
+            if pristine(&tx, other, fresh)? {
                 tx.execute("DELETE FROM track WHERE id = ?1", [other])?;
             } else {
                 skipped.push((*id, Skipped::Occupied));
@@ -244,7 +278,7 @@ pub fn relink(
         &NewAction {
             kind: ActionKind::Config,
             origin,
-            description_key: "history-relink",
+            description_key,
             description_args_json: Some(&args),
             screen: Some("relocate"),
             at_unix: now,
@@ -255,12 +289,121 @@ pub fn relink(
     Ok((
         Some(ActionSummary {
             id: action,
-            description_key: "history-relink".into(),
+            description_key: description_key.into(),
             args_json: Some(args),
             tracks: done,
         }),
         skipped,
     ))
+}
+
+/// Faixa descoberta no último escaneamento, candidata a ser um arquivo ausente que foi movido.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FreshTrack {
+    pub id: TrackId,
+    pub path: PathBuf,
+    pub file_size: i64,
+    pub quick_hash: String,
+}
+
+/// Maior id de faixa: marca o que já existia antes de um escaneamento.
+pub fn last_track_id(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("SELECT coalesce(max(id), 0) FROM track", [], |r| r.get(0))?)
+}
+
+/// Faixas `ok` criadas depois de `after_id` (ids novos), com o caminho completo.
+pub fn fresh_tracks(conn: &Connection, after_id: i64) -> Result<Vec<FreshTrack>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, s.root_path, t.rel_path, t.file_size, t.quick_hash
+         FROM track t JOIN source s ON s.id = t.source_id
+         WHERE t.status = 'ok' AND t.id > ?1 AND t.quick_hash IS NOT NULL
+           AND t.file_size IS NOT NULL AND s.excluded = 0",
+    )?;
+    let rows = stmt.query_map([after_id], |r| {
+        let root: String = r.get(1)?;
+        let rel: String = r.get(2)?;
+        Ok(FreshTrack {
+            id: TrackId(r.get(0)?),
+            path: Path::new(&root).join(rel),
+            file_size: r.get(3)?,
+            quick_hash: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Campo do histórico de "dispensar ausentes" (entidade `track`): `"1"` dispensada, vazio não.
+pub const DISMISS_FIELD: &str = "missing_dismissed";
+
+/// Dispensa (ou, com `dismissed = false`, volta a cobrar) faixas ausentes da lista "Ausentes".
+/// Só mexe em faixas `missing`. Uma ação do histórico; `None` se nada mudou.
+pub fn set_dismissed(
+    conn: &mut Connection,
+    ids: &[TrackId],
+    dismissed: bool,
+    origin: &Origin,
+    now: i64,
+) -> Result<Option<ActionSummary>> {
+    let tx = conn.transaction()?;
+    let (mut changes, mut done) = (Vec::new(), Vec::new());
+    for id in ids {
+        let missing: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM track WHERE id = ?1 AND status = 'missing')",
+            [id.0],
+            |r| r.get(0),
+        )?;
+        if !missing {
+            continue;
+        }
+        let rows = if dismissed {
+            tx.execute(
+                "INSERT OR IGNORE INTO missing_dismissed (track_id, at) VALUES (?1, ?2)",
+                params![id.0, now],
+            )?
+        } else {
+            tx.execute("DELETE FROM missing_dismissed WHERE track_id = ?1", [id.0])?
+        };
+        if rows == 0 {
+            continue;
+        }
+        let (old, new) = if dismissed { ("0", "1") } else { ("1", "0") };
+        changes.push(Change {
+            entity: Entity::Track,
+            entity_id: id.0,
+            field: DISMISS_FIELD.into(),
+            old_value: Some(old.into()),
+            new_value: Some(new.into()),
+        });
+        done.push(*id);
+    }
+    if done.is_empty() {
+        return Ok(None);
+    }
+    let args = format!(r#"{{"count":{}}}"#, done.len());
+    let key = if dismissed {
+        "history-missing-dismiss"
+    } else {
+        "history-missing-restore"
+    };
+    let action = record_in(
+        &tx,
+        &NewAction {
+            kind: ActionKind::Config,
+            origin,
+            description_key: key,
+            description_args_json: Some(&args),
+            screen: Some("library"),
+            at_unix: now,
+        },
+        &changes,
+    )?;
+    tx.commit()?;
+    Ok(Some(ActionSummary {
+        id: action,
+        description_key: key.into(),
+        args_json: Some(args),
+        tracks: done,
+    }))
 }
 
 /// Nova situação de uma faixa depois de trocar a raiz da fonte.
@@ -392,6 +535,16 @@ pub(crate) fn replay_change(
                 )?;
             }
         }
+        ("track", DISMISS_FIELD) => {
+            if target == Some("1") {
+                tx.execute(
+                    "INSERT OR IGNORE INTO missing_dismissed (track_id, at) VALUES (?1, ?2)",
+                    params![id, now],
+                )?;
+            } else {
+                tx.execute("DELETE FROM missing_dismissed WHERE track_id = ?1", [id])?;
+            }
+        }
         ("track", "status") => {
             tx.execute(
                 "UPDATE track SET status = ?1, updated_at = ?2 WHERE id = ?3",
@@ -447,6 +600,35 @@ mod tests {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn dismissing_missing_hides_from_count_and_undoes() {
+        let (mut conn, _) = seed();
+        assert_eq!(crate::library::stats(&conn).unwrap().missing_files, 1);
+        // Faixa que não está ausente não é dispensada.
+        assert!(
+            set_dismissed(&mut conn, &[TrackId(2)], true, &Origin::User, 5)
+                .unwrap()
+                .is_none()
+        );
+        let a = set_dismissed(&mut conn, &[TrackId(1)], true, &Origin::User, 5)
+            .unwrap()
+            .unwrap();
+        assert_eq!(a.description_key, "history-missing-dismiss");
+        assert_eq!(crate::library::stats(&conn).unwrap().missing_files, 0);
+
+        undo(&mut conn, 6).unwrap().unwrap();
+        assert_eq!(crate::library::stats(&conn).unwrap().missing_files, 1);
+        redo(&mut conn, 7).unwrap().unwrap();
+        assert_eq!(crate::library::stats(&conn).unwrap().missing_files, 0);
+
+        // Voltou e sumiu de novo: volta a ser cobrada.
+        let tx = conn.transaction().unwrap();
+        upsert_scanned(&tx, 1, &[track("antigo/a.wav", "ha")], 8).unwrap();
+        mark_missing(&tx, &[TrackId(1)], 9).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(crate::library::stats(&conn).unwrap().missing_files, 1);
     }
 
     #[test]

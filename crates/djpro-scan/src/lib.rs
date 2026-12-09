@@ -59,6 +59,8 @@ pub struct ScanReport {
     pub new_or_changed: u64,
     pub unchanged: u64,
     pub missing: u64,
+    /// Arquivos movidos dentro das pastas da biblioteca, religados sozinhos (spec §7.8).
+    pub relocated: u64,
     pub unreadable: u64,
     /// Pastas de origem que não existem no disco (precisam ser reconectadas, spec §5.3).
     pub unreachable_sources: Vec<PathBuf>,
@@ -81,6 +83,7 @@ pub fn scan_workspace(
     cancel: &CancelToken,
 ) -> Result<ScanReport> {
     let started = Instant::now();
+    let last_id_before = djpro_db::relocate::last_track_id(conn)?;
     let mut report = ScanReport::default();
     for source in &ws.config.sources {
         let root = ws.resolve_source(source);
@@ -93,6 +96,11 @@ pub fn scan_workspace(
         if report.canceled {
             break;
         }
+    }
+    if !report.canceled {
+        report.relocated =
+            relocate::auto_relocate(conn, last_id_before, jiff::Timestamp::now().as_second())?
+                as u64;
     }
     report.elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     sink.report(JobProgress {
