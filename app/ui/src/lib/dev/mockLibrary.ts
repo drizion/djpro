@@ -773,11 +773,16 @@ export const mockLibrary = {
         keep,
       };
     };
+    const withConvertible = (g: Omit<DupGroup, 'convertible'>): DupGroup => ({
+      ...g,
+      convertible: (g.level === 'same-song' || g.level === 'same-audio') && new Set(g.members.map((m) => m.format)).size > 1,
+    });
     const all: DupGroup[] = [
       { key: 'identical:1,2', level: 'identical' as const, members: [member(1, true), member(2, false)], recoverable_bytes: 30_200_000 },
       { key: 'same-audio:6,7,8', level: 'same-audio' as const, members: [member(6, true), member(7, false), member(8, false)], recoverable_bytes: 61_300_000 },
+      { key: 'same-song:9,10,11', level: 'same-song' as const, members: [member(9, true), member(10, false), member(11, false)], recoverable_bytes: 60_200_000 },
       { key: 'version:3,4,5', level: 'version' as const, members: [member(3, true), member(4, false), member(5, false)], recoverable_bytes: 60_900_000 },
-    ].filter((g) => !dupGone.has(g.key));
+    ].map(withConvertible).filter((g) => !dupGone.has(g.key));
     const auto = all.filter((g) => g.level === 'identical' || g.level === 'same-audio');
     return {
       groups: all,
@@ -791,6 +796,24 @@ export const mockLibrary = {
     };
   },
   /** Resolve em massa os grupos de áudio igual (simulado); devolve o resumo do fim. */
+  /** Conversão para MP3 320 simulada: resolve os grupos pedidos. */
+  dupConvert(keys: string[]): DupBulkDone {
+    const groups = mockLibrary.duplicates().groups.filter((g) => keys.includes(g.key));
+    for (const g of groups) dupGone.add(g.key);
+    const st = state(null, []);
+    return {
+      groups: groups.length,
+      resolved: groups.length,
+      trashed: groups.reduce((n, g) => n + g.members.length, 0),
+      converted: groups.length,
+      bytes_freed: groups.reduce((n, g) => n + g.recoverable_bytes, 0),
+      skipped: [],
+      failed: [],
+      canceled: false,
+      can_undo: st.can_undo,
+      can_redo: st.can_redo,
+    };
+  },
   dupApplyAuto(): DupBulkDone {
     const auto = mockLibrary.duplicates().groups.filter((g) => g.level === 'identical' || g.level === 'same-audio');
     for (const g of auto) dupGone.add(g.key);
@@ -799,6 +822,7 @@ export const mockLibrary = {
       groups: auto.length,
       resolved: auto.length,
       trashed: auto.reduce((n, g) => n + g.members.length - 1, 0),
+      converted: 0,
       bytes_freed: auto.reduce((n, g) => n + g.recoverable_bytes, 0),
       skipped: [],
       failed: [],

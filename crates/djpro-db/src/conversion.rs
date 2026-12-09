@@ -89,10 +89,37 @@ pub fn estimated_mp3_bytes(c: &Candidate) -> i64 {
 /// Um MP3 criado, pronto para entrar na biblioteca.
 #[derive(Debug, Clone)]
 pub struct Created {
+    /// A faixa de onde o áudio foi convertido (`derived_from`).
     pub original: TrackId,
+    /// De quem copiar os metadados (normalmente `original`; nas duplicatas, quem tem mais).
+    pub meta_from: TrackId,
+    /// Outras faixas, em ordem, que preenchem o que `meta_from` não tem (só campos vazios).
+    pub fill_from: Vec<TrackId>,
     pub source_id: i64,
     pub scanned: ScannedTrack,
     pub path: PathBuf,
+}
+
+/// Completa os campos vazios da faixa `id` com os de `other` (o que já tem valor não muda).
+fn fill_empty(tx: &rusqlite::Transaction<'_>, id: i64, other: TrackId) -> Result<()> {
+    tx.execute(
+        "UPDATE track SET
+            title = coalesce(track.title, o.title), artist = coalesce(track.artist, o.artist),
+            album = coalesce(track.album, o.album), version = coalesce(track.version, o.version),
+            label = coalesce(track.label, o.label), year = coalesce(track.year, o.year),
+            comment = coalesce(track.comment, o.comment),
+            genre_state = CASE WHEN track.genre_id IS NULL AND o.genre_id IS NOT NULL
+                               THEN o.genre_state ELSE track.genre_state END,
+            genre_id = coalesce(track.genre_id, o.genre_id),
+            rating = CASE WHEN track.rating = 0 THEN o.rating ELSE track.rating END,
+            bpm = coalesce(track.bpm, o.bpm), musical_key = coalesce(track.musical_key, o.musical_key),
+            energy = coalesce(track.energy, o.energy), lufs = coalesce(track.lufs, o.lufs),
+            artwork_id = coalesce(track.artwork_id, o.artwork_id)
+         FROM (SELECT * FROM track WHERE id = ?2) AS o
+         WHERE track.id = ?1",
+        params![id, other.0],
+    )?;
+    Ok(())
 }
 
 /// Registra os MP3 criados: faixas novas (`derived_from` + metadados copiados da original) e
@@ -123,10 +150,13 @@ pub fn record_created(
                 label = o.label, year = o.year, comment = o.comment, genre_id = o.genre_id,
                 genre_state = o.genre_state, rating = o.rating, bpm = o.bpm, musical_key = o.musical_key,
                 energy = o.energy, lufs = o.lufs, artwork_id = o.artwork_id
-             FROM (SELECT * FROM track WHERE id = ?2) AS o
+             FROM (SELECT * FROM track WHERE id = ?3) AS o
              WHERE track.id = ?1",
-            params![id, it.original.0],
+            params![id, it.original.0, it.meta_from.0],
         )?;
+        for other in &it.fill_from {
+            fill_empty(&tx, id, *other)?;
+        }
         new_ids.push(TrackId(id));
         changes.push(Change {
             entity: Entity::Track,
@@ -234,6 +264,8 @@ mod tests {
         let (cands, _) = candidates(&conn, &["wav".into()], None).unwrap();
         let created = Created {
             original: cands[0].id,
+            meta_from: cands[0].id,
+            fill_from: Vec::new(),
             source_id: src,
             scanned: ScannedTrack {
                 rel_path: "a.mp3".into(),

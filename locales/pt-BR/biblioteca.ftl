@@ -255,6 +255,41 @@ dup-bulk-failed = { $count ->
     [one] 1 arquivo não foi mexido (mudou ou não pôde ser lido).
    *[other] { $count } arquivos não foram mexidos (mudaram ou não puderam ser lidos).
 }
+dup-convert-title = Converter para MP3 320 e manter só ele
+dup-convert-summary = { $groups ->
+    [one] 1 grupo
+   *[other] { $groups } grupos
+} da mesma música em mais de um formato · { $files ->
+    [one] 1 arquivo vai
+   *[other] { $files } arquivos vão
+} para a lixeira
+dup-convert-explain = Para cada grupo: o arquivo de melhor qualidade (ou o que você marcou) vira um MP3 320 CBR em ID3v2.3, pronto para o XDJ, com os metadados juntados (a base é o arquivo que tem mais; os outros só completam o que falta). Se o grupo já tem um MP3 320, ele fica, sem converter. O original e as outras cópias vão para a lixeira, mas só depois que o MP3 novo for conferido inteiro.
+dup-convert-button = Converter todas
+dup-convert-one = Converter para MP3 320
+dup-convert-confirm-all = Converter { $groups ->
+    [one] 1 grupo
+   *[other] { $groups } grupos
+} e mandar { $files ->
+    [one] 1 arquivo
+   *[other] { $files } arquivos
+} para a lixeira?
+dup-convert-confirm-note = A conversão para MP3 perde qualidade: o original sem perdas também vai para a lixeira. Dá para desfazer com Ctrl+Z.
+dup-convert-confirm-one = Gerar o MP3 320 a partir de { $format }, juntar os metadados e mandar { $count ->
+    [one] 1 arquivo
+   *[other] { $count } arquivos
+} para a lixeira?
+dup-convert-apply = Convertendo e juntando metadados…
+dup-convert-done = { $converted ->
+    [one] 1 MP3 320 criado
+   *[other] { $converted } MP3 320 criados
+}, { $count ->
+    [one] 1 arquivo foi
+   *[other] { $count } arquivos foram
+} para a lixeira
+dup-convert-skipped = { $count ->
+    [one] 1 grupo ficou para você decidir (arquivo de origem com defeito, nome já ocupado ou falha ao converter).
+   *[other] { $count } grupos ficaram para você decidir (arquivo de origem com defeito, nome já ocupado ou falha ao converter).
+}
 dup-sig-title = Assinatura das faixas
 dup-sig-progress = { $done } de { $total } faixas analisadas
 dup-sig-explain = Analisar o áudio permite achar a mesma música em outros formatos (WAV e MP3, por exemplo) e as faixas que soam parecido.

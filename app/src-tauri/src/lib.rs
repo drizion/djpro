@@ -14,6 +14,7 @@ mod cues;
 mod device_import;
 mod duplicates;
 mod duplicates_bulk;
+mod duplicates_convert;
 mod energy;
 mod error;
 mod export;
@@ -145,6 +146,7 @@ pub fn run() {
             duplicates::duplicates_resolve,
             duplicates_bulk::duplicates_apply_auto,
             duplicates_bulk::duplicates_apply_cancel,
+            duplicates_convert::duplicates_convert_start,
             manifest::manifest_export,
             manifest::manifest_preview,
             manifest::manifest_import,
