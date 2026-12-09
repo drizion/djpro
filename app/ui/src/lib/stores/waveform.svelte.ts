@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import { ipc, isIpcError, type Cue, type CueResult } from '../ipc';
 import { DEFAULT_LOOP_BEATS, loopDigits, loopMs, planFirstBeat, snapToBeat, stepLoop, wrapLoop } from '../beatgrid';
 import { formatTime, type Waveform } from '../waveform';
-import { lib, onBpmFinished, onRowsChanged, onTagsWritten } from './library.svelte';
+import { lib, onBpmFinished, onRowsChanged, onTagsWriting, onTagsWritten } from './library.svelte';
 import { toast } from './toast.svelte';
 
 export const ZOOM_MIN = 2;
@@ -129,7 +129,7 @@ export function pause(): void {
 function reopenAfterWrite(): void {
   const el = audio;
   const id = wave.trackId;
-  if (!el || id === null) return;
+  if (!el || id === null || el.src.startsWith('blob:')) return; // da RAM: não depende do arquivo
   const wasPlaying = playback.playing;
   const from = el.currentTime > 0 ? el.currentTime : wave.position / 1000;
   void ipc.trackAudioUrl(id).then((url) => {
@@ -144,6 +144,34 @@ function reopenAfterWrite(): void {
   });
 }
 onTagsWritten(reopenAfterWrite);
+
+/** Faixas maiores que isto continuam em streaming (e dependem de `reopenAfterWrite`). */
+const MAX_RAM_BYTES = 256 * 1024 * 1024;
+
+/**
+ * Antes de gravar tags, passa a faixa que está no player para a memória: o `<audio>` deixa de
+ * ler do arquivo, então a troca do arquivo durante a gravação não interrompe o som (spec §13.5).
+ * Continua do mesmo ponto, tocando se estava tocando.
+ */
+async function detachFromFile(): Promise<void> {
+  const el = audio;
+  if (!el || el.src.startsWith('blob:') || !el.src) return;
+  try {
+    const res = await fetch(el.src);
+    const blob = await res.blob();
+    if (el !== audio || !res.ok || blob.size === 0 || blob.size > MAX_RAM_BYTES) return;
+    const from = el.currentTime;
+    const wasPlaying = playback.playing;
+    const url = URL.createObjectURL(blob);
+    el.src = url;
+    ramUrl = url;
+    el.currentTime = from;
+    if (wasPlaying) await el.play().catch(() => undefined);
+  } catch {
+    // Sem a cópia em memória cai em `reopenAfterWrite`.
+  }
+}
+onTagsWriting(detachFromFile);
 
 const MAX_RETRIES = 3;
 let retries = 0;
@@ -184,7 +212,16 @@ function openAudio(url: string): HTMLAudioElement {
   return el;
 }
 
+/** Endereço `blob:` da faixa em memória (liberado ao trocar de player). */
+let ramUrl: string | null = null;
+
+function freeRam(): void {
+  if (ramUrl) URL.revokeObjectURL(ramUrl);
+  ramUrl = null;
+}
+
 function stopPlayback(): void {
+  freeRam();
   pause();
   if (audio) {
     audio.removeAttribute('src');
@@ -204,6 +241,7 @@ export async function togglePlay(): Promise<void> {
       const url = await ipc.trackAudioUrl(id);
       if (id !== wave.trackId) return; // trocou de faixa enquanto preparava
       if (url) {
+        freeRam();
         audio = openAudio(url);
         retries = 0;
       }

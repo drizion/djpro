@@ -421,6 +421,14 @@ export function setAutoWrite(on: boolean): void {
   else clearTimeout(autoTimer);
 }
 
+const tagsWritingListeners = new Set<() => Promise<void>>();
+
+/** Roda (e espera) antes de gravar tags: o player se solta do arquivo que vai ser trocado. */
+export function onTagsWriting(fn: () => Promise<void>): () => void {
+  tagsWritingListeners.add(fn);
+  return () => tagsWritingListeners.delete(fn);
+}
+
 const tagsWrittenListeners = new Set<() => void>();
 
 /**
@@ -440,6 +448,7 @@ export async function writeTags(ids?: number[]): Promise<void> {
   lib.writeProgress = null;
   const off = await onTagsProgress((p) => (lib.writeProgress = p));
   try {
+    await Promise.all([...tagsWritingListeners].map((fn) => fn()));
     const report: WriteReport = await ipc.tagsWrite(ids);
     finishTags(report);
     patchRows(report.rows);
