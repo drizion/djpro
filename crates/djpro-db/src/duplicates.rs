@@ -70,7 +70,7 @@ pub struct Member {
     #[serde(skip)]
     created_at: i64,
     #[serde(skip)]
-    file_hash: Option<String>,
+    pub file_hash: Option<String>,
     #[serde(skip)]
     audio_hash: Option<String>,
     #[serde(skip)]
@@ -134,6 +134,20 @@ pub fn state_key(conn: &Connection) -> Result<String> {
     )?)
 }
 
+/// Grava o hash completo de uma faixa (quando o arquivo lido não bate com o hash guardado, o
+/// guardado estava velho: com o valor novo a faixa sai do grupo de idênticas em vez de ficar
+/// presa nele).
+pub fn store_file_hash(conn: &Connection, id: TrackId, hash: &str, now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO track_signature (track_id, module_version, file_hash, file_hash_at, computed_at)
+         VALUES (?1, 'none', ?2, ?3, ?3)
+         ON CONFLICT (track_id) DO UPDATE SET file_hash = excluded.file_hash,
+            file_hash_at = excluded.file_hash_at",
+        params![id.0, hash, now],
+    )?;
+    Ok(())
+}
+
 /// Calcula (ou atualiza) o hash completo dos candidatos a duplicata idêntica: arquivos que já
 /// compartilham tamanho e hash rápido. `hasher` lê o arquivo inteiro. Arquivos ilegíveis são
 /// ignorados. Devolve quantos hashes foram calculados.
@@ -163,13 +177,7 @@ pub fn ensure_file_hashes(
     for (id, root, rel) in todo {
         match hasher(&Path::new(&root).join(&rel)) {
             Ok(hash) => {
-                conn.execute(
-                    "INSERT INTO track_signature (track_id, module_version, file_hash, file_hash_at, computed_at)
-                     VALUES (?1, 'none', ?2, ?3, ?3)
-                     ON CONFLICT (track_id) DO UPDATE SET file_hash = excluded.file_hash,
-                        file_hash_at = excluded.file_hash_at",
-                    params![id, hash, now],
-                )?;
+                store_file_hash(conn, TrackId(id), &hash, now)?;
                 done += 1;
             }
             Err(e) => tracing::warn!(faixa = id, erro = %e, "não foi possível calcular o hash"),
@@ -1114,6 +1122,26 @@ mod tests {
                 .unwrap()
                 .iter()
                 .any(|g| g.key == key)
+        );
+    }
+
+    #[test]
+    fn a_stale_hash_rewritten_with_the_real_one_leaves_the_identical_group() {
+        let conn = seed();
+        ensure_file_hashes(&conn, 5, &fake_hash).unwrap();
+        let group = find_groups(&conn, &no_fp)
+            .unwrap()
+            .into_iter()
+            .find(|g| g.level == Level::Identical)
+            .unwrap();
+        // O arquivo lido na resolução não bate com o hash guardado de uma das cópias.
+        store_file_hash(&conn, group.members[1].id, "outro-conteudo", 9).unwrap();
+        assert!(
+            find_groups(&conn, &no_fp)
+                .unwrap()
+                .iter()
+                .all(|g| g.level != Level::Identical || g.key != group.key),
+            "o grupo desfeito não pode continuar preso"
         );
     }
 

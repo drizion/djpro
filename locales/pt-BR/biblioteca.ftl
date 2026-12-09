@@ -206,6 +206,10 @@ dup-failed = { $count ->
     [one] 1 arquivo não pôde ser movido
    *[other] { $count } arquivos não puderam ser movidos
 }
+dup-changed = { $count ->
+    [one] 1 arquivo não era mais cópia (mudou desde a busca) e ficou de fora. A lista foi atualizada.
+   *[other] { $count } arquivos não eram mais cópias (mudaram desde a busca) e ficaram de fora. A lista foi atualizada.
+}
 dup-ignored = Grupo ignorado
 dup-confirm = Mandar { $count ->
     [one] 1 arquivo

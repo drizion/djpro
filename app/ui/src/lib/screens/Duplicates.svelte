@@ -190,10 +190,15 @@
     try {
       const r = await ipc.duplicatesResolve(g.key, keepOf(g));
       if (r.trashed) toast(t('dup-resolved', { count: r.trashed }), 'info');
-      if (r.failed.length) toast(t('dup-failed', { count: r.failed.length }), 'error');
+      const changed = r.failed.filter((f) => f.code === 'changed').length;
+      const other = r.failed.length - changed;
+      if (changed) toast(t('dup-changed', { count: changed }), 'info');
+      if (other) toast(t('dup-failed', { count: other }), 'error');
       await Promise.all([load(), refreshSidebar()]);
     } catch (e) {
       toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
+      // Falhou (ex.: o arquivo foi apagado à mão): atualiza a lista para tirar o que sumiu.
+      await Promise.all([load(), refreshSidebar()]);
     } finally {
       busy = null;
     }

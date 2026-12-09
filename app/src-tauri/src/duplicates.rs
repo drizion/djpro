@@ -60,6 +60,26 @@ pub(crate) struct AutoSummary {
     bytes: i64,
 }
 
+/// Marca como ausentes as faixas dos grupos cujo arquivo não existe mais (apagado ou movido à
+/// mão), para que deixem de aparecer. Devolve quantas eram.
+pub(crate) fn drop_missing(conn: &mut rusqlite::Connection, groups: &[Group]) -> IpcResult<usize> {
+    let gone: Vec<TrackId> = groups
+        .iter()
+        .flat_map(|g| g.members.iter())
+        .filter(|m| !m.path.exists())
+        .map(|m| m.id)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if gone.is_empty() {
+        return Ok(0);
+    }
+    let tx = conn.transaction().map_err(djpro_db::Error::from)?;
+    let n = djpro_db::library::mark_missing(&tx, &gone, now())?;
+    tx.commit().map_err(djpro_db::Error::from)?;
+    Ok(n)
+}
+
 /// Procura duplicatas em todas as fontes. Confirma as idênticas lendo os arquivos inteiros
 /// (só os candidatos), por isso roda fora da thread da interface.
 #[tauri::command]
@@ -72,8 +92,20 @@ pub(crate) async fn duplicates_list(app: AppHandle) -> IpcResult<DuplicatesDto> 
         // Conexão própria: a leitura dos arquivos e a comparação das fingerprints podem levar
         // minutos num pendrive, e a conexão da interface não pode ficar presa esse tempo todo
         // (os comandos da janela esperam por ela na thread principal e a janela congela).
-        let c = djpro_db::open(&ws.cache_dir())?;
+        let mut c = djpro_db::open(&ws.cache_dir())?;
         duplicates::ensure_file_hashes(&c, now(), &djpro_scan::full_hash)?;
+        // Arquivo apagado ou movido à mão: sai da lista (a faixa vira "ausente") e a busca
+        // refaz, já que um grupo pode ter ficado com um membro só.
+        let mut missing = true;
+        for _ in 0..2 {
+            if !missing {
+                break;
+            }
+            missing = duplicates::find_groups(&c, &SIMILAR)
+                .map_err(IpcError::from)
+                .and_then(|g| drop_missing(&mut c, &g))?
+                > 0;
+        }
         // Nada mudou desde a última busca: devolve o resultado guardado sem comparar tudo de novo.
         let key = format!(
             "{}|{}",
@@ -205,28 +237,47 @@ pub(crate) async fn duplicates_resolve(
         let state = app.state::<AppState>();
         // Conexão própria para a busca (ver `duplicates_list`); o cadeado da interface só é
         // tomado, por pouco tempo, para registrar o resultado.
-        let group = djpro_db::open(&ws.cache_dir())
-            .map_err(IpcError::from)
-            .and_then(|c| duplicates::find_groups(&c, &SIMILAR).map_err(IpcError::from))?
+        let mut own = djpro_db::open(&ws.cache_dir())?;
+        let group = duplicates::find_groups(&own, &SIMILAR)?
             .into_iter()
             .find(|g| g.key == key)
             .ok_or_else(|| IpcError::not_found("grupo não encontrado"))?;
+        // Arquivos que já não existem (apagados à mão) saem do grupo e da lista.
+        drop_missing(&mut own, std::slice::from_ref(&group))?;
         let kept = group
             .members
             .iter()
             .find(|m| m.id == keep)
             .ok_or_else(|| IpcError::not_found("faixa mantida fora do grupo"))?;
+        if !kept.path.exists() {
+            return Err(IpcError::not_found("o arquivo mantido não existe mais"));
+        }
         let kept_id = identity(group.level, &kept.path)
             .transpose()
             .map_err(|detail| IpcError { code: "io", detail })?;
 
         let mut trashed: Vec<(TrackId, PathBuf)> = Vec::new();
         let mut failed = Vec::new();
-        for m in group.members.iter().filter(|m| m.id != keep) {
+        // O hash guardado do mantido estava velho: grava o real para o grupo se desfazer.
+        if let (Level::Identical, Some(h)) = (group.level, &kept_id)
+            && kept.file_hash.as_ref() != Some(h)
+        {
+            duplicates::store_file_hash(&own, kept.id, h, now())?;
+        }
+        for m in group
+            .members
+            .iter()
+            .filter(|m| m.id != keep && m.path.exists())
+        {
             if let Some(h) = &kept_id {
                 match identity(group.level, &m.path) {
                     Some(Ok(x)) if &x == h => {}
-                    Some(Ok(_)) => {
+                    Some(Ok(x)) => {
+                        // Não é cópia (o arquivo mudou depois do hash guardado): grava o hash
+                        // real, e ele sai do grupo em vez de ficar preso nele para sempre.
+                        if group.level == Level::Identical {
+                            duplicates::store_file_hash(&own, m.id, &x, now())?;
+                        }
                         failed.push(fail(m.id, "changed", &"conteúdo diferente"));
                         continue;
                     }
