@@ -399,6 +399,8 @@ export type TrainNeighbor = {
   /** 0 a 1. */
   similarity: number;
 };
+/** Probabilidades do modelo para uma faixa (painel da Biblioteca). */
+export type GenreOdds = { ready: boolean; analyzed: boolean; guess: GenreGuess | null };
 export type TrainCard = { guess: GenreGuess | null; neighbors: TrainNeighbor[] };
 
 export type ReviewGroup = {
@@ -897,6 +899,8 @@ export const ipc = {
     invoke<TrainItem[]>('genre_train_queue', { exclude, focus: focus ?? null }),
   /** Palpite e as 3 confirmadas mais parecidas ("por quê"). */
   genreTrainCard: (id: number) => invoke<TrainCard>('genre_train_card', { id }),
+  /** Palpite com porcentagens, mesmo quando concorda com o gênero atual. */
+  genreOdds: (id: number) => invoke<GenreOdds>('genre_odds', { id }),
   /** "Tirar esta faixa do treino": o gênero deixa de ser confirmado, sem trocar. */
   genreUntrain: (ids: number[]) => invoke<ChangeResult>('genre_untrain', { ids }),
   /** "Esquecer o treino deste gênero". */

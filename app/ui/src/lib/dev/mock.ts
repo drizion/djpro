@@ -726,6 +726,8 @@ export function installMockBackend(): void {
           return mockLibrary.trainQueue((a.exclude as number[]) ?? [], (a.focus as [string, string] | null) ?? null);
         case 'genre_train_card':
           return mockLibrary.trainCard(Number(a.id));
+        case 'genre_odds':
+          return mockLibrary.genreOdds(Number(a.id));
         case 'genre_untrain':
           return mockLibrary.untrain(a.ids as number[]);
         case 'genre_forget':

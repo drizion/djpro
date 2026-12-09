@@ -652,6 +652,52 @@ pub(crate) fn genre_train_card(state: State<'_, AppState>, id: TrackId) -> IpcRe
     })
 }
 
+/// As probabilidades do modelo para uma faixa, para o painel da Biblioteca (spec §11.2.2).
+#[derive(Debug, Serialize)]
+pub(crate) struct GenreOdds {
+    /// Há modelo (confirmadas o bastante em gêneros diferentes).
+    ready: bool,
+    /// A faixa já tem timbre analisado (sem ele o app não opina).
+    analyzed: bool,
+    guess: Option<GuessDto>,
+}
+
+/// Palpite com porcentagens para uma faixa, mesmo quando concorda com o gênero atual (aí não há
+/// sugestão guardada). Usa o modelo guardado e só o treina se ainda não houve treino na sessão.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+pub(crate) fn genre_odds(state: State<'_, AppState>, id: TrackId) -> IpcResult<GenreOdds> {
+    state.with_db(|c| {
+        let trained = cached_or_fit(&state, c)?;
+        let Some(model) = &trained.model else {
+            return Ok(GenreOdds {
+                ready: false,
+                analyzed: false,
+                guess: None,
+            });
+        };
+        let (Some(bytes), Some(row)) = (
+            djpro_db::timbre::vector_of(c, id, TIMBRE_VERSION)?,
+            query::tracks_by_ids(c, &[id])?.into_iter().next(),
+        ) else {
+            return Ok(GenreOdds {
+                ready: true,
+                analyzed: false,
+                guess: None,
+            });
+        };
+        let rejected = rejected_set(c)?;
+        let guess = model
+            .guess(&timbre::decode(&bytes), row.bpm)
+            .and_then(|g| visible(&trained, &g, &rejected, id.0));
+        Ok(GenreOdds {
+            ready: true,
+            analyzed: true,
+            guess,
+        })
+    })
+}
+
 /// "Tirar esta faixa do treino": o gênero dela deixa de ser confirmado, sem mudar de gênero.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)] // o Tauri entrega os argumentos por valor

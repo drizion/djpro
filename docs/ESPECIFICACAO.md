@@ -862,6 +862,7 @@ Regras:
 
 - **Nada muda sozinho.** O módulo nunca troca nem apaga um gênero existente; só mostra uma **troca sugerida** ("Eletrônica → Funk, 91%") que o DJ aceita ou recusa.
 - **Corrigir é o sinal mais forte.** Quando o DJ troca um gênero que era "do arquivo" ou sugerido, o novo gênero é confirmado **e** o antigo vira evidência negativa para aquela faixa (não é sugerido de novo para ela).
+- **Probabilidades no inspetor da Biblioteca.** Com uma faixa de gênero ainda não confirmado, o campo Gênero mostra abaixo do "Está certo / Errado" uma faixa de sugestão com as probabilidades do modelo (comando `genre_odds`): o gênero mais provável com a porcentagem e as outras prováveis em chips com %. Se o modelo discorda ou a faixa não tem gênero, o botão "Trocar"/"Aceitar" aplica e confirma; se concorda, a faixa só informa ("O modelo concorda: X 82%"), sem gravar sugestão. Sem modelo ou sem timbre analisado, uma linha discreta explica o que falta.
 - Confirmar, corrigir e marcar como duvidoso são ações do histórico (`kind = genre`, origem `usuário`), com desfazer.
 - Os números mostrados ("acerto estimado", "aprendeu com N faixas") consideram **só faixas confirmadas**.
 
