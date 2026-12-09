@@ -186,8 +186,19 @@
       if (!top || out.includes(top)) continue;
       if (g.favorite || (g.parent === null && stylesOf(lib.genres, g.id).some((s) => s.favorite))) out.push(top);
     }
-    return out.slice(0, 9);
+    // Quem tem mais músicas vem primeiro; a família conta os estilos dela (empate: ordem alfabética).
+    const total = (g: GenreCount): number => g.tracks + stylesOf(lib.genres, g.id).reduce((n, s) => n + s.tracks, 0);
+    return out.sort((a, b) => total(b) - total(a) || a.name.localeCompare(b.name));
   });
+  /** Favoritos com tecla de atalho (1–8); o resto fica atrás de "Ler mais". */
+  const FAV_VISIBLE = 8;
+  let favOpen = $state(localStorage.getItem('djpro.garimpo.favOpen') === '1');
+  const shownFavorites = $derived(favOpen ? favorites : favorites.slice(0, FAV_VISIBLE));
+  const hiddenFavorites = $derived(Math.max(0, favorites.length - FAV_VISIBLE));
+  function toggleFavOpen(): void {
+    favOpen = !favOpen;
+    localStorage.setItem('djpro.garimpo.favOpen', favOpen ? '1' : '0');
+  }
   /** Família aberta no segundo toque (null = primeiro toque). */
   let openFamily = $state<GenreCount | null>(null);
   const familyStyles = $derived(openFamily ? stylesOf(lib.genres, openFamily.id) : []);
@@ -273,7 +284,7 @@
     const digit = /^Digit([0-9])$/.exec(e.code)?.[1];
     if (digit !== undefined && e.shiftKey && Number(digit) <= 5) return void setRating(Number(digit));
     if (digit !== undefined && !e.shiftKey && Number(digit) >= 1) {
-      const g = (openFamily ? familyStyles : favorites)[Number(digit) - 1];
+      const g = (openFamily ? familyStyles : favorites.slice(0, FAV_VISIBLE))[Number(digit) - 1];
       if (g) (openFamily ? pickStyle : pickTop)(g);
       return;
     }
@@ -581,12 +592,54 @@
                     {#if row.genre && !favorites.some((g) => chipOn(g))}
                       <span class="chip on static"><i style:background={row.genre_color ?? 'var(--text-dim)'}></i>{labelOf(row.genre)}</span>
                     {/if}
-                    {#each favorites as g, i (g.id)}
+                    {#each shownFavorites as g, i (g.id)}
                       <button class="chip" class:on={chipOn(g)} onclick={() => pickTop(g)}>
-                        <kbd>{i + 1}</kbd><i style:background={g.color}></i>{g.name}
+                        {#if i < FAV_VISIBLE}<kbd>{i + 1}</kbd>{/if}<i style:background={g.color}></i>{g.name}
                         {#if styleCount(g) > 0}<span class="nstyles">· {t('gar-family-styles', { count: styleCount(g) })} ›</span>{/if}
                       </button>
                     {/each}
+                    {#if hiddenFavorites > 0}
+                      <button class="chip plus" aria-expanded={favOpen} onclick={toggleFavOpen}>
+                        {favOpen ? t('genres-less') : t('genres-more', { count: hiddenFavorites })}
+                      </button>
+                    {/if}
+                  {/if}
+                  {#if !picking}
+                    <button class="chip plus" onclick={() => (picking = true)}>+ {t('gar-new-genre')} <kbd>G</kbd></button>
+                  {:else}
+                    <GenrePicker genres={lib.genres} onpick={pickGenre} oncancel={() => (picking = false)} />
+                  {/if}
+                </div>
+              </div>
+              <!-- Faixa fixa de sugestão: altura reservada, então nada pula entre uma faixa e outra. -->
+              <div class="line sugline">
+                <span class="label">{t('gar-genre-sug-label')}</span>
+                <div class="content wrap-chips sugslot">
+                  {#if gsug}
+                    <button
+                      class="chip sugmain"
+                      title={row.genre
+                        ? t('genre-sug-swap-hint', { current: row.genre, percent: Math.round(gsug.confidence * 100) })
+                        : t('genre-sug-hint', { percent: Math.round(gsug.confidence * 100) })}
+                      onclick={acceptGenreSuggestion}
+                    >
+                      <Icon name="sparkle" size={13} />{labelOf(suggestionText(gsug))}
+                      <span class="num conf">{Math.round(gsug.confidence * 100)}%</span><kbd>S</kbd>
+                    </button>
+                    <!-- Os outros mais prováveis: um toque escolhe o gênero (e já vale como confirmado). -->
+                    {#each genreChoices(gsug).slice(1) as alt (alt.name)}
+                      <button class="chip small altchip" title={t('gar-genre-alt-hint', { name: alt.name, percent: Math.round(alt.confidence * 100) })} onclick={() => setGenre(alt.name)}>
+                        {labelOf(alt.name)}
+                        <span class="num conf">{Math.round(alt.confidence * 100)}%</span>
+                      </button>
+                    {/each}
+                    <button class="chip small" aria-label={t('genre-sug-reject')} title={t('genre-sug-reject')} onclick={() => rejectSuggestions([gsug.id])}>
+                      <Icon name="x" size={11} />
+                    </button>
+                  {:else if analyzingGenre}
+                    <span class="detecting" role="status"><i class="spin"></i>{t('gar-genre-analyzing')}</span>
+                  {:else}
+                    <span class="dim nosug">{t('gar-genre-no-sug')}</span>
                   {/if}
                   {#if row.genre && row.genre_state !== 'confirmed'}
                     <!-- Gênero que ninguém confirmou ainda: não ensina o módulo (spec §11.2.2). -->
@@ -599,38 +652,6 @@
                     {#if row.genre_state !== 'doubtful'}
                       <button class="chip small" title={t('genre-doubt-hint')} onclick={doubtGenre}>{t('genre-doubt')}</button>
                     {/if}
-                  {/if}
-                  {#if gsug}
-                    <span
-                      class="chip small sugchip"
-                      title={row.genre
-                        ? t('genre-sug-swap-hint', { current: row.genre, percent: Math.round(gsug.confidence * 100) })
-                        : t('genre-sug-hint', { percent: Math.round(gsug.confidence * 100) })}
-                    >
-                      <Icon name="sparkle" size={12} />{labelOf(suggestionText(gsug))}
-                      <span class="num conf">{Math.round(gsug.confidence * 100)}%</span>
-                    </span>
-                    <!-- Os outros mais prováveis: um toque escolhe o gênero (e já vale como confirmado). -->
-                    {#each genreChoices(gsug).slice(1) as alt (alt.name)}
-                      <button class="chip small altchip" title={t('gar-genre-alt-hint', { name: alt.name, percent: Math.round(alt.confidence * 100) })} onclick={() => setGenre(alt.name)}>
-                        {labelOf(alt.name)}
-                        <span class="num conf">{Math.round(alt.confidence * 100)}%</span>
-                      </button>
-                    {/each}
-                    <button class="chip small okchip" title="{t('bpm-accept')} (S)" onclick={acceptGenreSuggestion}>
-                      <Icon name="check" size={12} stroke={2.5} />{row.genre ? t('genre-sug-swap') : t('bpm-accept')}<kbd>S</kbd>
-                    </button>
-                    <button class="chip small" aria-label={t('genre-sug-reject')} title={t('genre-sug-reject')} onclick={() => rejectSuggestions([gsug.id])}>
-                      <Icon name="x" size={11} />
-                    </button>
-                  {/if}
-                  {#if !gsug && analyzingGenre}
-                    <span class="detecting" role="status"><i class="spin"></i>{t('gar-genre-analyzing')}</span>
-                  {/if}
-                  {#if !picking}
-                    <button class="chip plus" onclick={() => (picking = true)}>+ {t('gar-new-genre')} <kbd>G</kbd></button>
-                  {:else}
-                    <GenrePicker genres={lib.genres} onpick={pickGenre} oncancel={() => (picking = false)} />
                   {/if}
                 </div>
               </div>
@@ -982,6 +1003,14 @@
   .line > .label {
     padding-top: 9px;
   }
+  /* A faixa de sugestão é parte do bloco Gênero: sem divisória, colada nele. */
+  .line.sugline {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .line.sugline > .label {
+    padding-top: 9px;
+  }
   .content {
     display: flex;
     align-items: center;
@@ -1059,10 +1088,25 @@
   .chip.altchip:hover {
     color: var(--text);
   }
-  .chip.sugchip {
+  .chip.sugmain {
+    height: 34px;
+    padding: 0 16px;
     color: var(--accent);
-    border-style: dashed;
-    cursor: default;
+    font-weight: 700;
+    font-size: 13.5px;
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .chip.sugmain:hover {
+    background: color-mix(in srgb, var(--accent) 24%, transparent);
+  }
+  .sugslot {
+    min-height: 34px;
+    align-items: center;
+  }
+  .nosug {
+    font-size: 12.5px;
+    font-style: italic;
   }
   .stepname {
     display: inline-flex;
