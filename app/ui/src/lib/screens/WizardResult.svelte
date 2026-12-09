@@ -86,6 +86,7 @@
     </div>
   {/if}
 
+  {#if scan.report?.relocated}<p class="note">{t('scan-relocated', { count: scan.report.relocated })}</p>{/if}
   {#if scan.report?.canceled}<p class="note">{t('scan-canceled')}</p>{/if}
   {#each scan.report?.unreachable_sources ?? [] as p (p)}
     <p class="note warn">{t('scan-unreachable', { path: p })}</p>

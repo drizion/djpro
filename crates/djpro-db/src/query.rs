@@ -295,7 +295,9 @@ fn where_clause(q: &TrackQuery) -> (String, Vec<Box<dyn ToSql>>) {
     let mut params: Vec<Box<dyn ToSql>> = Vec::new();
 
     conds.push(match q.view {
-        View::Missing => "t.status = 'missing'".into(),
+        View::Missing => {
+            "t.status = 'missing' AND t.id NOT IN (SELECT track_id FROM missing_dismissed)".into()
+        }
         View::Unreadable => "t.status = 'corrupt'".into(),
         _ => "t.status != 'missing'".into(),
     });

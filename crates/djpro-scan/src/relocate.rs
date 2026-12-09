@@ -193,6 +193,55 @@ fn best_for(
     })
 }
 
+/// Religa sozinha os arquivos **movidos** dentro das pastas da biblioteca, logo após um
+/// escaneamento: uma faixa ausente e uma faixa descoberta neste escaneamento (`id > after_id`) com o mesmo
+/// tamanho e o mesmo `quick_hash`, um para um. O arquivo novo cede o lugar à faixa antiga, que
+/// mantém nota, cues, histórico e análises. Só vale a correspondência única: com dois ausentes ou
+/// dois novos iguais (cópias), nada é feito e a faixa fica em "Ausentes" para decisão do usuário.
+/// Faixas antigas e idênticas nunca entram (uma cópia que já existia não é "o arquivo movido").
+///
+/// # Errors
+/// Erro de banco.
+pub fn auto_relocate(conn: &mut Connection, after_id: i64, now: i64) -> Result<usize> {
+    let fresh = djpro_db::relocate::fresh_tracks(conn, after_id)?;
+    if fresh.is_empty() {
+        return Ok(0);
+    }
+    let missing = missing_tracks(conn, None)?;
+    let key = |size: i64, hash: &str| (size, hash.to_owned());
+    let mut gone: HashMap<(i64, String), Vec<TrackId>> = HashMap::new();
+    for m in &missing {
+        if let (Some(size), Some(hash)) = (m.file_size, &m.quick_hash) {
+            gone.entry(key(size, hash)).or_default().push(m.id);
+        }
+    }
+    let mut arrived: HashMap<(i64, String), Vec<&djpro_db::relocate::FreshTrack>> = HashMap::new();
+    for f in &fresh {
+        arrived
+            .entry(key(f.file_size, &f.quick_hash))
+            .or_default()
+            .push(f);
+    }
+    let mut matches: Vec<(TrackId, PathBuf)> = Vec::new();
+    for (k, ids) in &gone {
+        if let (&[id], Some(&[f])) = (ids.as_slice(), arrived.get(k).map(Vec::as_slice)) {
+            matches.push((id, f.path.clone()));
+        }
+    }
+    if matches.is_empty() {
+        return Ok(0);
+    }
+    matches.sort_by_key(|(id, _)| id.0);
+    let (action, skipped) = djpro_db::relocate::relink_moved(conn, &matches, after_id, now)?;
+    tracing::info!(
+        religadas = matches.len() - skipped.len(),
+        ignoradas = skipped.len(),
+        ?action,
+        "arquivos movidos religados"
+    );
+    Ok(matches.len() - skipped.len())
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RemapReport {
     /// Arquivos que existem na raiz nova e são os mesmos.

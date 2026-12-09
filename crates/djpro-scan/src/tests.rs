@@ -163,3 +163,81 @@ fn quick_hash_identifies_content() {
     assert_eq!(quick_hash(&a).unwrap(), quick_hash(&b).unwrap());
     assert_ne!(quick_hash(&a).unwrap(), quick_hash(&c).unwrap());
 }
+
+fn track_at(conn: &Connection, rel: &str) -> (i64, String) {
+    conn.query_row(
+        "SELECT id, status FROM track WHERE rel_path = ?1",
+        [rel],
+        |r| Ok((r.get(0).unwrap(), r.get(1).unwrap())),
+    )
+    .unwrap()
+}
+
+#[test]
+fn moved_file_is_relinked_automatically_keeping_the_track() {
+    let mut f = fixture();
+    let none = NoProgress;
+    let cancel = CancelToken::default();
+    scan_workspace(&f.ws, &mut f.conn, &none, &cancel).unwrap();
+    let (id, _) = track_at(&f.conn, "House/Mochakk - Jealous.wav");
+    // Dado do usuário na faixa antiga.
+    f.conn
+        .execute("UPDATE track SET rating = 4, dirty = 1 WHERE id = ?1", [id])
+        .unwrap();
+
+    fs::create_dir_all(f.music.join("Novo")).unwrap();
+    fs::rename(
+        f.music.join("House/Mochakk - Jealous.wav"),
+        f.music.join("Novo/Mochakk - Jealous.wav"),
+    )
+    .unwrap();
+    let r = scan_workspace(&f.ws, &mut f.conn, &none, &cancel).unwrap();
+    assert_eq!((r.missing, r.relocated), (1, 1));
+
+    // A mesma faixa (mesmo id, com a nota) passa a apontar para o endereço novo.
+    let (same, status) = track_at(&f.conn, "Novo/Mochakk - Jealous.wav");
+    assert_eq!((same, status.as_str()), (id, "ok"));
+    let s = djpro_db::library::stats(&f.conn).unwrap();
+    assert_eq!((s.total, s.missing_files), (4, 0));
+    let rating: i64 = f
+        .conn
+        .query_row("SELECT rating FROM track WHERE id = ?1", [id], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rating, 4);
+}
+
+#[test]
+fn deleted_file_stays_missing_and_old_twin_is_not_taken_for_a_move() {
+    let mut f = fixture();
+    let none = NoProgress;
+    let cancel = CancelToken::default();
+    // Uma cópia idêntica já existia antes (ex.: grupo de duplicatas).
+    fs::copy(
+        f.music.join("Fisher - Losing It.wav"),
+        f.music.join("House/Fisher - Losing It (copia).wav"),
+    )
+    .unwrap();
+    scan_workspace(&f.ws, &mut f.conn, &none, &cancel).unwrap();
+    fs::remove_file(f.music.join("House/Fisher - Losing It (copia).wav")).unwrap();
+    let r = scan_workspace(&f.ws, &mut f.conn, &none, &cancel).unwrap();
+    assert_eq!((r.missing, r.relocated), (1, 0));
+    let s = djpro_db::library::stats(&f.conn).unwrap();
+    assert_eq!(s.missing_files, 1);
+}
+
+#[test]
+fn ambiguous_copies_are_left_for_the_user() {
+    let mut f = fixture();
+    let none = NoProgress;
+    let cancel = CancelToken::default();
+    scan_workspace(&f.ws, &mut f.conn, &none, &cancel).unwrap();
+    // Um arquivo some e aparecem duas cópias idênticas: não dá para saber qual é "o movido".
+    let src = f.music.join("Fisher - Losing It.wav");
+    fs::create_dir_all(f.music.join("A")).unwrap();
+    fs::create_dir_all(f.music.join("B")).unwrap();
+    fs::copy(&src, f.music.join("A/x.wav")).unwrap();
+    fs::copy(&src, f.music.join("B/x.wav")).unwrap();
+    fs::remove_file(&src).unwrap();
+    let r = scan_workspace(&f.ws, &mut f.conn, &none, &cancel).unwrap();
+    assert_eq!((r.missing, r.relocated), (1, 0));
+}

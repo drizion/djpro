@@ -534,6 +534,13 @@ A assinatura deve permitir **reencontrar arquivos perdidos ou movidos**. Isso se
 4. **Índice reverso** em `quick_hash`, `file_hash`, `audio_hash` e nas fingerprints. Assim, varrer uma pasta grande para relocalizar é uma comparação rápida, e não uma busca por faixa.
 5. **Toda religação é uma ação no histórico** (§4.4) e pode ser desfeita.
 
+**Arquivos movidos e arquivos apagados (depois de cada escaneamento)**
+
+- **Movido dentro das pastas da biblioteca → religado sozinho.** Ao fim do escaneamento, uma faixa ausente é religada ao arquivo novo quando os dois têm o mesmo tamanho e o mesmo `quick_hash` e a correspondência é **um para um**: exatamente uma ausente e exatamente um arquivo descoberto neste escaneamento com aquela identidade. A faixa antiga continua a mesma (nota, cues, histórico e análises) e o registro recém-criado do arquivo novo, que só tem dados de escaneamento, é descartado. Ação do histórico "Arquivos movidos religados sozinhos" (origem externa), que se desfaz. O resumo do escaneamento avisa quantos foram religados.
+- **O que não é religado sozinho:** várias ausentes ou vários arquivos novos idênticos (cópias; quem decide é o usuário) e arquivos que já existiam antes do escaneamento (uma cópia antiga idêntica não é "o arquivo movido": apagar uma de duas cópias não pode fundi-las).
+- **Apagado → fica em "Ausentes".** A visão "Ausentes" da biblioteca lista as faixas cujo arquivo não está mais nas pastas, com o aviso do que aconteceu, o botão **Escanear de novo** (para o DJPro conferir o disco), **Reconectar pastas** (procurar em outros lugares, §5.3) e **Dispensar selecionadas**, que tira a faixa da lista sem apagar nada (nota, cues e histórico ficam; desfaz com Ctrl+Z). Se o arquivo voltar, a faixa volta ao normal; se sumir de novo, volta a ser cobrada.
+- O DJPro nunca apaga arquivo do usuário por causa de um ausente.
+
 **API do núcleo (já no MVP)**
 
 ```rust

@@ -216,6 +216,10 @@ history-dup-resolve = Duplicatas resolvidas: { $count ->
     [one] 1 arquivo na lixeira
    *[other] { $count } arquivos na lixeira
 }
+history-relink = Faixas religadas: { $count }
+history-relink-auto = Arquivos movidos religados sozinhos: { $count }
+history-missing-dismiss = Faixas ausentes dispensadas: { $count }
+history-missing-restore = Faixas ausentes de volta à lista: { $count }
 field-status = Situação do arquivo
 
 ## Assinatura da faixa (spec §7.4)
@@ -824,9 +828,20 @@ rc-banner = { $count ->
     [one] 1 pasta da biblioteca não foi encontrada neste computador.
    *[other] { $count } pastas da biblioteca não foram encontradas neste computador.
 }
-rc-banner-missing = { $count ->
-    [one] 1 faixa está ausente. Procure onde ela foi parar.
-   *[other] { $count } faixas estão ausentes. Procure onde elas foram parar.
+rc-missing-view = { $count ->
+    [one] 1 arquivo da biblioteca não está mais nas pastas. Se ele só mudou de pasta, o DJPro religa sozinho ao escanear; se foi apagado, decida aqui.
+   *[other] { $count } arquivos da biblioteca não estão mais nas pastas. Se só mudaram de pasta, o DJPro religa sozinho ao escanear; os apagados ficam aqui para você decidir.
+}
+rc-rescan = Escanear de novo
+rc-dismiss = Dispensar { $count ->
+    [0] selecionadas
+    [one] 1 selecionada
+   *[other] { $count } selecionadas
+}
+rc-dismiss-hint = Tira da lista de ausentes sem apagar nada: nota, cues e histórico da faixa ficam guardados.
+rc-dismissed = { $count ->
+    [one] 1 faixa dispensada
+   *[other] { $count } faixas dispensadas
 }
 rc-sources = Pastas da biblioteca
 rc-found = Encontrada

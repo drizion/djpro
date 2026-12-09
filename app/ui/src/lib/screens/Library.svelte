@@ -17,8 +17,10 @@
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import Splitter from '../components/ui/Splitter.svelte';
-  import { fmt, t } from '../i18n';
-  import { ipc, onArtworkDone, type SourceStatus } from '../ipc';
+  import { fmt, t, tError } from '../i18n';
+  import { ipc, isIpcError, onArtworkDone, type SourceStatus } from '../ipc';
+  import { startScan } from '../stores/scan.svelte';
+  import { toast } from '../stores/toast.svelte';
   import { go } from '../stores/router.svelte';
   import { maybeAutoAnalyze } from '../stores/analysis.svelte';
   import type { TrackRow } from '../ipc';
@@ -35,7 +37,10 @@
   } from '../stores/layout.svelte';
   import {
     applyEdits,
+    clearSelection,
     onArtworkRead,
+    refreshSidebar,
+    reload,
     initLibrary,
     lib,
     redo,
@@ -50,6 +55,22 @@
   let table = $state<ReturnType<typeof TrackTable>>();
   let filenameOpen = $state(false);
   const selectedCount = $derived(Object.keys(lib.selected).length);
+
+  /** Tira as faixas selecionadas da lista de ausentes (não apaga nada; desfaz com Ctrl+Z). */
+  async function dismissSelected(): Promise<void> {
+    const ids = Object.keys(lib.selected).map(Number);
+    if (!ids.length) return;
+    try {
+      const res = await ipc.missingDismiss(ids, true);
+      lib.canUndo = res.can_undo;
+      lib.canRedo = res.can_redo;
+      clearSelection();
+      toast(t('rc-dismissed', { count: ids.length }), 'info', { label: t('action-undo'), run: undo });
+      await Promise.all([reload(), refreshSidebar()]);
+    } catch (e) {
+      toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
+    }
+  }
   const single = $derived(selectedCount === 1 ? selectedRows()[0] : undefined);
 
   /** Largura do contêiner dos painéis; os limites dos painéis dependem dela. */
@@ -134,10 +155,21 @@
       />
     {/if}
     <section class="main">
-      {#if unreachable || (lib.query.view === 'missing' && missingFiles)}
+      {#if unreachable}
         <div class="reconnect" role="status">
           <Icon name="alert" />
-          <span>{unreachable ? t('rc-banner', { count: unreachable }) : t('rc-banner-missing', { count: missingFiles })}</span>
+          <span>{t('rc-banner', { count: unreachable })}</span>
+          <Button kind="outline" icon="folder" onclick={() => go('reconnect')}>{t('rc-title')}</Button>
+        </div>
+      {/if}
+      {#if lib.query.view === 'missing' && missingFiles}
+        <div class="reconnect" role="status">
+          <Icon name="alert" />
+          <span>{t('rc-missing-view', { count: missingFiles })}</span>
+          <Button kind="outline" icon="search" onclick={startScan}>{t('rc-rescan')}</Button>
+          <Button kind="outline" icon="trash" disabled={!selectedCount} title={t('rc-dismiss-hint')} onclick={dismissSelected}>
+            {t('rc-dismiss', { count: selectedCount })}
+          </Button>
           <Button kind="outline" icon="folder" onclick={() => go('reconnect')}>{t('rc-title')}</Button>
         </div>
       {/if}

@@ -7,17 +7,19 @@
     icon,
     onclick,
     disabled = false,
+    title,
     children,
   }: {
     kind?: 'primary' | 'secondary' | 'outline' | 'ghost';
     icon?: IconName;
     onclick?: () => void;
     disabled?: boolean;
+    title?: string;
     children: Snippet;
   } = $props();
 </script>
 
-<button class="btn {kind}" {onclick} {disabled}>
+<button class="btn {kind}" {onclick} {disabled} {title}>
   {#if icon}<Icon name={icon} />{/if}
   {@render children()}
 </button>

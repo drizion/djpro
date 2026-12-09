@@ -58,6 +58,7 @@ const mockDrives: import('../ipc').Drive[] = [
   { mount: 'H:/', label: 'CARTÃO', filesystem: 'NTFS', total: 64e9, free: 30e9, status: 'refused', reason: 'pendrive-filesystem', created: null, ...noApply },
 ];
 const params = new URLSearchParams(location.search);
+if (params.has('missing')) mockLibrary.seedMissing(Number(params.get('missing')) || 3);
 
 function workspace(name: string, file: string): WorkspaceDto {
   return {
@@ -95,6 +96,7 @@ async function fakeScan(): Promise<void> {
       new_or_changed: total,
       unchanged: 0,
       missing: 0,
+      relocated: 2,
       unreadable: 3,
       unreachable_sources: [],
       canceled: false,
@@ -410,7 +412,7 @@ export function installMockBackend(): void {
         case 'scan_cancel':
           return null;
         case 'library_stats':
-          return { ...stats, genre_unconfirmed: mockLibrary.genreUnconfirmedCount() };
+          return { ...stats, genre_unconfirmed: mockLibrary.genreUnconfirmedCount(), missing_files: mockLibrary.missingCount() };
         case 'app_info':
           return { version: 'dev', locale: 'pt-BR' };
         case 'update_check':
@@ -598,6 +600,8 @@ export function installMockBackend(): void {
             inside: i !== 3,
           }));
         }
+        case 'missing_dismiss':
+          return mockLibrary.dismissMissing(a.ids as number[], Boolean(a.dismissed));
         case 'relocate_cancel':
           return null;
         case 'relocate_apply': {
