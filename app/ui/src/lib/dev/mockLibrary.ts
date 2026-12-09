@@ -27,6 +27,7 @@ import type {
   ReviewDetail,
   ReviewOverview,
   TrainCard,
+  GenreOdds,
   TrainItem,
   ResolveReport,
   HistoryEntry,
@@ -1117,6 +1118,14 @@ export const mockLibrary = {
       .slice(0, 3)
       .map((x, i) => ({ id: x.id, title: x.title, artist: x.artist, genre: x.genre, genre_color: x.genre_color, similarity: 0.93 - i * 0.04 }));
     return { guess, neighbors };
+  },
+
+  /** Probabilidades do modelo (mesmo palpite do cartão de treino, sem as vizinhas). */
+  genreOdds(id: number): GenreOdds {
+    if (!model) mockLibrary.modelRefresh();
+    const t = tracks.find((x) => x.id === id);
+    if (!mockLibrary.modelStatus().ready) return { ready: false, analyzed: false, guess: null };
+    return { ready: true, analyzed: !!t, guess: t ? guessFor(t) : null };
   },
 
   /** "Tirar esta faixa do treino": o gênero continua, mas deixa de ser confirmado. */

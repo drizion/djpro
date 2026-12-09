@@ -6,7 +6,7 @@
   import SimilarPanel from './SimilarPanel.svelte';
   import Icon from '../ui/Icon.svelte';
   import { t } from '../../i18n';
-  import type { Field, TrackRow } from '../../ipc';
+  import { ipc, type Field, type GenreOdds, type TrackRow } from '../../ipc';
   import {
     acceptSuggestions,
     analyzeEnergy,
@@ -18,7 +18,6 @@
     genreSuggestionFor,
     genreUnconfirmed,
     suggestionText,
-    textAlternatives,
     applyEdits,
     keySuggestionFor,
     keyValue,
@@ -95,6 +94,54 @@
   const energySug = $derived(single ? energySuggestionFor(single.id) : undefined);
   /** Sugestão de gênero: para faixa sem gênero ou com gênero que o DJ ainda não confirmou (troca). */
   const genreSug = $derived(single && !genreConfirmed(single) ? genreSuggestionFor(single.id) : undefined);
+  /** Probabilidades do modelo para a faixa (spec §11.2.2): aparecem também quando o modelo
+   *  concorda com o gênero atual, caso em que não há sugestão guardada. */
+  let odds = $state<GenreOdds | null>(null);
+  let oddsReq = 0;
+  $effect(() => {
+    // Refaz quando muda a faixa, o gênero ou o estado dele (ex.: depois de aceitar ou recusar).
+    const id = single && !genreConfirmed(single) ? single.id : undefined;
+    void single?.genre;
+    void single?.genre_state;
+    void genreSug;
+    const req = ++oddsReq;
+    if (id === undefined) {
+      odds = null;
+      return;
+    }
+    ipc
+      .genreOdds(id)
+      .then((o) => {
+        if (req === oddsReq) odds = o;
+      })
+      .catch(() => {
+        if (req === oddsReq) odds = null;
+      });
+  });
+  const oddsGuess = $derived(odds?.guess ?? null);
+  /** Alternativas com porcentagem visível (as que somam menos de 5% só poluem). */
+  const oddsAlternatives = $derived((oddsGuess?.alternatives ?? []).filter(([, c]) => c >= 0.05).slice(0, 3));
+  const oddsAgrees = $derived(
+    !!oddsGuess && !!single?.genre && oddsGuess.genre.toLowerCase() === single.genre.toLowerCase(),
+  );
+  /** Alternativas da sugestão guardada, com a confiança de cada uma. */
+  const genreSugAlternatives = $derived.by((): [string, number][] => {
+    try {
+      const all = genreSug?.alternatives_json ? (JSON.parse(genreSug.alternatives_json) as [string, number][]) : [];
+      return all.filter(([, c]) => c >= 0.05).slice(0, 3);
+    } catch {
+      return [];
+    }
+  });
+  const pct = (c: number): string => `${Math.round(c * 100)}%`;
+
+  /** Aplica o gênero escolhido e o confirma (o DJ olhou a faixa e decidiu). */
+  async function useGenre(name: string): Promise<void> {
+    if (!single) return;
+    const id = single.id;
+    if (single.genre?.toLowerCase() !== name.toLowerCase()) await applyEdits([{ field: 'genre', value: name }], [id]);
+    await confirmGenres([id]);
+  }
   /** Selecionadas com gênero que ainda espera o aval do DJ (spec §11.2.2). */
   const unconfirmed = $derived(rows.filter(genreUnconfirmed));
   const notDoubtful = $derived(unconfirmed.filter((r) => r.genre_state !== 'doubtful'));
@@ -202,13 +249,43 @@
           <button class="ok" onclick={() => acceptSuggestions([genreSug.id], undefined, true)}>
             {single?.genre ? t('genre-sug-swap') : t('bpm-accept')}
           </button>
-          {#each textAlternatives(genreSug) as alt (alt)}
-            <button title={t('genre-sug-use')} onclick={() => acceptSuggestions([genreSug.id], alt, true)}>{alt}</button>
+          {#each genreSugAlternatives as [alt, c] (alt)}
+            <button title={t('genre-sug-use')} onclick={() => acceptSuggestions([genreSug.id], alt, true)}>
+              {alt} <span class="pct num">{pct(c)}</span>
+            </button>
           {/each}
           <button class="x" aria-label={t('genre-sug-reject')} title={t('genre-sug-reject')} onclick={() => rejectSuggestions([genreSug.id])}>
             <Icon name="x" size={12} />
           </button>
         </div>
+      {/if}
+
+      {#if single && !genreSug && !genreConfirmed(single) && odds}
+        {#if oddsGuess}
+          <div class="sug" class:agree={oddsAgrees} title={t('genre-sug-hint', { percent: Math.round(oddsGuess.confidence * 100) })}>
+            <span class="spark"><Icon name="sparkle" size={14} /></span>
+            {#if oddsAgrees}<span class="muted">{t('genre-odds-agree')}</span>{/if}
+            <span class="val">{oddsGuess.genre}</span>
+            <span class="conf num">{pct(oddsGuess.confidence)}</span>
+            {#if !oddsAgrees}
+              <button class="ok" onclick={() => useGenre(oddsGuess.genre)}>
+                {single.genre ? t('genre-sug-swap') : t('bpm-accept')}
+              </button>
+            {/if}
+            {#if oddsAlternatives.length}
+              <span class="lab">{t('genre-odds-others')}</span>
+              {#each oddsAlternatives as [alt, c] (alt)}
+                <button title={t('genre-sug-use')} onclick={() => useGenre(alt)}>
+                  {alt} <span class="pct num">{pct(c)}</span>
+                </button>
+              {/each}
+            {/if}
+          </div>
+        {:else if !odds.ready}
+          <p class="odds-hint">{t('genre-odds-no-model')}</p>
+        {:else if !odds.analyzed}
+          <p class="odds-hint">{t('genre-odds-no-timbre')}</p>
+        {/if}
       {/if}
 
       {#if keySug}
@@ -377,6 +454,7 @@
   }
   .sug {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     margin: -4px 0 12px;
@@ -415,6 +493,30 @@
   .gstate .ok {
     color: var(--accent);
     border-color: var(--accent);
+  }
+  .sug.agree {
+    border-style: solid;
+  }
+  .sug .muted {
+    color: var(--text-muted);
+  }
+  .sug .lab {
+    flex-basis: 100%;
+    color: var(--text-dim);
+    font-size: 11px;
+  }
+  .sug .val,
+  .sug .muted,
+  .sug button {
+    white-space: nowrap;
+  }
+  .sug .pct {
+    color: var(--text-dim);
+  }
+  .odds-hint {
+    margin: -4px 0 12px;
+    font-size: 11.5px;
+    color: var(--text-dim);
   }
   .sug .spark {
     display: flex;

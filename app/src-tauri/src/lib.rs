@@ -180,6 +180,7 @@ pub fn run() {
             genre_train::genre_model_refresh,
             genre_train::genre_train_queue,
             genre_train::genre_train_card,
+            genre_train::genre_odds,
             genre_train::genre_untrain,
             genre_train::genre_forget,
             genre_train::genre_refine_queue,
