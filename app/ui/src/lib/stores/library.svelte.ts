@@ -369,7 +369,7 @@ function afterChange(res: ChangeResult): void {
   patchRows(res.rows);
   // Restaurar/remover arquivos muda quais faixas existem; mexer na playlist aberta muda a tabela.
   const key = res.action?.description_key ?? '';
-  if (key.startsWith('history-dup') || (key.startsWith('history-playlist') && lib.query.playlist != null)) void reload();
+  if (key.startsWith('history-dup') || key === 'history-review-clear' || (key.startsWith('history-playlist') && lib.query.playlist != null)) void reload();
   lib.canUndo = res.can_undo;
   lib.canRedo = res.can_redo;
   void refreshSidebar().then(scheduleAutoWrite);

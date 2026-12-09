@@ -849,6 +849,8 @@ export const ipc = {
     invoke<SimilarResult>('similar_tracks', { ids, weights, limit }),
   duplicatesIgnore: (key: string) => invoke<void>('duplicates_ignore', { key }),
   duplicatesUnignore: (key: string) => invoke<void>('duplicates_unignore', { key }),
+  /** "Limpar" de Para revisar: manda os arquivos das faixas marcadas para a lixeira do SO. */
+  reviewClear: () => invoke<ResolveReport>('review_clear'),
   duplicatesResolve: (key: string, keep: number) =>
     invoke<ResolveReport>('duplicates_resolve', { key, keep }),
   /**

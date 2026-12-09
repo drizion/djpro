@@ -144,6 +144,7 @@ pub fn run() {
             duplicates::duplicates_ignore,
             duplicates::duplicates_unignore,
             duplicates::duplicates_resolve,
+            duplicates::review_clear,
             duplicates_bulk::duplicates_apply_auto,
             duplicates_bulk::duplicates_apply_cancel,
             duplicates_convert::duplicates_convert_start,

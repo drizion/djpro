@@ -855,6 +855,16 @@ export const mockLibrary = {
     else dupGone.delete(key);
     return null;
   },
+  /** "Limpar" da lista Para revisar: as faixas marcadas vão para a lixeira (somem da biblioteca). */
+  reviewClear(): ResolveReport {
+    const marked = tracks.filter((t) => t.review && t.status !== 'missing');
+    for (const t of marked) {
+      t.status = 'missing';
+      dismissed.add(t.id);
+    }
+    const st = state(null, []);
+    return { trashed: marked.length, failed: [], can_undo: st.can_undo, can_redo: st.can_redo };
+  },
   dupResolve(key: string): ResolveReport {
     dupGone.add(key);
     const st = state(null, []);
