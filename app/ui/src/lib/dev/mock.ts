@@ -575,7 +575,8 @@ export function installMockBackend(): void {
         case 'track_audio_path':
           return '';
         case 'duplicates_list':
-          return mockLibrary.duplicates();
+          // A busca real demora: o atraso deixa ver o resultado guardado enquanto confere.
+          return new Promise((r) => setTimeout(() => r(mockLibrary.duplicates()), 1500));
         case 'relocate_sources':
           return mockSources.map((x) => ({ ...x }));
         case 'relocate_remap_preview':

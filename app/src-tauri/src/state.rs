@@ -18,6 +18,9 @@ pub(crate) struct AppState {
     pub scan: Mutex<Option<CancelToken>>,
     /// Cálculo de assinaturas em andamento, se houver.
     pub signature: Mutex<Option<CancelToken>>,
+    /// Último resultado da busca de duplicatas e a chave do banco em que foi calculado
+    /// (`duplicates::state_key`): voltar à aba sem mudanças na biblioteca é instantâneo.
+    pub dup_cache: Mutex<Option<(String, crate::duplicates::DuplicatesDto)>>,
     /// Resolução de duplicatas em massa em andamento, se houver.
     pub duplicates: Mutex<Option<CancelToken>>,
     /// Conversão em andamento, se houver.

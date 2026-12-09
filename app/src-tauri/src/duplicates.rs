@@ -43,7 +43,7 @@ fn now() -> i64 {
     jiff::Timestamp::now().as_second()
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct DuplicatesDto {
     groups: Vec<Group>,
     files: usize,
@@ -52,7 +52,7 @@ pub(crate) struct DuplicatesDto {
     auto: AutoSummary,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct AutoSummary {
     groups: usize,
     /// Cópias que iriam para a lixeira.
@@ -68,13 +68,29 @@ pub(crate) async fn duplicates_list(app: AppHandle) -> IpcResult<DuplicatesDto> 
         .clone()
         .ok_or_else(IpcError::no_workspace)?;
     tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
         // Conexão própria: a leitura dos arquivos e a comparação das fingerprints podem levar
         // minutos num pendrive, e a conexão da interface não pode ficar presa esse tempo todo
         // (os comandos da janela esperam por ela na thread principal e a janela congela).
         let c = djpro_db::open(&ws.cache_dir())?;
         duplicates::ensure_file_hashes(&c, now(), &djpro_scan::full_hash)?;
+        // Nada mudou desde a última busca: devolve o resultado guardado sem comparar tudo de novo.
+        let key = format!(
+            "{}|{}",
+            ws.cache_dir().display(),
+            duplicates::state_key(&c)?
+        );
+        if let Some((k, dto)) = state
+            .dup_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            && *k == key
+        {
+            return Ok(dto.clone());
+        }
         let (groups, auto) = duplicates::find_groups_and_auto(&c, &SIMILAR)?;
-        Ok(DuplicatesDto {
+        let dto = DuplicatesDto {
             auto: AutoSummary {
                 groups: auto.len(),
                 files: auto.iter().map(|g| g.members.len() - 1).sum(),
@@ -83,7 +99,12 @@ pub(crate) async fn duplicates_list(app: AppHandle) -> IpcResult<DuplicatesDto> 
             files: groups.iter().map(|g| g.members.len()).sum(),
             recoverable_bytes: groups.iter().map(|g| g.recoverable_bytes).sum(),
             groups,
-        })
+        };
+        *state
+            .dup_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((key, dto.clone()));
+        Ok(dto)
     })
     .await
     .map_err(|e| IpcError::internal(&e.to_string()))?

@@ -6,6 +6,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { ipc, isIpcError, type FolderPreview, type WorkspaceDto } from '../ipc';
 import { tError } from '../i18n';
 import { parseRecents, withRecent, withoutRecent, type Recent } from '../recents';
+import { clearDuplicatesCache } from './duplicatesCache';
 import { go } from './router.svelte';
 import { startScan } from './scan.svelte';
 
@@ -41,6 +42,8 @@ async function run(action: () => Promise<WorkspaceDto>): Promise<boolean> {
   try {
     workspace.error = null;
     workspace.current = await action();
+    // Outra área de trabalho: as duplicatas guardadas eram da anterior.
+    clearDuplicatesCache();
     return true;
   } catch (e) {
     fail(e);

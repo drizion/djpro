@@ -9,11 +9,15 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { ipc, isIpcError, onDuplicatesEvents, onSignatureEvents, type DupBulkDone, type DupGroup, type Duplicates, type FolderCheck, type SignatureStatus } from '../ipc';
   import { enqueue, isBusy } from '../stores/jobs.svelte';
+  import { cachedDuplicates, storeDuplicates } from '../stores/duplicatesCache';
   import { refreshSidebar } from '../stores/library.svelte';
   import { toast } from '../stores/toast.svelte';
 
+  // Com resultado guardado a tela já abre cheia e a busca só confere em segundo plano.
   let data = $state<Duplicates | null>(null);
   let loading = $state(true);
+  /** Conferindo em segundo plano com a lista anterior na tela. */
+  let refreshing = $state(false);
   /** Faixa escolhida para manter, por grupo (a sugerida da regra até o usuário trocar). */
   let chosen = $state<Record<string, number>>({});
   /** Grupo esperando confirmação de "Resolver". */
@@ -77,13 +81,17 @@
   }
 
   async function load(): Promise<void> {
-    loading = true;
+    if (data === null) loading = true;
+    else refreshing = true;
     try {
-      data = await ipc.duplicatesList();
+      const next = await ipc.duplicatesList();
+      // Igual ao que já está na tela: não mexe, para a lista não piscar nem pular.
+      if (storeDuplicates(next)) data = next;
     } catch (e) {
       toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
     } finally {
       loading = false;
+      refreshing = false;
     }
   }
   let check = $state<FolderCheck | null>(null);
@@ -131,6 +139,9 @@
   }
 
   onMount(() => {
+    // Resultado guardado: a tela abre cheia e `load` só confere por baixo.
+    data = cachedDuplicates();
+    if (data) loading = false;
     void load();
     void refreshSig();
     let off: (() => void) | undefined;
@@ -307,6 +318,10 @@
           </Button>
         {/if}
       </div>
+    {/if}
+
+    {#if refreshing}
+      <span class="refreshing" role="status">{t('dup-refreshing')}</span>
     {/if}
 
     {#if loading && !data}
@@ -511,6 +526,19 @@
   .badge.same-song {
     background: color-mix(in srgb, var(--accent) 22%, transparent);
     color: var(--accent);
+  }
+  /* Fixo no canto: avisar que está conferindo não empurra a lista. */
+  .refreshing {
+    position: fixed;
+    right: 20px;
+    bottom: 16px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-size: 12px;
+    pointer-events: none;
   }
   .msg {
     margin: 80px 0;
