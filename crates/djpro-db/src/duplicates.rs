@@ -112,7 +112,7 @@ pub struct Group {
     /// Bytes que sobram ao manter só uma (soma dos tamanhos menos o do mantido).
     pub recoverable_bytes: i64,
     /// Dá para "converter para MP3 320 e manter só ele": é a mesma música (ou o mesmo áudio) em
-    /// mais de um formato de arquivo.
+    /// arquivos de formato ou qualidade diferentes (inclusive só MP3 com bitrates diferentes).
     pub convertible: bool,
 }
 
@@ -203,11 +203,8 @@ fn finish(level: Level, mut members: Vec<Member>) -> Group {
     let total: i64 = members.iter().map(|m| m.file_size).sum();
     let kept = members.get(best).map_or(0, |m| m.file_size);
     members.sort_by_key(|m| std::cmp::Reverse(score(level, m)));
-    let mut formats: Vec<&str> = members.iter().map(|m| m.format.as_str()).collect();
-    formats.sort_unstable();
-    formats.dedup();
     Group {
-        convertible: matches!(level, Level::SameSong | Level::SameAudio) && formats.len() > 1,
+        convertible: matches!(level, Level::SameSong | Level::SameAudio),
         key: group_key(level, &members),
         level,
         recoverable_bytes: total - kept,

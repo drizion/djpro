@@ -259,11 +259,11 @@ dup-convert-title = Converter para MP3 320 e manter só ele
 dup-convert-summary = { $groups ->
     [one] 1 grupo
    *[other] { $groups } grupos
-} da mesma música em mais de um formato · { $files ->
+} da mesma música em arquivos de formato ou qualidade diferentes · { $files ->
     [one] 1 arquivo vai
    *[other] { $files } arquivos vão
 } para a lixeira
-dup-convert-explain = Para cada grupo: o arquivo de melhor qualidade (ou o que você marcou) vira um MP3 320 CBR em ID3v2.3, pronto para o XDJ, com os metadados juntados (a base é o arquivo que tem mais; os outros só completam o que falta). Se o grupo já tem um MP3 320, ele fica, sem converter. O original e as outras cópias vão para a lixeira, mas só depois que o MP3 novo for conferido inteiro.
+dup-convert-explain = Para cada grupo: o arquivo de melhor qualidade (ou o que você marcou) vira um MP3 320 CBR em ID3v2.3, pronto para o XDJ, com os metadados juntados (a base é o arquivo que tem mais; os outros só completam o que falta). Vale também para grupos só de MP3 com bitrates diferentes. Se o grupo já tem um MP3 320, ele fica, sem converter. O original e as outras cópias vão para a lixeira, mas só depois que o MP3 novo for conferido inteiro.
 dup-convert-button = Converter todas
 dup-convert-one = Converter para MP3 320
 dup-convert-confirm-all = Converter { $groups ->
@@ -273,7 +273,7 @@ dup-convert-confirm-all = Converter { $groups ->
     [one] 1 arquivo
    *[other] { $files } arquivos
 } para a lixeira?
-dup-convert-confirm-note = A conversão para MP3 perde qualidade: o original sem perdas também vai para a lixeira. Dá para desfazer com Ctrl+Z.
+dup-convert-confirm-note = O arquivo de origem também vai para a lixeira (converter para MP3 não melhora a qualidade e, partindo de um original sem perdas, perde um pouco). Dá para desfazer com Ctrl+Z.
 dup-convert-confirm-one = Gerar o MP3 320 a partir de { $format }, juntar os metadados e mandar { $count ->
     [one] 1 arquivo
    *[other] { $count } arquivos
@@ -287,8 +287,8 @@ dup-convert-done = { $converted ->
    *[other] { $count } arquivos foram
 } para a lixeira
 dup-convert-skipped = { $count ->
-    [one] 1 grupo ficou para você decidir (arquivo de origem com defeito, nome já ocupado ou falha ao converter).
-   *[other] { $count } grupos ficaram para você decidir (arquivo de origem com defeito, nome já ocupado ou falha ao converter).
+    [one] 1 grupo ficou para você decidir (arquivo de origem com defeito ou falha ao converter).
+   *[other] { $count } grupos ficaram para você decidir (arquivo de origem com defeito ou falha ao converter).
 }
 dup-sig-title = Assinatura das faixas
 dup-sig-progress = { $done } de { $total } faixas analisadas

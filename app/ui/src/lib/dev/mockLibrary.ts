@@ -775,12 +775,13 @@ export const mockLibrary = {
     };
     const withConvertible = (g: Omit<DupGroup, 'convertible'>): DupGroup => ({
       ...g,
-      convertible: (g.level === 'same-song' || g.level === 'same-audio') && new Set(g.members.map((m) => m.format)).size > 1,
+      convertible: g.level === 'same-song' || g.level === 'same-audio',
     });
     const all: DupGroup[] = [
       { key: 'identical:1,2', level: 'identical' as const, members: [member(1, true), member(2, false)], recoverable_bytes: 30_200_000 },
       { key: 'same-audio:6,7,8', level: 'same-audio' as const, members: [member(6, true), member(7, false), member(8, false)], recoverable_bytes: 61_300_000 },
       { key: 'same-song:9,10,11', level: 'same-song' as const, members: [member(9, true), member(10, false), member(11, false)], recoverable_bytes: 60_200_000 },
+      { key: 'same-song:12,13', level: 'same-song' as const, members: [{ ...member(12, true), format: 'mp3', bitrate: 192 }, { ...member(13, false), format: 'mp3', bitrate: 128 }], recoverable_bytes: 3_800_000 },
       { key: 'version:3,4,5', level: 'version' as const, members: [member(3, true), member(4, false), member(5, false)], recoverable_bytes: 60_900_000 },
     ].map(withConvertible).filter((g) => !dupGone.has(g.key));
     const auto = all.filter((g) => g.level === 'identical' || g.level === 'same-audio');
