@@ -617,7 +617,7 @@ mod tests {
         let edits = gap_edits(&cur, &m);
         let fields: Vec<Field> = edits.iter().map(|e| e.field).collect();
         assert_eq!(fields, [Field::Title, Field::Genre, Field::Rating]);
-        assert!(gap_edits(&m, &m).is_empty());
+        assert_eq!(gap_edits(&m, &m), vec![]);
     }
 
     /// WAV mono de 4 s.
