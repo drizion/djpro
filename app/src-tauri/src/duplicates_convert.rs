@@ -98,6 +98,26 @@ fn plan(group: &Group, source: Option<TrackId>) -> Option<Plan<'_>> {
     })
 }
 
+/// Onde gravar o MP3 320 novo: ao lado da origem, com o mesmo nome. Se a origem já é MP3 (ou o
+/// nome está ocupado) o arquivo ganha o sufixo ` (320)` (e um número, se preciso): nada é
+/// sobrescrito e a origem só vai para a lixeira depois que o novo estiver pronto.
+fn target_path(source: &Path) -> Option<PathBuf> {
+    let plain = djpro_audio::mp3::sibling_path(source);
+    if plain != source && !plain.exists() {
+        return Some(plain);
+    }
+    let stem = source.file_stem()?.to_string_lossy().into_owned();
+    (1..=99).find_map(|n| {
+        let tag = if n == 1 {
+            " (320)".to_owned()
+        } else {
+            format!(" (320) {n}")
+        };
+        let p = source.with_file_name(format!("{stem}{tag}.mp3"));
+        (!p.exists()).then_some(p)
+    })
+}
+
 /// Junta os metadados: a base é a primeira da lista; as seguintes só preenchem o que falta.
 fn merge_tags(order: &[&PendingTags]) -> Option<PendingTags> {
     let (first, rest) = order.split_first()?;
@@ -195,10 +215,9 @@ fn work(
             keeper: Keeper::Existing(r.id),
         });
     }
-    let dst = djpro_audio::mp3::sibling_path(&plan.source.path);
-    if dst.exists() {
+    let Some(dst) = target_path(&plan.source.path) else {
         return Err("exists");
-    }
+    };
     djpro_audio::mp3::encode_mp3_320(&plan.source.path, &dst).map_err(|e| {
         tracing::warn!(grupo = %group.key, erro = %e, "falha ao converter");
         "encode-failed"
@@ -597,6 +616,22 @@ mod tests {
     }
 
     #[test]
+    fn target_path_never_overwrites_and_renames_when_the_source_is_already_an_mp3() {
+        let dir = tempfile::tempdir().unwrap();
+        let wav = dir.path().join("a.wav");
+        // WAV: o MP3 fica ao lado, com o mesmo nome.
+        assert_eq!(target_path(&wav), Some(dir.path().join("a.mp3")));
+        // O nome está ocupado: ganha " (320)".
+        std::fs::write(dir.path().join("a.mp3"), b"x").unwrap();
+        assert_eq!(target_path(&wav), Some(dir.path().join("a (320).mp3")));
+        // A origem já é MP3: não pode ser o mesmo arquivo.
+        let mp3 = dir.path().join("a.mp3");
+        assert_eq!(target_path(&mp3), Some(dir.path().join("a (320).mp3")));
+        std::fs::write(dir.path().join("a (320).mp3"), b"x").unwrap();
+        assert_eq!(target_path(&mp3), Some(dir.path().join("a (320) 2.mp3")));
+    }
+
+    #[test]
     fn merge_takes_the_richest_and_fills_only_the_gaps() {
         let rich = tags(2, Some("Titulo"), None, 0);
         let other = tags(1, Some("Outro titulo"), Some("House"), 4);
@@ -789,6 +824,32 @@ mod tests {
         // As tags também foram gravadas no arquivo.
         let tag = lofty_title(&mp3);
         assert_eq!(tag.as_deref(), Some("Meu Titulo"));
+    }
+
+    #[test]
+    fn an_mp3_source_is_reencoded_to_a_new_name_without_touching_the_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let wav = dir.path().join("t.wav");
+        write_wav(&wav, 440.0);
+        let mp3 = dir.path().join("t.mp3");
+        djpro_audio::mp3::encode_mp3_320(&wav, &mp3).unwrap();
+        let mut m = Member::for_test(1, false);
+        m.path = mp3.clone();
+        m.source = dir.path().to_string_lossy().into();
+        m.format = "mp3".into();
+        m.bitrate = Some(192);
+        let g = group(vec![m, member(2, "mp3", Some(128), 0)]);
+        let p = plan(&g, None).unwrap();
+        assert_eq!(p.source.id.0, 1);
+        let mut tg = HashMap::new();
+        tg.insert(TrackId(1), tags(1, Some("Titulo"), None, 0));
+        tg.insert(TrackId(2), tags(2, None, Some("House"), 3));
+        let out = work(&g, &p, &tg, Some(dir.path())).unwrap();
+        assert!(mp3.exists(), "a origem continua até a lixeira");
+        match out.keeper {
+            Keeper::New { path, .. } => assert_eq!(path, dir.path().join("t (320).mp3")),
+            Keeper::Existing(_) => panic!("devia ter criado um MP3 novo"),
+        }
     }
 
     fn lofty_title(p: &Path) -> Option<String> {
