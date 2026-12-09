@@ -334,7 +334,9 @@ fn read_candidate(c: &Candidate) -> ScannedTrack {
             t.rating = info.tags.rating.unwrap_or(0);
         }
         Err(e) => {
-            tracing::warn!(error = %e, "arquivo ilegível");
+            // Arquivo vazio/corrompido é problema do arquivo, não do app: fica marcado como `corrupt`
+            // e a UI mostra; não vai ao Sentry (RUST-F/J/9).
+            tracing::info!(error = %e, "arquivo ilegível");
             t.corrupt = true;
         }
     }

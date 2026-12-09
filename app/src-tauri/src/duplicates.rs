@@ -216,7 +216,8 @@ impl Failure {
 }
 
 fn fail(id: TrackId, code: &'static str, e: &dyn std::fmt::Display) -> Failure {
-    tracing::warn!(faixa = id.0, erro = %e, "não foi possível resolver");
+    // Falha por arquivo (permissão, sumiu, corrompido): vai para a UI, não para o Sentry (RUST-G).
+    tracing::info!(faixa = id.0, erro = %e, "não foi possível resolver");
     Failure { id: id.0, code }
 }
 

@@ -65,7 +65,12 @@ impl From<djpro_core::Error> for IpcError {
 
 impl From<djpro_db::Error> for IpcError {
     fn from(e: djpro_db::Error) -> Self {
-        tracing::warn!(error = %e, "erro de banco");
+        // Valor recusado na validação é erro de entrada, não do app (RUST-8/D).
+        if matches!(e, djpro_db::Error::Invalid { .. }) {
+            tracing::info!(error = %e, "valor recusado pelo banco");
+        } else {
+            tracing::warn!(error = %e, "erro de banco");
+        }
         Self {
             code: e.code(),
             detail: e.to_string(),
@@ -89,7 +94,8 @@ impl From<djpro_scan::Error> for IpcError {
 
 impl From<djpro_tags::Error> for IpcError {
     fn from(e: djpro_tags::Error) -> Self {
-        tracing::warn!(error = %e, "erro de tags");
+        // Arquivo do usuário ilegível ou sem permissão de escrita: a UI mostra o código.
+        tracing::info!(error = %e, "erro de tags");
         Self {
             code: e.code(),
             detail: e.to_string(),
@@ -99,7 +105,13 @@ impl From<djpro_tags::Error> for IpcError {
 
 impl From<djpro_audio::Error> for IpcError {
     fn from(e: djpro_audio::Error) -> Self {
-        tracing::warn!(error = %e, "erro de áudio");
+        // Decodificação/formato de arquivo do usuário não é bug do app (RUST-7/J/9). Só cache
+        // inválido indica problema nosso.
+        if matches!(e, djpro_audio::Error::BadCache) {
+            tracing::warn!(error = %e, "erro de áudio");
+        } else {
+            tracing::info!(error = %e, "erro de áudio");
+        }
         Self {
             code: e.code(),
             detail: e.to_string(),

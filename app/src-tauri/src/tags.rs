@@ -232,7 +232,9 @@ fn run(
 /// Backup das originais + gravação de uma faixa. Devolve o carimbo do arquivo e se mudou.
 fn write_one(state: &AppState, p: &PendingTags) -> Result<(Written, bool), &'static str> {
     let fail = |what: &str, e: &dyn std::fmt::Display, code: &'static str| {
-        tracing::warn!(faixa = p.id.0, erro = %e, "{what}");
+        // Erro de arquivo do usuário (permissão negada, corrompido): a UI mostra o código; não vai ao
+        // Sentry (RUST-C/E).
+        tracing::info!(faixa = p.id.0, erro = %e, "{what}");
         code
     };
     // O arquivo é lido uma vez (spec §13.5): as tags originais e o conteúdo para a gravação.
