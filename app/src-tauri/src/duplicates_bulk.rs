@@ -132,6 +132,34 @@ fn check_file(job: Loaded, need: Need) -> Check {
     }
 }
 
+/// Atualiza o hash guardado das faixas cujo arquivo lido não bate com ele e marca como ausentes
+/// as que não existem mais.
+fn heal(
+    conn: &mut rusqlite::Connection,
+    groups: &[djpro_db::duplicates::Group],
+    checks: &HashMap<TrackId, Check>,
+) -> IpcResult<()> {
+    let mut gone: Vec<TrackId> = Vec::new();
+    for m in groups.iter().flat_map(|g| g.members.iter()) {
+        let Some(c) = checks.get(&m.id) else { continue };
+        match &c.file_hash {
+            Some(h) if m.file_hash.as_ref() != Some(h) => {
+                duplicates::store_file_hash(conn, m.id, h, now())?;
+            }
+            None if c.io_error.is_some() && !m.path.exists() => gone.push(m.id),
+            _ => {}
+        }
+    }
+    if !gone.is_empty() {
+        gone.sort();
+        gone.dedup();
+        let tx = conn.transaction().map_err(djpro_db::Error::from)?;
+        djpro_db::library::mark_missing(&tx, &gone, now())?;
+        tx.commit().map_err(djpro_db::Error::from)?;
+    }
+    Ok(())
+}
+
 /// Qual manter: a faixa que o DJ marcou, se ela é do grupo; senão a sugestão da regra.
 fn keeper<'a>(group: &'a Group, prefer: &HashSet<TrackId>) -> Option<&'a Member> {
     group
@@ -345,6 +373,10 @@ fn run(
             Ok(())
         },
     )?;
+
+    // Cura o banco com o que foi lido: hash guardado velho (o arquivo mudou) e arquivo que não
+    // existe mais. Sem isso o grupo ficaria preso, voltando a falhar a cada "Aplicar todas".
+    heal(&mut conn, &groups, &checks)?;
 
     // 2. Lixeira e histórico, grupo a grupo, em lotes.
     let mut out = BulkDone {
