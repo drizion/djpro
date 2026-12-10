@@ -22,7 +22,10 @@ use std::{
 };
 
 use djpro_analysis::bpm::{self, BpmConfig};
-use djpro_core::jobs::{CancelToken, JobProgress};
+use djpro_core::{
+    jobs::{CancelToken, JobProgress},
+    keys::Camelot,
+};
 use djpro_db::{cues as db_cues, export, manual_playlists};
 use djpro_pendrive::{
     anlz::BeatGrid,
@@ -245,8 +248,13 @@ fn analyze_audio(row: &export::ExportRow, need_bpm: bool) -> Option<Cached> {
     let waveforms = builder?.finish().ok()?;
     let duration_ms = u32::try_from(frames * 1000 / u64::from(rate)).unwrap_or(u32::MAX);
     let bpm = if need_bpm {
-        let a = bpm::analyze(&mono, rate, &BpmConfig::default()).ok()?;
-        Some((a.bpm, a.first_beat_ms))
+        match bpm::analyze(&mono, rate, &BpmConfig::default()) {
+            Ok(a) => Some((a.bpm, a.first_beat_ms)),
+            // O catálogo já tem BPM: só faltava a primeira batida. Sem ela a faixa ainda sai (a
+            // grade usa o ponto zero e a prévia a conta como "grade não confiável").
+            Err(_) if row.bpm.is_some() => None,
+            Err(_) => return None,
+        }
     } else {
         None
     };
@@ -262,11 +270,13 @@ fn analyze_audio(row: &export::ExportRow, need_bpm: bool) -> Option<Cached> {
 
 /// Análise da faixa, do cache quando o arquivo não mudou. Devolve também se veio do cache.
 fn analysis_for(row: &export::ExportRow, cache_dir: Option<&Path>) -> Option<(Cached, u64, bool)> {
-    let need_bpm = row.bpm.is_none();
+    // Também detecta quando o BPM veio da tag ou de edição e não há primeira batida salva: sem
+    // ela a grade começaria em 0 ms, fora do tempo do áudio.
+    let need_bpm = row.bpm.is_none() || row.first_beat_ms.is_none();
     let slot = cache_dir.and_then(|d| pd_cache::path_for(d, row.id.0, &row.path));
     if let Some((file, len)) = &slot
         && let Some(hit) = pd_cache::load(file)
-        // Sem BPM no catálogo, um cache sem andamento não serve.
+        // Sem BPM ou sem primeira batida no catálogo, um cache sem andamento não serve.
         && (!need_bpm || hit.bpm.is_some())
     {
         return Some((hit, *len, true));
@@ -282,6 +292,35 @@ fn analysis_for(row: &export::ExportRow, cache_dir: Option<&Path>) -> Option<(Ca
     Some((fresh, len, false))
 }
 
+/// Nome do tom como o Rekordbox grava (`Am`, `Db`, `Abm`), a partir de Camelot (`8A`) ou do nome
+/// musical. `None` se não reconhece (a coluna fica vazia no aparelho).
+fn rekordbox_key(raw: &str) -> Option<&'static str> {
+    let name = Camelot::parse(raw)?.musical();
+    // O DJPro escreve C#m e G#m; o Rekordbox usa Dbm e Abm nos tons menores.
+    let name = match name.as_str() {
+        "C#m" => "Dbm",
+        "G#m" => "Abm",
+        other => other,
+    };
+    KEYS.iter().find(|(k, _)| *k == name).map(|(k, _)| *k)
+}
+
+/// BPM e primeira batida da grade. O BPM do catálogo vale; a primeira batida é a salva, ou a
+/// que a detecção achou. Só cai em 0 ms se nenhuma existir (a análise não conseguiu detectar).
+fn grid_start(
+    catalog_bpm: Option<f64>,
+    catalog_first_beat: Option<f64>,
+    detected: Option<(f64, f64)>,
+) -> Option<(f64, f64)> {
+    match (catalog_bpm, detected) {
+        (Some(b), found) => {
+            let first = catalog_first_beat.or(found.map(|(_, f)| f)).unwrap_or(0.0);
+            Some((b, first))
+        }
+        (None, found) => found,
+    }
+}
+
 fn build_track(
     row: &export::ExportRow,
     id: u32,
@@ -289,15 +328,12 @@ fn build_track(
     cache_dir: Option<&Path>,
 ) -> Option<(ComposeTrack, bool)> {
     let (a, len, cached) = analysis_for(row, cache_dir)?;
-    let (bpm_value, first_beat) = match (row.bpm, a.bpm) {
-        (Some(b), _) => (b, row.first_beat_ms.unwrap_or(0.0)),
-        (None, found) => found?,
-    };
+    let (bpm_value, first_beat) = grid_start(row.bpm, row.first_beat_ms, a.bpm)?;
     let (duration_ms, rate) = (a.duration_ms, a.sample_rate);
     let key = row
         .key
         .as_deref()
-        .filter(|k| KEYS.iter().any(|(name, _)| name == k))
+        .and_then(rekordbox_key)
         .map(str::to_owned);
     let track = ComposeTrack {
         meta: ExportTrack {
@@ -1133,6 +1169,54 @@ mod tests {
         assert_eq!(a, master_db_id("0198-abc"));
         assert_ne!(a, 0);
         assert_ne!(a, master_db_id("0198-abd"));
+    }
+
+    #[test]
+    fn keys_in_camelot_and_musical_notation_become_rekordbox_names() {
+        assert_eq!(rekordbox_key("8A"), Some("Am"));
+        assert_eq!(rekordbox_key("8B"), Some("C"));
+        assert_eq!(rekordbox_key("Am"), Some("Am"));
+        assert_eq!(rekordbox_key("12B"), Some("E"));
+        assert_eq!(rekordbox_key("xx"), None);
+        assert_eq!(rekordbox_key(""), None);
+    }
+
+    #[test]
+    fn all_twenty_four_camelot_keys_have_a_rekordbox_name() {
+        let mut names = std::collections::BTreeSet::new();
+        for n in 1..=12 {
+            for l in ["A", "B"] {
+                let name = rekordbox_key(&format!("{n}{l}"));
+                assert!(name.is_some(), "{n}{l} sem nome");
+                names.extend(name);
+            }
+        }
+        assert_eq!(names.len(), 24);
+        // Os dois tons menores com sustenido usam a grafia do Rekordbox.
+        assert_eq!(rekordbox_key("12A"), Some("Dbm"));
+        assert_eq!(rekordbox_key("1A"), Some("Abm"));
+    }
+
+    #[test]
+    fn grid_start_prefers_saved_then_detected_then_zero() {
+        // Primeira batida salva vence.
+        assert_eq!(
+            grid_start(Some(128.0), Some(40.0), Some((127.0, 90.0))),
+            Some((128.0, 40.0))
+        );
+        // BPM de tag e sem batida salva: usa a detectada, mantendo o BPM do catálogo.
+        assert_eq!(
+            grid_start(Some(128.0), None, Some((127.0, 90.0))),
+            Some((128.0, 90.0))
+        );
+        // Detecção falhou: só então 0 ms.
+        assert_eq!(grid_start(Some(128.0), None, None), Some((128.0, 0.0)));
+        // Sem BPM no catálogo: tudo vem da detecção, e sem ela a faixa fica de fora.
+        assert_eq!(
+            grid_start(None, None, Some((127.0, 90.0))),
+            Some((127.0, 90.0))
+        );
+        assert_eq!(grid_start(None, None, None), None);
     }
 
     #[test]
