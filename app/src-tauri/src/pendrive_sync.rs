@@ -34,6 +34,7 @@ use djpro_pendrive::{
     model::{ExportTrack, KEYS},
     mp3,
     playlists::{self, FolderTrack, ManualItem},
+    props::{self, TrackAudio},
     waveform::WaveformBuilder,
 };
 use djpro_pendrive_guard::{
@@ -51,6 +52,7 @@ use crate::{
     error::{IpcError, IpcResult},
     pendrive::{config_dir, find_removable, require},
     pendrive_cache::{self as pd_cache, Cached},
+    pendrive_compat::{self as compat, CompatReport, TrackSpec},
     pendrive_known as pd_known,
     state::{AppState, guard},
     workers::worker_count,
@@ -105,6 +107,10 @@ pub(crate) struct PlanSummary {
     rows: Vec<PlanRow>,
     /// Linhas além das mostradas.
     more: usize,
+    /// Uma entrada por aparelho da tabela: faixas e sistema de arquivos que não servem a ele.
+    compat: Vec<CompatReport>,
+    /// Sistema de arquivos do pendrive (`fat32`, `exfat`…), para o aviso da prévia.
+    filesystem: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -321,6 +327,28 @@ fn grid_start(
     }
 }
 
+/// Dados de áudio para profundidade e bitrate. Faixa sem perda e sem profundidade no
+/// catálogo (varrida antes de o DJPro guardá-la) tem o cabeçalho relido, que é barato.
+fn audio_props(row: &export::ExportRow, rate: u32, len: u64, duration_ms: u32) -> TrackAudio<'_> {
+    let (mut depth, mut channels) = (row.bit_depth, row.channels);
+    if props::is_lossless(&row.format)
+        && (depth.is_none() || channels.is_none())
+        && let Ok(info) = djpro_tags::read(&row.path)
+    {
+        depth = depth.or(info.props.bit_depth);
+        channels = channels.or(info.props.channels);
+    }
+    TrackAudio {
+        format: &row.format,
+        bitrate: row.bitrate,
+        sample_rate: Some(rate),
+        bit_depth: depth,
+        channels,
+        file_size: len,
+        duration_ms: u64::from(duration_ms),
+    }
+}
+
 fn build_track(
     row: &export::ExportRow,
     id: u32,
@@ -335,6 +363,7 @@ fn build_track(
         .as_deref()
         .and_then(rekordbox_key)
         .map(str::to_owned);
+    let audio = audio_props(row, rate, len, duration_ms);
     let track = ComposeTrack {
         meta: ExportTrack {
             id,
@@ -349,8 +378,9 @@ fn build_track(
             tempo_x100: (bpm_value * 100.0).round() as u32,
             duration_secs: u16::try_from(duration_ms / 1000).unwrap_or(u16::MAX),
             year: row.year.and_then(|y| u16::try_from(y).ok()).unwrap_or(0),
-            bitrate: row.bitrate.unwrap_or(0),
+            bitrate: props::bitrate_kbps(&audio),
             sample_rate: rate,
+            sample_depth: props::sample_depth(&audio),
             file_size: u32::try_from(len).unwrap_or(u32::MAX),
             rating: row.rating.min(5),
             date_added: day(row.created_at),
@@ -364,6 +394,16 @@ fn build_track(
         mp3_samples: a.mp3_samples,
     };
     Some((track, cached))
+}
+
+/// Nome curto do sistema de arquivos para a tela.
+fn fs_name(fs: &djpro_pendrive_guard::filesystem::FileSystem) -> String {
+    use djpro_pendrive_guard::filesystem::FileSystem as F;
+    match fs {
+        F::Fat32 => "fat32".into(),
+        F::ExFat => "exfat".into(),
+        F::Other(n) => n.to_ascii_lowercase(),
+    }
 }
 
 fn master_db_id(pendrive_id: &str) -> u32 {
@@ -481,6 +521,8 @@ struct Collected {
     rels: Vec<String>,
     /// Id no banco de cada faixa de `tracks` (mesma ordem), para ligar as playlists manuais.
     db_ids: Vec<i64>,
+    /// Formato, taxa e profundidade de cada faixa de `tracks` (mesma ordem), para o perfil de aparelho.
+    specs: Vec<TrackSpec>,
     skipped: usize,
     reused: usize,
 }
@@ -530,6 +572,7 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
     let mut tracks = Vec::with_capacity(total);
     let mut rels = Vec::with_capacity(total);
     let mut db_ids = Vec::with_capacity(total);
+    let mut specs = Vec::with_capacity(total);
     let (mut skipped, mut reused) = (0, 0);
     for (row, item) in rows.iter().zip(built) {
         match item {
@@ -538,6 +581,12 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
                 tracks.push(t);
                 rels.push(row.rel_path.clone());
                 db_ids.push(row.id.0);
+                specs.push(TrackSpec {
+                    rel_path: row.rel_path.clone(),
+                    format: row.format.clone(),
+                    sample_rate: row.sample_rate,
+                    bit_depth: row.bit_depth,
+                });
             }
             None => skipped += 1,
         }
@@ -546,6 +595,7 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
         tracks,
         rels,
         db_ids,
+        specs,
         skipped,
         reused,
     }))
@@ -622,6 +672,7 @@ fn make_plan(
         tracks,
         rels,
         db_ids,
+        specs,
         skipped,
         reused,
     }) = collect_tracks(app, cancel)?
@@ -695,6 +746,8 @@ fn make_plan(
         external_changes: plan.external_changes(),
         rows: all_rows,
         more,
+        compat: compat::evaluate(&specs, compat::fs_of(&vol.filesystem)),
+        filesystem: fs_name(&vol.filesystem),
     };
     Ok(Some((
         summary,
@@ -1167,6 +1220,8 @@ mod tests {
                     format: "wav".into(),
                     bitrate: None,
                     sample_rate: None,
+                    bit_depth: None,
+                    channels: None,
                     duration_ms: None,
                     created_at: 0,
                     first_beat_ms: None,

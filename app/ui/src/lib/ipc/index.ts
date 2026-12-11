@@ -72,6 +72,21 @@ export type Drive = {
   last_applied: string | null;
 };
 export type PlanRow = { kind: 'new' | 'updated' | 'trash' | 'conflict'; path: string; size: number; wanted: string | null };
+/** Faixa que não toca num aparelho; `why`: `format`, `rate` ou `depth`. */
+export type CompatTrack = { path: string; why: ('format' | 'rate' | 'depth')[] };
+/** Resultado do perfil de um aparelho (`src-tauri/src/pendrive_compat.rs`). Só informa. */
+export type CompatReport = {
+  id: string;
+  name: string;
+  /** `testado`, `terceiros` ou `estimado`: quanto confiar nos limites. */
+  source: 'testado' | 'terceiros' | 'estimado';
+  filesystem_ok: boolean;
+  unplayable: number;
+  by_format: number;
+  by_rate: number;
+  by_depth: number;
+  sample: CompatTrack[];
+};
 export type PlanSummary = {
   mount: string;
   added: number;
@@ -89,6 +104,10 @@ export type PlanSummary = {
   external_changes: boolean;
   rows: PlanRow[];
   more: number;
+  /** Um por aparelho da tabela; a tela mostra os que o DJ escolheu. */
+  compat: CompatReport[];
+  /** `fat32` ou `exfat`. */
+  filesystem: string;
 };
 export type PlanFailed = { code: string; detail: string; items: string[] };
 export type PendriveApplied = { added: number; replaced: number; trashed: number; bytes: number; stamp: string; seconds: number };

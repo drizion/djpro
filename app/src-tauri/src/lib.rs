@@ -30,6 +30,7 @@ mod library;
 mod manifest;
 mod pendrive;
 mod pendrive_cache;
+mod pendrive_compat;
 mod pendrive_known;
 mod pendrive_sync;
 mod playlists;

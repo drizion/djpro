@@ -38,6 +38,9 @@ pub struct ExportRow {
     pub format: String,
     pub bitrate: Option<u32>,
     pub sample_rate: Option<u32>,
+    /// Bits por amostra (formatos sem perda).
+    pub bit_depth: Option<u8>,
+    pub channels: Option<u8>,
     pub duration_ms: Option<i64>,
     /// Quando entrou na biblioteca (segundos Unix).
     pub created_at: i64,
@@ -79,7 +82,7 @@ pub fn tracks(conn: &Connection, ids: Option<&[TrackId]>) -> Result<Vec<ExportRo
     let mut stmt = conn.prepare(
         "SELECT t.id, s.root_path, t.rel_path, coalesce(t.file_size, 0), t.title, t.artist,
             g.name, t.bpm, t.musical_key, t.rating, t.year, t.version, t.album, t.comment,
-            t.format, t.bitrate, t.sample_rate, t.duration_ms, t.created_at,
+            t.format, t.bitrate, t.sample_rate, t.duration_ms, t.created_at, t.bit_depth, t.channels,
             (SELECT json_extract(CAST(a.blob AS TEXT), '$.first_beat_ms') FROM analysis_artifact a
              WHERE a.track_id = t.id AND a.module_id = 'bpm' AND a.kind = 'beatgrid')
          FROM track t
@@ -111,7 +114,9 @@ pub fn tracks(conn: &Connection, ids: Option<&[TrackId]>) -> Result<Vec<ExportRo
             sample_rate: r.get(16)?,
             duration_ms: r.get(17)?,
             created_at: r.get(18)?,
-            first_beat_ms: r.get(19)?,
+            bit_depth: r.get(19)?,
+            channels: r.get(20)?,
+            first_beat_ms: r.get(21)?,
         })
     })?;
     let mut out = Vec::new();

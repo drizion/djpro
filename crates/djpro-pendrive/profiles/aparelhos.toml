@@ -1,0 +1,95 @@
+# Perfis de aparelho (spec §14.2.8, "Perfil por aparelho").
+#
+# O que cada modelo toca. Os valores vêm do relatório de compatibilidade e de fontes de
+# terceiros que divergem entre si; nenhum foi conferido em aparelho ainda (teste em hardware
+# marcado para a semana de 2026-12-14). Por isso `fonte` diz o quanto confiar:
+#   "terceiros" = manual do fabricante ou sites de terceiros, sem teste nosso;
+#   "estimado"  = sem fonte direta, deduzido da família do aparelho.
+# Ao confirmar em hardware, troque a fonte para "testado" e ajuste os limites.
+#
+# `formatos`: mp3, aac, alac, wav, aiff, flac (ogg e wma nunca tocam).
+# `taxa_max`: maior taxa de amostragem em Hz. `profundidade_max`: maior profundidade em bits
+# (acima de 24 inclui WAV float de 32 bits). `sistemas`: fat32 e/ou exfat.
+# O nome do aparelho é um nome próprio (não se traduz); os textos da tela ficam em locales/.
+
+[[aparelho]]
+id = "todos"
+nome = "Todos os aparelhos"
+fonte = "terceiros"
+formatos = ["mp3", "aac", "wav", "aiff"]
+taxa_max = 48000
+profundidade_max = 24
+sistemas = ["fat32"]
+
+[[aparelho]]
+id = "cdj-2000"
+nome = "CDJ-2000"
+fonte = "terceiros"
+formatos = ["mp3", "aac", "wav", "aiff"]
+taxa_max = 48000
+profundidade_max = 24
+sistemas = ["fat32"]
+
+[[aparelho]]
+id = "cdj-2000nxs"
+nome = "CDJ-2000NXS"
+fonte = "terceiros"
+formatos = ["mp3", "aac", "wav", "aiff"]
+taxa_max = 48000
+profundidade_max = 24
+sistemas = ["fat32"]
+
+[[aparelho]]
+id = "cdj-2000nxs2"
+nome = "CDJ-2000NXS2"
+fonte = "terceiros"
+formatos = ["mp3", "aac", "alac", "wav", "aiff", "flac"]
+taxa_max = 96000
+profundidade_max = 24
+sistemas = ["fat32"]
+
+[[aparelho]]
+id = "cdj-3000"
+nome = "CDJ-3000"
+fonte = "terceiros"
+formatos = ["mp3", "aac", "alac", "wav", "aiff", "flac"]
+taxa_max = 96000
+profundidade_max = 24
+sistemas = ["fat32", "exfat"]
+
+[[aparelho]]
+id = "cdj-3000x"
+nome = "CDJ-3000X"
+fonte = "terceiros"
+formatos = ["mp3", "aac", "alac", "wav", "aiff", "flac"]
+taxa_max = 96000
+profundidade_max = 24
+sistemas = ["fat32", "exfat"]
+
+[[aparelho]]
+id = "xdj-rx2"
+nome = "XDJ-RX2"
+fonte = "terceiros"
+formatos = ["mp3", "aac", "wav", "aiff"]
+taxa_max = 48000
+profundidade_max = 24
+sistemas = ["fat32"]
+
+[[aparelho]]
+id = "xdj-rx3"
+nome = "XDJ-RX3"
+fonte = "terceiros"
+# FLAC sim; ALAC sem fonte, então fica de fora (na dúvida, avisa).
+formatos = ["mp3", "aac", "wav", "aiff", "flac"]
+taxa_max = 48000
+profundidade_max = 24
+sistemas = ["fat32", "exfat"]
+
+[[aparelho]]
+id = "xdj-rr"
+nome = "XDJ-RR"
+fonte = "estimado"
+formatos = ["mp3", "aac", "wav", "aiff"]
+taxa_max = 48000
+profundidade_max = 24
+sistemas = ["fat32"]

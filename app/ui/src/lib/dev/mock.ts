@@ -161,6 +161,40 @@ const mockBackups = [
   { stamp: '2026-11-28T18-40-00', bytes: 87e6, items: 40, excess: true },
 ];
 
+const mockProfiles: [string, string, 'terceiros' | 'estimado'][] = [
+  ['todos', 'Todos os aparelhos', 'terceiros'],
+  ['cdj-2000', 'CDJ-2000', 'terceiros'],
+  ['cdj-2000nxs', 'CDJ-2000NXS', 'terceiros'],
+  ['cdj-2000nxs2', 'CDJ-2000NXS2', 'terceiros'],
+  ['cdj-3000', 'CDJ-3000', 'terceiros'],
+  ['cdj-3000x', 'CDJ-3000X', 'terceiros'],
+  ['xdj-rx2', 'XDJ-RX2', 'terceiros'],
+  ['xdj-rx3', 'XDJ-RX3', 'terceiros'],
+  ['xdj-rr', 'XDJ-RR', 'estimado'],
+];
+const mockTracks: { path: string; fmt: string; rate: number }[] = [
+  { path: 'Contents/Fisher/Losing It.flac', fmt: 'flac', rate: 44100 },
+  { path: 'Contents/Rampa/Tangerine.flac', fmt: 'flac', rate: 96000 },
+  { path: 'Contents/Dom Dolla/Pump The Brakes.wav', fmt: 'wav', rate: 96000 },
+  { path: 'Contents/Mau P/Drugs From Amsterdam.ogg', fmt: 'ogg', rate: 44100 },
+];
+const flacOk = new Set(['cdj-2000nxs2', 'cdj-3000', 'cdj-3000x', 'xdj-rx3']);
+const hiRateOk = new Set(['cdj-2000nxs2', 'cdj-3000', 'cdj-3000x']);
+const exfatOk = new Set(['cdj-3000', 'cdj-3000x', 'xdj-rx3']);
+const mockCompat = mockProfiles.map(([id, name, source]) => {
+  const sample = mockTracks.flatMap((t) => {
+    const why: ('format' | 'rate' | 'depth')[] = [];
+    if (t.fmt === 'ogg' || (t.fmt === 'flac' && !flacOk.has(id))) why.push('format');
+    else if (t.rate > 48000 && !hiRateOk.has(id)) why.push('rate');
+    return why.length ? [{ path: t.path, why }] : [];
+  });
+  const count = (w: string): number => sample.filter((s) => s.why.includes(w as 'format')).length;
+  return {
+    id, name, source, filesystem_ok: exfatOk.has(id), unplayable: sample.length,
+    by_format: count('format'), by_rate: count('rate'), by_depth: 0, sample,
+  };
+});
+
 async function fakePendrivePlan(): Promise<void> {
   for (let done = 0; done <= 1020; done += 170) {
     await emit('pendrive://progress', { done, total: 1020, stage_key: 'job-pendrive-plan' });
@@ -181,6 +215,8 @@ async function fakePendrivePlan(): Promise<void> {
     fits: true,
     backups: mockBackups.length,
     external_changes: true,
+    filesystem: 'exfat',
+    compat: mockCompat,
     more: 361,
     rows: [
       { kind: 'conflict', path: 'Contents/Mau P/Drugs From Amsterdam (2).mp3', size: 14.2e6, wanted: 'Contents/Mau P/Drugs From Amsterdam.mp3' },
