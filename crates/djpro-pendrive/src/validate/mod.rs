@@ -297,6 +297,7 @@ pub fn validate(vol: &mut dyn Volume, control: Option<&mut dyn Volume>) -> Repor
 
     if let Some(ctrl) = control {
         report.with_control = true;
+        control::compare_one_library(ctrl, db_bytes.as_deref(), &mut report);
         control::compare(ctrl, pdb.as_ref(), &pdb_tracks, &anlz_by_track, &mut report);
     } else if let Some(p) = &pdb {
         control::check_reference_rules(p, &mut report);

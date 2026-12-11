@@ -58,8 +58,13 @@ arquivos da exportação real.
   `LoudViewMaker` (prévias azuis), conforme descritos e reproduzidos pelo `rbxport` (GPL-2.0+; o
   módulo `waveform/blue_overview.rs` é um porte dele). A diferença que sobra é arredondamento de
   ponto flutuante. Número de entradas: `ceil(quadros × 150 / taxa)`; alinhamento exato (sem
-  deslocamento) usando o decodificador do `djpro-audio`. Só foi comparado com MP3 de 44,1 kHz; FLAC,
-  WAV e outras taxas seguem a mesma regra, mas não foram conferidos.
+  deslocamento) usando o decodificador do `djpro-audio`. Comparado com o Rekordbox **só em MP3 de 44,1 kHz**.
+  WAV, FLAC, 48 e 96 kHz têm teste de regressão sintético (`tests/ondas_formatos.rs`: contagem de
+  entradas, WAV 16/24 bits = FLAC bit a bit, mesmo sinal em 44,1/48/96 kHz dá a mesma onda) e
+  taxas de 8 a 192 kHz não quebram (corte dos filtros limitado a 0,45 × taxa; blocos do `PWV3`
+  seguem `ceil(n·taxa/150)`, igual ao `PWV5`, mesmo quando a taxa não divide por 150). A
+  comparação byte a byte com uma exportação real do Rekordbox para WAV/FLAC/48/96 kHz está
+  **pendente de dado real** (`ondas_reais.rs` já aceita qualquer extensão no manifesto).
 - `PSSI` (frases, módulo `phrases`): **Referência** (documentação pública; sem exemplo real aqui,
   **não validado em aparelho**). Cabeçalho de 32 bytes (`len_entrada` 24, nº de entradas), 14 bytes
   de corpo (`mood`, `end_beat`, `bank`) e entradas de 24 bytes. Tudo depois do nº de entradas vem
@@ -100,6 +105,40 @@ SQLite cifrado com SQLCipher 4 e senha fixa; sem WAL. O DJPro cifra e decifra co
 - Mapeamento da tabela `cue` (tipo, índice de cor, colunas a 150 quadros/s): **Referência**.
 - O pendrive real tem mudanças mais novas no `-wal`; o leitor as ignora (leitura de imagem estática).
 - `myTagMasterDBID` é gravado como 0.
+
+## `exportLibrary.db` no CDJ-3000X (A9, issue #87)
+
+**Não validado em aparelho.** Até o teste de 14/12 ninguém sabe se o 3000X lê o banco que o DJPro
+grava; esta seção é o roteiro para descobrir rápido e corrigir só o que divergir.
+
+1. Exporte do Rekordbox 7.3+ um pendrive de controle com as mesmas faixas e playlists simples.
+2. Compare: `cargo run -p djpro-pendrive --example comparar_onelibrary -- <controle>/PIONEER/rekordbox/exportLibrary.db <djpro>/PIONEER/rekordbox/exportLibrary.db`
+   (ou `djpro pendrive-validate <pendrive> --controle <controle>`, que traz a mesma lista como
+   avisos `controle:exportLibrary.db`). Só lê; compara cabeçalho do SQLite, esquema, tabelas de
+   referência (`menuItem`, `category`, `sort`, `color`, `key`), `property` e o padrão de
+   preenchimento das colunas (`nunca`/`sempre`/`às vezes` preenchida, e os valores usados nas
+   colunas de código).
+3. Corrija **uma divergência por vez**, na ordem abaixo, e teste de novo no aparelho.
+
+Hipóteses, da mais provável para a menos (todas **Desconhecido** até o teste):
+
+- **Modo do diário**: o Rekordbox grava o banco em WAL (bytes 18 e 19 do cabeçalho = 2); o DJPro
+  grava diário clássico (1), de propósito, para não deixar `-wal`/`-shm` no pendrive.
+- **Colunas de `cue` e `content` que o DJPro deixa `NULL`** (`inMpegFrameNumber`, `inMpegAbs`,
+  `inDecodingStartFramePosition`…, `artist_id_remixer` e afins): o aparelho pode usá-las para
+  posicionar cues.
+- **`property`**: `myTagMasterDBID` (DJPro: 0), `dbVersion` (DJPro: `10000`, do Rekordbox 7.2.19) e
+  `deviceName`; o 7.3+ pode ter mudado.
+- **Linhas de menu/categoria** do navegador (playlists só aparecem se a categoria `PLAYLIST` estiver
+  visível).
+
+Se o 3000X listar playlists e faixas, promover o mapeamento de cues de **Referência** para **Real**
+(acima) e anotar abaixo. Anote **a versão do firmware** de cada aparelho: o 3.30 do CDJ-3000 foi
+suspenso pela Pioneer por playlists sumindo, então um teste nele não vale como prova.
+
+| Aparelho | Firmware | Rekordbox do controle | Lista playlists? | Lista faixas? | Observações |
+|---|---|---|---|---|---|
+| CDJ-3000X | _a testar_ | | | | |
 
 ## Composição da pasta (`compose`)
 
@@ -227,3 +266,18 @@ garante que hot cues A a H, cues de memória e loops voltam com o mesmo slot, po
 comentário. O que se perde no caminho: cores dos cues, hot cues I a P, ondas do Rekordbox (o DJPro
 gera as dele), grades de andamento variável (a exportação grava grade constante) e playlists
 inteligentes.
+
+## Pendrive de diagnóstico (`examples/pendrive_diagnostico`)
+
+Gera, para o teste em hardware (CDJ/XDJ), faixas de metrônomo de BPM e primeira batida conhecidos, uma por caso do checklist de compatibilidade (formatos, taxas, 24 bits EXTENSIBLE, nomes com acento/NFD/longos, grade em 350 ms, andamento variável, cues A–H/memória/laço, tons com bemol), mais um `RELATORIO.md` com hashes, a tabela "O que olhar" e a tabela em branco de resultado por aparelho e variante.
+
+```
+cargo run --release -p djpro-pendrive --example pendrive_diagnostico -- <saída> [--config <exportação real>] [--ffmpeg <caminho>] [--alterar ARQUIVO@DESLOCAMENTO=VALOR]
+```
+
+- Variante **A** (sempre): sem arquivos de configuração. **B** (`--config`): cópias idênticas de `DEVSETTING.DAT`, `MYSETTING*.DAT`, `DJMMYSETTING.DAT`, `PIONEER/USBANLZ/USBMNG.DAT` e da pasta `CDJ/`, Os arquivos que passam na conferência da #89 (`settings::SettingsFile::validate`) vão para `PIONEER/`; os recusados, `USBMNG.DAT` e `CDJ/` são copiados iguais onde estavam. **C**: a B com um byte de opção (`0x80`/`0x81`) do primeiro arquivo válido (`DEVSETTING.DAT` primeiro) trocado e o CRC16 recalculado com `settings::crc16_xmodem` (o `DJMMYSETTING.DAT` cobre cabeçalho+corpo, os outros só o corpo); o resultado é conferido de novo e, se nenhum arquivo for válido, a C não é gerada. Os bancos são compostos uma vez, então A, B e C têm `export.pdb`/`exportLibrary.db` idênticos.
+- WAV e AIFF são gravados direto; MP3, FLAC, AAC e ALAC usam o `ffmpeg` (sem ele, ficam de fora e o relatório diz quais).
+- **Para acrescentar um caso ou variante**, edite só `cases()` (uma linha `Case::new(...)`) ou a lista de variantes em `main`; o resto (análise, bancos, relatório) não muda.
+- O pendrive **não** leva o marcador `.djpro/`: o DJPro não o abre nem grava nele (spec §14.2.8). Só leitura da pasta de `--config`; nada é gravado fora da pasta de saída.
+- Evidência: o que o aparelho faz com cada variante **não foi verificado** (é o objetivo do teste). A origem dos arquivos de ajuste é a descrição de formato da comunidade (#89), sem código copiado.
+

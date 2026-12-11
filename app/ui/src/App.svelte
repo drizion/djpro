@@ -23,6 +23,7 @@
   import Duplicates from './lib/screens/Duplicates.svelte';
   import Library from './lib/screens/Library.svelte';
   import Reconnect from './lib/screens/Reconnect.svelte';
+  import Consolidate from './lib/screens/Consolidate.svelte';
   import WizardFolder from './lib/screens/WizardFolder.svelte';
   import WizardResult from './lib/screens/WizardResult.svelte';
   import WizardScan from './lib/screens/WizardScan.svelte';
@@ -83,6 +84,8 @@
   <Queue />
 {:else if router.screen === 'reconnect' && workspace.current}
   <Reconnect />
+{:else if router.screen === 'consolidate' && workspace.current}
+  <Consolidate />
 {:else if router.screen === 'library' && workspace.current}
   <Library />
 {:else}

@@ -29,7 +29,7 @@ pub(crate) fn app_info() -> AppInfo {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct WorkspaceDto {
     file: PathBuf,
     config: WorkspaceConfig,

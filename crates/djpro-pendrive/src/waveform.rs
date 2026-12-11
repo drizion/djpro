@@ -33,6 +33,8 @@ pub const PWV2_COLUMNS: usize = 100;
 /// Colunas das prévias coloridas (`PWV4`, `PWV6`).
 pub const OVERVIEW_COLUMNS: usize = 1200;
 
+/// Maior corte de filtro como fração da taxa (Nyquist é 0,5); só age abaixo de 20 kHz.
+const MAX_CUTOFF_OF_RATE: f64 = 0.45;
 /// Taxas abaixo disto não rendem blocos de 1/150 s com amostras.
 const MIN_RATE: u32 = 8000;
 /// Ganho mínimo e máximos das três bandas (`PWVC`).
@@ -64,6 +66,8 @@ struct Biquad {
 
 impl Biquad {
     fn new(hz: f64, rate: f64, numerator: impl Fn(f64) -> [f64; 3]) -> Self {
+        // Corte sempre abaixo de Nyquist: em 8 a 16 kHz o 9 kHz do agudo deixaria o filtro instável.
+        let hz = hz.min(rate * MAX_CUTOFF_OF_RATE);
         let w0 = 2.0 * PI * hz / rate;
         let alpha = w0.sin() / (2.0 * FRAC_1_SQRT_2);
         let a0 = 1.0 + alpha;
@@ -85,6 +89,7 @@ impl Biquad {
 
     /// Passa-baixa Butterworth bilinear de 2ª ordem, o que o Rekordbox usa no `PWV3`.
     fn butterworth_low_pass(hz: f64, rate: f64) -> Self {
+        let hz = hz.min(rate * MAX_CUTOFF_OF_RATE);
         let k = (PI * hz / rate).tan();
         let norm = 1.0 / (1.0 + SQRT_2 * k + k * k);
         Self {
@@ -304,7 +309,11 @@ impl ColourMs {
 /// de 150 Hz.
 #[derive(Debug, Clone)]
 struct BlueBlocks {
-    per_block: usize,
+    rate: f64,
+    /// Quadros vistos e quadro que fecha o bloco aberto (`ceil((n+1)·taxa/150)`): em taxas que não
+    /// dividem por 150 (32 kHz, 8 kHz…) os blocos alternam de tamanho e a conta fecha com o `PWV5`.
+    seen: usize,
+    edge: usize,
     below_150: Biquad,
     open: (f64, f64),
     fill: usize,
@@ -314,7 +323,9 @@ struct BlueBlocks {
 impl BlueBlocks {
     fn new(rate: f64) -> Self {
         Self {
-            per_block: ((rate / f64::from(DETAIL_PER_SEC)).floor() as usize).max(1),
+            rate,
+            seen: 0,
+            edge: ((rate / f64::from(DETAIL_PER_SEC)).ceil() as usize).max(1),
             below_150: Biquad::butterworth_low_pass(150.0, rate),
             open: (0.0, 0.0),
             fill: 0,
@@ -330,10 +341,14 @@ impl BlueBlocks {
             self.open.1.max(filtered),
         );
         self.fill += 1;
-        if self.fill == self.per_block {
+        self.seen += 1;
+        if self.seen == self.edge {
             self.blocks.push(self.open);
             self.open = (0.0, 0.0);
             self.fill = 0;
+            let closed = self.blocks.len() + 1;
+            self.edge = ((closed as f64 * self.rate / f64::from(DETAIL_PER_SEC)).ceil() as usize)
+                .max(self.seen + 1);
         }
     }
 
