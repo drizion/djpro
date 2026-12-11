@@ -209,10 +209,10 @@ mod tests {
     fn pausada_nao_conta_e_silencio_da_rede_nao_soma() {
         let mut r = SetRecorder::default();
         let t = run(&mut r, 0, 60, &st(1, 10, false)); // carregada e pausada
-        assert!(r.played().is_empty());
+        assert_eq!(r.played().len(), 0);
         r.feed(t, &st(1, 10, true));
         r.feed(t + 600_000, &st(1, 10, true)); // 10 min sem pacote: não soma
-        assert!(r.finish().is_empty());
+        assert_eq!(r.finish().len(), 0);
     }
 
     #[test]
