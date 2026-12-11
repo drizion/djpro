@@ -1,0 +1,17 @@
+[package]
+name = "djpro-prolink"
+description = "Pro DJ Link (spec docs/PRO_DJ_LINK.md): escuta passiva da rede dos players e registro do que tocou."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+socket2 = { version = "0.6", features = ["all"] }
+
+[lints]
+workspace = true
