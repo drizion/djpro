@@ -211,6 +211,13 @@ fn to_pd_cues(cues: &[db_cues::Cue]) -> Vec<PdCue> {
                     .length_ms
                     .and_then(|l| u32::try_from(c.position_ms.max(0) + l).ok()),
                 comment: c.label.clone().unwrap_or_default(),
+                // Só hot cues e hot loops levam cor; a de memória segue o padrão do aparelho.
+                color: c
+                    .slot
+                    .as_ref()
+                    .and(c.color.as_deref())
+                    .and_then(djpro_pendrive::cues::parse_hex_color)
+                    .map(djpro_pendrive::cues::nearest_palette_color),
                 ..PdCue::default()
             })
         })
@@ -335,6 +342,8 @@ fn build_track(
         .as_deref()
         .and_then(rekordbox_key)
         .map(str::to_owned);
+    let pd_cues = to_pd_cues(cues);
+    let has_hot = pd_cues.iter().any(|c| c.slot != 0);
     let track = ComposeTrack {
         meta: ExportTrack {
             id,
@@ -354,7 +363,9 @@ fn build_track(
             file_size: u32::try_from(len).unwrap_or(u32::MAX),
             rating: row.rating.min(5),
             date_added: day(row.created_at),
-            cues: to_pd_cues(cues),
+            cues: pd_cues,
+            // Com hot cues, o aparelho os carrega sozinho ao pôr a faixa no deck (A12).
+            hot_cue_auto_load: has_hot,
             ..ExportTrack::default()
         },
         // Canônico, para comparar com a raiz do pendrive (links e `..` não enganam a checagem).
@@ -1018,7 +1029,7 @@ mod tests {
             position_ms: pos,
             length_ms: len,
             label: Some("Drop".into()),
-            color: None,
+            color: Some("#FF4D5E".into()),
             state: state.into(),
         }
     }
@@ -1037,6 +1048,8 @@ mod tests {
         assert_eq!(slots, vec![1, 3, 0, 0]);
         assert_eq!(cues[3].end_ms, Some(6000));
         assert_eq!(cues[0].comment, "Drop");
+        assert_eq!(cues[0].color.map(|c| c.0), Some(46));
+        assert_eq!(cues[2].color, None, "memória não leva cor");
     }
 
     /// Ida e volta: cues lidos de um pendrive do Rekordbox, passados pelo mesmo mapeamento da
