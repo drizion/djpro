@@ -48,6 +48,7 @@ use djpro_pendrive::{
     cues::Cue,
     model::{ExportPlaylist, ExportTrack},
     mp3,
+    settings::DeviceSettings,
     waveform::WaveformBuilder,
 };
 use sha2::{Digest, Sha256};
@@ -578,6 +579,7 @@ fn main() {
         playlists,
         reserved_paths: Vec::new(),
         volume_root: None,
+        device_settings: None,
     })
     .expect("compor");
 
@@ -620,6 +622,16 @@ fn main() {
         for m in &got.missing {
             let _ = writeln!(report_config, "| `{m}` | não encontrado | — |");
         }
+        report_config.push('\n');
+        for (path, check) in &got.checks {
+            let _ = match check {
+                Ok(()) => writeln!(report_config, "- `{path}` passa na conferência da #89."),
+                Err(e) => writeln!(
+                    report_config,
+                    "- `{path}` **recusado pela conferência da #89** ({e}); copiado igual mesmo assim."
+                ),
+            };
+        }
         match &alteration {
             Some(a) => {
                 let _ = writeln!(
@@ -629,7 +641,7 @@ fn main() {
                 );
             }
             None => report_config.push_str(
-                "\n**Variante C não gerada:** nenhum arquivo de ajuste tem CRC que confira com o intervalo esperado (ou o deslocamento pedido está fora do corpo). Nada foi alterado. Use `--alterar ARQUIVO@DESLOCAMENTO=VALOR` com um arquivo cujo CRC confira.\n",
+                "\n**Variante C não gerada:** nenhum arquivo de ajuste passa na conferência da #89 (`settings::SettingsFile::validate`) (ou o deslocamento pedido está fora do corpo). Nada foi alterado. Use `--alterar ARQUIVO@DESLOCAMENTO=VALOR` com um arquivo cujo CRC confira.\n",
             ),
         }
     } else {
@@ -644,7 +656,19 @@ fn main() {
             b'C' => &extra_c,
             _ => &[],
         };
-        write_variant(&root, &composed, extra).unwrap();
+        // Ajustes que passam na conferência da #89 vão para `PIONEER/<nome>` (o mesmo lugar do
+        // compositor); o resto (USBMNG, `CDJ/`, ajuste recusado) é copiado igual onde estava. Os
+        // bancos são compostos **uma vez**: o `exportLibrary.db` muda a cada composição (sal da
+        // cifra), e as variantes só podem diferir nos arquivos de configuração.
+        let (settings, mut rest) = config::split_settings(extra);
+        for f in settings.iter().flat_map(DeviceSettings::files) {
+            rest.push(config::CopiedFile {
+                path: format!("PIONEER/{}", f.kind().file_name()),
+                bytes: f.bytes().to_vec(),
+            });
+        }
+        write_variant(&root, &composed, &rest).unwrap();
+
         for db in ["export.pdb", "exportLibrary.db"] {
             let bytes = std::fs::read(root.join("PIONEER/rekordbox").join(db)).unwrap();
             let _ = writeln!(

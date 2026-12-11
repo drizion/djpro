@@ -9,6 +9,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use djpro_pendrive::settings::{DeviceSettings, SettingsFile, SettingsKind, crc16_xmodem};
+
 /// Os quatro arquivos de ajuste, na ordem em que a variante C tenta alterá-los.
 pub(crate) const SETTINGS_NAMES: [&str; 4] = [
     "DEVSETTING.DAT",
@@ -34,76 +36,22 @@ pub(crate) struct Collected {
     pub(crate) files: Vec<CopiedFile>,
     /// Nomes procurados que não existem na exportação.
     pub(crate) missing: Vec<String>,
+    /// Resultado da conferência da #89 (`settings::SettingsFile::validate`) de cada arquivo de
+    /// ajuste copiado: `Ok` ou o motivo da recusa. A cópia vai igual mesmo se for recusada (o
+    /// objetivo da variante B é levar o arquivo real ao aparelho); só a variante C exige `Ok`.
+    pub(crate) checks: Vec<(String, Result<(), String>)>,
 }
 
-/// CRC16 XMODEM (polinômio `0x1021`, inicial 0).
-pub(crate) fn crc16_xmodem(data: &[u8]) -> u16 {
-    let mut crc: u16 = 0;
-    for &b in data {
-        crc ^= u16::from(b) << 8;
-        for _ in 0..8 {
-            crc = if crc & 0x8000 != 0 {
-                (crc << 1) ^ 0x1021
-            } else {
-                crc << 1
-            };
-        }
-    }
-    crc
-}
-
-/// Onde o CRC está e o que ele cobre, descoberto conferindo o arquivo real.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CrcLayout {
-    pub(crate) start: usize,
-    pub(crate) end: usize,
-    pub(crate) little_endian: bool,
-}
-
-impl CrcLayout {
-    fn read(self, bytes: &[u8]) -> u16 {
-        let raw = [bytes[self.end], bytes[self.end + 1]];
-        if self.little_endian {
-            u16::from_le_bytes(raw)
-        } else {
-            u16::from_be_bytes(raw)
-        }
-    }
-
-    /// Recalcula o CRC e grava no lugar.
-    pub(crate) fn refresh(self, bytes: &mut [u8]) -> u16 {
-        let crc = crc16_xmodem(&bytes[self.start..self.end]);
-        let raw = if self.little_endian {
-            crc.to_le_bytes()
-        } else {
-            crc.to_be_bytes()
-        };
-        bytes[self.end..self.end + 2].copy_from_slice(&raw);
-        crc
-    }
-}
-
-/// Procura um intervalo e uma ordem de bytes para os quais o CRC gravado confere. `None` se
-/// nenhum confere: aí o arquivo **não** é alterado (não dá para recalcular com segurança).
-pub(crate) fn detect_crc(bytes: &[u8]) -> Option<CrcLayout> {
-    if bytes.len() < HEADER_LEN + 8 {
-        return None;
-    }
-    for start in [HEADER_LEN, 0] {
-        for end in [bytes.len() - 4, bytes.len() - 2] {
-            for little_endian in [false, true] {
-                let layout = CrcLayout {
-                    start,
-                    end,
-                    little_endian,
-                };
-                if crc16_xmodem(&bytes[start..end]) == layout.read(bytes) {
-                    return Some(layout);
-                }
-            }
-        }
-    }
-    None
+/// Onde o CRC fica e o que ele cobre num arquivo de ajuste (formato da #89): o CRC é um `u16`
+/// little-endian no rodapé; cobre o corpo (a partir do byte 104) ou, no `DJMMYSETTING.DAT`, tudo
+/// antes do rodapé.
+fn crc_range(kind: SettingsKind, len: usize) -> (usize, usize) {
+    let start = if kind == SettingsKind::DjmMySetting {
+        0
+    } else {
+        HEADER_LEN
+    };
+    (start, len - 4)
 }
 
 /// O que a variante C mudou.
@@ -115,15 +63,6 @@ pub(crate) struct Alteration {
     pub(crate) after: u8,
     pub(crate) crc_before: u16,
     pub(crate) crc_after: u16,
-}
-
-/// Escolhe o byte a mudar: o primeiro do corpo que vale `0x80` ou `0x81` (cada opção do arquivo
-/// começa assim) vira o outro valor.
-fn pick_option_byte(bytes: &[u8], layout: CrcLayout) -> Option<(usize, u8)> {
-    let from = layout.start.max(HEADER_LEN);
-    (from..layout.end)
-        .find(|&i| bytes[i] == 0x80 || bytes[i] == 0x81)
-        .map(|i| (i, bytes[i] ^ 1))
 }
 
 /// Pedido explícito de alteração (`ARQUIVO@DESLOCAMENTO=VALOR`).
@@ -154,17 +93,28 @@ pub(crate) fn parse_alter(text: &str) -> Result<AlterRequest, String> {
     })
 }
 
-/// Altera **um** byte de um dos arquivos de ajuste e recalcula o CRC. Devolve `None` (e não mexe
-/// em nada) se nenhum arquivo de ajuste tem CRC que confira.
+/// Altera **um** byte do corpo de um arquivo de ajuste **que passa na conferência da #89**
+/// (`settings::SettingsFile::validate`) e recalcula o CRC. Sem pedido, escolhe o primeiro byte do
+/// corpo que vale `0x80` ou `0x81` (cada opção começa assim) e troca pelo outro. Devolve `None`,
+/// sem mexer em nada, se nenhum arquivo serve. O resultado é conferido de novo antes de sair.
 pub(crate) fn alter(
     files: &mut [CopiedFile],
     request: Option<&AlterRequest>,
 ) -> Option<Alteration> {
-    let candidates: Vec<&str> = match request {
+    let names: Vec<&str> = match request {
         Some(r) => vec![r.name.as_str()],
-        None => SETTINGS_NAMES.to_vec(),
+        None => SettingsKind::ALL
+            .iter()
+            .map(|k| k.file_name())
+            .collect::<Vec<_>>(),
     };
-    for name in candidates {
+    // A ordem de tentativa é a do `DEVSETTING.DAT` primeiro (muda o visual do aparelho).
+    let mut names = names;
+    names.sort_by_key(|n| *n != "DEVSETTING.DAT");
+    for name in names {
+        let Some(kind) = SettingsKind::from_file_name(name) else {
+            continue;
+        };
         let Some(file) = files.iter_mut().find(|f| {
             f.path
                 .rsplit('/')
@@ -173,21 +123,29 @@ pub(crate) fn alter(
         }) else {
             continue;
         };
-        let Some(layout) = detect_crc(&file.bytes) else {
+        if SettingsFile::validate(kind, file.bytes.clone()).is_err() {
             continue;
-        };
+        }
+        let (start, end) = crc_range(kind, file.bytes.len());
+        let body = HEADER_LEN..end;
         let (offset, after) = match request {
-            Some(r) if r.offset >= layout.start && r.offset < layout.end => (r.offset, r.value),
+            Some(r) if body.contains(&r.offset) => (r.offset, r.value),
             Some(_) => continue,
-            None => match pick_option_byte(&file.bytes, layout) {
-                Some(pick) => pick,
+            None => match body.clone().find(|&i| matches!(file.bytes[i], 0x80 | 0x81)) {
+                Some(i) => (i, file.bytes[i] ^ 1),
                 None => continue,
             },
         };
         let before = file.bytes[offset];
-        let crc_before = layout.read(&file.bytes);
-        file.bytes[offset] = after;
-        let crc_after = layout.refresh(&mut file.bytes);
+        let crc_before = u16::from_le_bytes([file.bytes[end], file.bytes[end + 1]]);
+        let mut changed = file.bytes.clone();
+        changed[offset] = after;
+        let crc_after = crc16_xmodem(&changed[start..end]);
+        changed[end..end + 2].copy_from_slice(&crc_after.to_le_bytes());
+        if SettingsFile::validate(kind, changed.clone()).is_err() {
+            continue;
+        }
+        file.bytes = changed;
         return Some(Alteration {
             path: file.path.clone(),
             offset,
@@ -198,6 +156,24 @@ pub(crate) fn alter(
         });
     }
     None
+}
+
+/// Separa o que o compositor da #89 leva (ajustes que passam na conferência, sempre para
+/// `PIONEER/`) do que é copiado igual onde estava.
+pub(crate) fn split_settings(files: &[CopiedFile]) -> (Option<DeviceSettings>, Vec<CopiedFile>) {
+    let mut ok = Vec::new();
+    let mut rest = Vec::new();
+    for f in files {
+        let name = f.path.rsplit('/').next().unwrap_or_default();
+        let valid = SettingsKind::from_file_name(name)
+            .is_some_and(|k| SettingsFile::validate(k, f.bytes.clone()).is_ok());
+        if valid {
+            ok.push((name.to_owned(), f.bytes.clone()));
+        } else {
+            rest.push(f.clone());
+        }
+    }
+    (DeviceSettings::from_files(ok).ok(), rest)
 }
 
 /// Acha `name` dentro de `dir` sem diferenciar maiúsculas de minúsculas.
@@ -241,10 +217,18 @@ pub(crate) fn collect(real_export: &Path) -> io::Result<Collected> {
                 Some((format!("PIONEER/{name}"), p))
             });
         match hit {
-            Some((path, real)) => found.files.push(CopiedFile {
-                path,
-                bytes: fs::read(real)?,
-            }),
+            Some((path, real)) => {
+                let bytes = fs::read(real)?;
+                let check = SettingsKind::from_file_name(name)
+                    .ok_or_else(|| "nome desconhecido".to_owned())
+                    .and_then(|k| {
+                        SettingsFile::validate(k, bytes.clone())
+                            .map(|_| ())
+                            .map_err(|e| e.to_string())
+                    });
+                found.checks.push((path.clone(), check));
+                found.files.push(CopiedFile { path, bytes });
+            }
             None => found.missing.push(name.to_owned()),
         }
     }
@@ -270,75 +254,71 @@ pub(crate) fn collect(real_export: &Path) -> io::Result<Collected> {
 mod tests {
     use super::*;
 
-    /// Arquivo sintético: cabeçalho de 104 bytes, corpo de 32, CRC (BE) e 2 bytes zerados.
-    fn sample() -> Vec<u8> {
+    /// Arquivo válido pela #89: cabeçalho de 104 bytes, corpo, CRC little-endian e 2 bytes de sobra.
+    fn sample(kind: SettingsKind) -> Vec<u8> {
         let mut v = vec![0_u8; HEADER_LEN];
-        v[..4].copy_from_slice(&[0x78, 0x56, 0x34, 0x12]);
-        let mut body = vec![0_u8; 32];
+        v[..4].copy_from_slice(&96_u32.to_le_bytes());
+        v[100..104].copy_from_slice(&u32::try_from(kind.body_len()).unwrap().to_le_bytes());
+        let mut body = vec![0_u8; kind.body_len()];
         body[3] = 0x80;
         body[4] = 0x81;
         v.extend_from_slice(&body);
-        let crc = crc16_xmodem(&body);
-        v.extend_from_slice(&crc.to_be_bytes());
+        let (start, _) = crc_range(kind, v.len() + 4);
+        let crc = crc16_xmodem(&v[start..]);
+        v.extend_from_slice(&crc.to_le_bytes());
         v.extend_from_slice(&[0, 0]);
         v
     }
 
-    #[test]
-    fn crc_xmodem_matches_the_standard_check_value() {
-        assert_eq!(crc16_xmodem(b"123456789"), 0x31C3);
+    fn file(name: &str, kind: SettingsKind) -> CopiedFile {
+        CopiedFile {
+            path: name.into(),
+            bytes: sample(kind),
+        }
     }
 
     #[test]
-    fn detects_the_crc_range_and_refuses_files_that_do_not_match() {
-        let bytes = sample();
-        let layout = detect_crc(&bytes).expect("confere");
-        assert_eq!(layout.start, HEADER_LEN);
-        assert_eq!(layout.end, bytes.len() - 4);
-        let mut broken = bytes;
-        broken[HEADER_LEN + 10] ^= 0xff;
-        assert_eq!(detect_crc(&broken), None);
+    fn samples_pass_the_89_validation() {
+        for k in SettingsKind::ALL {
+            assert!(SettingsFile::validate(k, sample(k)).is_ok(), "{k:?}");
+        }
     }
 
     #[test]
     fn alter_flips_one_option_byte_and_keeps_the_crc_valid() {
-        let original = sample();
-        let mut files = vec![CopiedFile {
-            path: "DEVSETTING.DAT".into(),
-            bytes: original.clone(),
-        }];
-        let done = alter(&mut files, None).expect("alterou");
-        assert_eq!(
-            (done.offset, done.before, done.after),
-            (HEADER_LEN + 3, 0x80, 0x81)
-        );
-        assert_ne!(done.crc_before, done.crc_after);
-        let changed = &files[0].bytes;
-        assert!(detect_crc(changed).is_some(), "CRC novo confere");
-        let diff: Vec<_> = (0..original.len())
-            .filter(|&i| original[i] != changed[i])
-            .collect();
-        assert_eq!(diff.len(), 3, "um byte de dados e os dois do CRC: {diff:?}");
+        for kind in SettingsKind::ALL {
+            let original = sample(kind);
+            let mut files = vec![file(kind.file_name(), kind)];
+            let done = alter(&mut files, None).expect("alterou");
+            assert_eq!(
+                (done.offset, done.before, done.after),
+                (HEADER_LEN + 3, 0x80, 0x81)
+            );
+            assert_ne!(done.crc_before, done.crc_after);
+            let changed = &files[0].bytes;
+            assert!(SettingsFile::validate(kind, changed.clone()).is_ok());
+            let diff = (0..original.len())
+                .filter(|&i| original[i] != changed[i])
+                .count();
+            assert_eq!(diff, 3, "{kind:?}: um byte de dados e os dois do CRC");
+        }
     }
 
     #[test]
-    fn alter_refuses_when_no_file_has_a_matching_crc() {
-        let mut bytes = sample();
-        bytes[HEADER_LEN + 8] ^= 1;
-        let mut files = vec![CopiedFile {
-            path: "MYSETTING.DAT".into(),
-            bytes: bytes.clone(),
-        }];
+    fn alter_prefers_devsetting_and_skips_files_that_do_not_validate() {
+        let mut broken = file("MYSETTING.DAT", SettingsKind::MySetting);
+        broken.bytes[HEADER_LEN + 8] ^= 1;
+        let mut files = vec![broken.clone()];
         assert_eq!(alter(&mut files, None), None);
-        assert_eq!(files[0].bytes, bytes);
+        assert_eq!(files[0], broken);
+        files.push(file("PIONEER/DEVSETTING.DAT", SettingsKind::DevSetting));
+        let done = alter(&mut files, None).expect("alterou");
+        assert_eq!(done.path, "PIONEER/DEVSETTING.DAT");
     }
 
     #[test]
     fn explicit_request_outside_the_body_is_refused() {
-        let mut files = vec![CopiedFile {
-            path: "PIONEER/DEVSETTING.DAT".into(),
-            bytes: sample(),
-        }];
+        let mut files = vec![file("PIONEER/DEVSETTING.DAT", SettingsKind::DevSetting)];
         let outside = parse_alter("DEVSETTING.DAT@0x2=0x81").unwrap();
         assert_eq!(alter(&mut files, Some(&outside)), None);
         let inside = parse_alter("devsetting.dat@108=0x81").unwrap();
