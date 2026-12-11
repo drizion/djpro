@@ -10,7 +10,8 @@
 //! Ficam de fora o que o Rekordbox gera e o DJPro ainda não: `PQT2` (cópia da grade com mais
 //! precisão; 36 de 400 arquivos de referência do `rbxport` também não a têm), `PSSI` (frases),
 //! `PVB2` e `PVDI`. A tabela `PVBR` leva só o total de amostras de um MP3 de taxa constante; as
-//! posições de busca de MP3 de taxa variável ainda não foram decifradas.
+//! posições de busca de MP3 de taxa variável ainda não foram decifradas (há uma hipótese em
+//! [`crate::vbr`], opcional, via [`AnalysisFiles::with_vbr_seek`]).
 
 use crate::anlz::{AnlzFile, BeatGrid, Section};
 use crate::cues::{Cue, ExtendedCueList, LegacyCueList, ListKind};
@@ -93,6 +94,16 @@ impl AnalysisFiles {
 }
 
 impl AnalysisFiles {
+    /// Troca a `PVBR` do `.DAT` pela tabela de busca de um MP3 de taxa variável (veja
+    /// [`crate::vbr`]: hipótese, desligada por padrão, não validada em aparelho).
+    #[must_use]
+    pub fn with_vbr_seek(mut self, table: &crate::vbr::VbrSeekTable) -> Self {
+        if let Some(s) = self.dat.sections.iter_mut().find(|s| &s.fourcc == b"PVBR") {
+            s.payload = table.payload();
+        }
+        self
+    }
+
     /// Acrescenta as frases (`PSSI`) ao fim do `.EXT`, onde o Rekordbox as grava (depois de `PWV4`).
     /// `masked` embaralha como o Rekordbox (veja [`crate::phrases`]).
     #[must_use]

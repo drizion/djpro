@@ -455,6 +455,7 @@ fn frases_gravadas_passam_no_validador_com_e_sem_embaralhar() {
             track_with_structure(),
             &crate::compose::ComposeOptions {
                 phrases: Some(crate::compose::PhraseOptions { masked }),
+                ..Default::default()
             },
         );
         let st = phrases_of(&mem).unwrap();
@@ -470,6 +471,7 @@ fn frases_com_batida_fora_de_ordem_sao_erro() {
         track_with_structure(),
         &crate::compose::ComposeOptions {
             phrases: Some(crate::compose::PhraseOptions::default()),
+            ..Default::default()
         },
     );
     let ext = anlz_paths(&mem)
@@ -488,4 +490,51 @@ fn frases_com_batida_fora_de_ordem_sao_erro() {
     let mut bad = mem.clone();
     bad.0.insert(ext, file.build());
     assert!(!run(&bad).is_ok());
+}
+
+#[test]
+fn grade_variavel_e_tabela_vbr_passam_no_validador() {
+    use crate::tempo_map::{TempoSegment, variable_grid};
+    let mut t = track_with_structure();
+    t.grid = variable_grid(
+        &[
+            TempoSegment {
+                start_ms: 0.0,
+                bpm: 120.0,
+            },
+            TempoSegment {
+                start_ms: 20_000.0,
+                bpm: 128.0,
+            },
+        ],
+        0.0,
+        64_000,
+    )
+    .unwrap();
+    let id = t.meta.id;
+    let frames: Vec<u32> = (0..1000).map(|i| 100 + i * 417).collect();
+    let mut options = crate::compose::ComposeOptions::default();
+    options.vbr_seek.insert(
+        id,
+        crate::vbr::VbrSeekTable::from_frame_offsets(&frames, 1152).unwrap(),
+    );
+    let mem = pendrive_with(t, &options);
+    assert_clean(&run(&mem));
+    let dat = anlz_paths(&mem)
+        .into_iter()
+        .find(|p| p.ends_with(".DAT"))
+        .unwrap();
+    let file = crate::anlz::AnlzFile::parse(&mem.0[&dat]).unwrap();
+    let pvbr = file.section(b"PVBR").unwrap();
+    assert_eq!(pvbr.payload.len(), 1604);
+    assert_eq!(&pvbr.payload[..4], &100u32.to_be_bytes());
+    let tempos: std::collections::BTreeSet<u16> = file
+        .beat_grid()
+        .unwrap()
+        .unwrap()
+        .beats
+        .iter()
+        .map(|b| b.tempo_x100)
+        .collect();
+    assert_eq!(tempos.into_iter().collect::<Vec<_>>(), [12000, 12800]);
 }

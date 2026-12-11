@@ -14,6 +14,7 @@
 //! - [`reader`]: lê uma biblioteca pronta (banco + análises), só com bytes.
 //! - [`phrases`] e [`structure`]: frases (`PSSI`) do CDJ-3000/3000X: formato e detector.
 //! - [`validate`]: validador estrito de pendrive (lê como um aparelho leria; issue #105).
+//! - [`tempo_map`] e [`vbr`]: grade de andamento variável e tabela de busca `PVBR` (hipótese).
 //! - [`analysis_path`]: em que pasta do pendrive o player procura o ANLZ de um áudio.
 //!
 //! Os formatos não têm documentação oficial. O que sabemos vem de engenharia reversa da
@@ -34,5 +35,7 @@ pub mod phrases;
 pub mod playlists;
 pub mod reader;
 pub mod structure;
+pub mod tempo_map;
 pub mod validate;
+pub mod vbr;
 pub mod waveform;
