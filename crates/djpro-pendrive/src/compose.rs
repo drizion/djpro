@@ -136,15 +136,18 @@ pub enum ComposeError {
     NoFileName(u32),
     #[error(transparent)]
     Build(#[from] BuildError),
+    #[error(transparent)]
+    TooManyTracks(#[from] crate::track_limit::TooManyTracks),
 }
 
 /// Compõe a pasta do pendrive.
 ///
 /// # Errors
 ///
-/// Se uma faixa não tem nome de arquivo ou se os bancos não puderem ser montados (ids repetidos,
+/// Se há mais faixas que o `export.pdb` aguenta ([`crate::track_limit`]), se uma faixa não tem nome de arquivo ou se os bancos não puderem ser montados (ids repetidos,
 /// playlist citando faixa inexistente, data mal formada, tom desconhecido…).
 pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
+    crate::track_limit::check(input.tracks.len())?;
     let reserved: BTreeSet<String> = input
         .reserved_paths
         .iter()
@@ -511,6 +514,33 @@ mod tests {
             volume_root: None,
             folder_items: std::collections::BTreeMap::default(),
         }
+    }
+
+    fn big_library(n: u32) -> ComposeInput {
+        let base = track(1, "Artista", "/musicas/f1.mp3");
+        let tracks = (1..=n)
+            .map(|i| {
+                let mut t = base.clone();
+                t.meta.id = i;
+                t.meta.title = format!("Faixa {i}");
+                t.source = PathBuf::from(format!("/musicas/f{i}.mp3"));
+                t
+            })
+            .collect();
+        input_with(tracks)
+    }
+
+    #[test]
+    fn biblioteca_no_limite_de_faixas_compoe() {
+        assert_eq!(crate::track_limit::MAX_TRACKS, 10_000);
+        let c = compose(&big_library(10_000)).unwrap();
+        assert!(c.files.iter().any(|f| f.path.ends_with("export.pdb")));
+    }
+
+    #[test]
+    fn biblioteca_acima_do_limite_e_recusada() {
+        let err = compose(&big_library(10_001)).unwrap_err();
+        assert!(matches!(err, ComposeError::TooManyTracks(e) if e.count == 10_001));
     }
 
     #[test]

@@ -162,6 +162,11 @@ const mockBackups = [
 ];
 
 async function fakePendrivePlan(): Promise<void> {
+  // `?faixas`: catálogo acima de 10.000 faixas, a prévia é recusada.
+  if (new URLSearchParams(location.search).has('faixas')) {
+    await emit('pendrive://failed', { code: 'pendrive-track-limit', detail: 'demo', items: [] });
+    return;
+  }
   for (let done = 0; done <= 1020; done += 170) {
     await emit('pendrive://progress', { done, total: 1020, stage_key: 'job-pendrive-plan' });
     await new Promise((r) => setTimeout(r, 120));
