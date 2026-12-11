@@ -220,10 +220,7 @@ mod tests {
             );
         }
         for id in ["cdj-2000nxs2", "cdj-3000", "cdj-3000x", "xdj-rx3"] {
-            assert!(
-                p(id).check("flac", Some(44_100), Some(16)).is_empty(),
-                "{id}"
-            );
+            assert_eq!(p(id).check("flac", Some(44_100), Some(16)), [], "{id}");
         }
     }
 
@@ -233,11 +230,7 @@ mod tests {
             p("xdj-rx3").check("m4a", Some(44_100), Some(16)),
             [Problem::Format]
         );
-        assert!(
-            p("cdj-3000")
-                .check("m4a", Some(44_100), Some(16))
-                .is_empty()
-        );
+        assert_eq!(p("cdj-3000").check("m4a", Some(44_100), Some(16)), []);
     }
 
     #[test]
@@ -250,11 +243,7 @@ mod tests {
             p("xdj-rx3").check("flac", Some(88_200), Some(24)),
             [Problem::SampleRate]
         );
-        assert!(
-            p("cdj-3000x")
-                .check("wav", Some(96_000), Some(24))
-                .is_empty()
-        );
+        assert_eq!(p("cdj-3000x").check("wav", Some(96_000), Some(24)), []);
         assert_eq!(
             p("cdj-3000").check("wav", Some(192_000), Some(24)),
             [Problem::SampleRate]
@@ -271,9 +260,9 @@ mod tests {
 
     #[test]
     fn lossy_ignores_depth_and_unknown_data_is_not_flagged() {
-        assert!(p("todos").check("mp3", Some(44_100), None).is_empty());
-        assert!(p("todos").check("wav", None, None).is_empty());
-        assert!(p("todos").check("mp3", Some(48_000), Some(32)).is_empty());
+        assert_eq!(p("todos").check("mp3", Some(44_100), None), []);
+        assert_eq!(p("todos").check("wav", None, None), []);
+        assert_eq!(p("todos").check("mp3", Some(48_000), Some(32)), []);
     }
 
     #[test]
