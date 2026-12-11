@@ -1044,6 +1044,7 @@ dependencies = [
  "djpro-modules",
  "djpro-pendrive",
  "djpro-pendrive-guard",
+ "djpro-prolink-settings",
  "djpro-scan",
  "jiff 1.0.3",
  "tempfile",
@@ -1165,6 +1166,15 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "djpro-prolink-settings"
+version = "0.1.9"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
