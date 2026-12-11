@@ -527,7 +527,7 @@ mod tests {
         write(&new.join("z.wav"), b"outra-musica");
         let cancel = CancelToken::default();
         let cheap = locate(&conn, None, std::slice::from_ref(&new), &cancel).unwrap();
-        assert!(cheap.is_empty());
+        assert_eq!(cheap, [] as [Found; 0]);
 
         let s = audio_search(&conn, &cheap, std::slice::from_ref(&new), &cancel).unwrap();
         assert_eq!(s.wanted.len(), 3);
