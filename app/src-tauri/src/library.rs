@@ -117,10 +117,12 @@ pub(crate) fn history_undo(state: State<'_, AppState>) -> IpcResult<ChangeResult
     if let Some(res) = crate::duplicates::file_history_step(&state, false)? {
         return Ok(res);
     }
-    state.with_db(|c| {
+    let res = state.with_db(|c| {
         let a = edit::undo(c, now())?;
         change_result(c, a)
-    })
+    })?;
+    crate::consolidate::after_history(&state, res.action.as_ref())?;
+    Ok(res)
 }
 
 #[tauri::command]
@@ -128,10 +130,12 @@ pub(crate) fn history_redo(state: State<'_, AppState>) -> IpcResult<ChangeResult
     if let Some(res) = crate::duplicates::file_history_step(&state, true)? {
         return Ok(res);
     }
-    state.with_db(|c| {
+    let res = state.with_db(|c| {
         let a = edit::redo(c, now())?;
         change_result(c, a)
-    })
+    })?;
+    crate::consolidate::after_history(&state, res.action.as_ref())?;
+    Ok(res)
 }
 
 #[derive(Debug, Serialize)]

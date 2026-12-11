@@ -571,6 +571,18 @@ Comandos na CLI: `djpro relink --roots E:/ F:/Musicas` e `djpro remap-source <fo
 - O mesmo mecanismo vai servir no futuro para **corrigir bibliotecas de outros softwares**: importar um `rekordbox.xml` com caminhos quebrados, relocalizar pela assinatura e gerar o XML corrigido (§14).
 - Fica previsto para o futuro: um assistente visual de "Faixas perdidas", monitoramento de discos externos (reconhecer o pendrive pelo volume e pelas assinaturas, mesmo com outra letra de unidade) e a sincronização com o celular.
 
+### 7.9 Consolidar projeto (assistente)
+
+Para levar o projeto a outro computador ou a um pendrive, o DJ reúne num destino só as músicas que estão espalhadas em várias pastas (HD, SSD, pendrive). Acesso: **Reconectar pastas › Consolidar projeto…**.
+
+1. **Destino:** pasta no SSD, HD ou pendrive (criada se não existir). Não pode ficar *dentro* de uma pasta da biblioteca (o escaneamento da origem traria as cópias de volta como repetidas); pode ser a própria pasta da biblioteca. Organização: **uma pasta por origem** (padrão: subpasta com o nome de cada pasta de origem, mantendo a estrutura dela; nomes de subpasta repetidos viram `Musicas`, `Musicas (2)`) ou **tudo junto** na raiz.
+2. **Prévia, sem alterar nada:** pastas de origem com tipo de disco (SSD ou HD/USB), faixas e tamanho; faixas a copiar, tamanho total, espaço livre no destino (bloqueia se faltar, com folga de 64 MiB); nomes que mudarão; faixas **ausentes**, listadas (nunca ignoradas): não há arquivo para copiar, ficam onde estão e continuam em Ausentes.
+3. **Execução:** cópia em fluxo para um temporário, descarregada no dispositivo (`fsync`), conferida pelo tamanho e renomeada; mantém a data de modificação do original. **Nunca sobrescreve:** nome ocupado ganha ` (2)`, ` (3)`…; se já existe uma cópia idêntica (execução interrompida: mesmo tamanho e `quick_hash`), ela é reaproveitada. Cancelar religa o que já foi copiado. Segue §13.5: um arquivo por vez, em ordem de pasta e caminho, quando origem ou destino não é SSD; até 4 cópias ao mesmo tempo só com tudo em SSD; memória constante. Benchmark: `bench_consolidacao`.
+4. **Religação e histórico:** cada faixa passa a apontar para o destino (a mesma faixa: nota, gênero, cues, análises e histórico vão junto) numa **única ação** do histórico (`history-consolidate`), com as cópias no diário `file_op`. Pastas de origem que ficaram sem faixas saem da biblioteca e do `.djpro`; o destino entra. **Desfazer** devolve cada faixa ao caminho anterior e restaura as pastas; as cópias no destino permanecem (o desfazer nunca apaga arquivo). Os originais nunca são tocados.
+5. **Pendrive:** o destino "pendrive" segue o modelo do projeto no Pendrive DJPro (§14.2.10: músicas só em `Contents/`, caminhos relativos ao `.djpro`). Nesta versão o destino é uma pasta qualquer escolhida pelo DJ (no pendrive, escolha `Contents/`); ligar o assistente ao modelo do §14.2.10 (criar `.djpro/projeto.djpro` e gravar caminhos relativos) fica para a #103/#100 de código.
+
+Fora desta versão: remover os originais depois (o DJ apaga por conta própria) e unir cópias idênticas (Central de duplicatas, §7.5).
+
 ---
 
 ## 8. Conversão de áudio

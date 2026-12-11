@@ -660,6 +660,45 @@ export type DupGroup = {
   convertible: boolean;
 };
 /** Reconectar pastas (spec §5.3, §7.8). */
+/** Consolidar projeto (spec §7.9). */
+export type ConsolidateLayout = 'per-source' | 'flat';
+export type ConsolidateSource = {
+  id: number;
+  root: string;
+  tracks: number;
+  bytes: number;
+  missing: number;
+  reachable: boolean;
+  disk: 'ssd' | 'slow';
+};
+export type ConsolidatePreview = {
+  sources: ConsolidateSource[];
+  copy: number;
+  already: number;
+  reuse: number;
+  renamed: number;
+  bytes: number;
+  free: number | null;
+  enough_space: boolean;
+  dest_disk: 'ssd' | 'slow';
+  parallel: boolean;
+  missing: { id: number; title: string; from: string }[];
+  samples: { title: string; from: string; to: string; renamed: boolean }[];
+  blocked: 'empty' | 'not-a-folder' | 'inside-source' | 'no-tracks' | null;
+};
+export type ConsolidateDone = {
+  moved: number;
+  copied: number;
+  already: number;
+  reused: number;
+  failed: { id: number; code: string }[];
+  missing: { id: number; title: string; from: string }[];
+  released: string[];
+  canceled: boolean;
+  bytes: number;
+  can_undo: boolean;
+  workspace: WorkspaceDto | null;
+};
 export type SourceStatus = { id: number; root: string; reachable: boolean; tracks: number; missing: number };
 export type RemapPreview = { found: number; missing: number; mismatched: number };
 export type RelocateLevel = 'rel-path' | 'name-size' | 'quick-hash' | 'file-hash';
@@ -948,6 +987,11 @@ export const ipc = {
   exportStart: (config: ExportConfig, destination: string, ids?: number[]) =>
     invoke<void>('export_start', { config, destination, ids: ids ?? null }),
   exportCancel: () => invoke<void>('export_cancel'),
+  consolidatePreview: (destination: string, layout: ConsolidateLayout) =>
+    invoke<ConsolidatePreview>('consolidate_preview', { destination, layout }),
+  consolidateStart: (destination: string, layout: ConsolidateLayout) =>
+    invoke<void>('consolidate_start', { destination, layout }),
+  consolidateCancel: () => invoke<void>('consolidate_cancel'),
   rekordboxExport: (config: ExportConfig, copiesRoot: string | null, output: string) =>
     invoke<RekordboxReport>('rekordbox_export', { config, copiesRoot, output }),
   trackBeatgrid: (track: number) => invoke<Beatgrid | null>('track_beatgrid', { track }),
@@ -1132,6 +1176,19 @@ export async function onExportEvents(handlers: {
     listen<JobProgress>('export://progress', (e) => handlers.progress(e.payload)),
     listen<ExportDone>('export://done', (e) => handlers.done(e.payload)),
     listen<IpcError>('export://failed', (e) => handlers.failed(e.payload)),
+  ]);
+  return () => offs.forEach((off) => off());
+}
+
+export async function onConsolidateEvents(handlers: {
+  progress: (p: JobProgress) => void;
+  done: (d: ConsolidateDone) => void;
+  failed: (e: IpcError) => void;
+}): Promise<UnlistenFn> {
+  const offs = await Promise.all([
+    listen<JobProgress>('consolidate://progress', (e) => handlers.progress(e.payload)),
+    listen<ConsolidateDone>('consolidate://done', (e) => handlers.done(e.payload)),
+    listen<IpcError>('consolidate://failed', (e) => handlers.failed(e.payload)),
   ]);
   return () => offs.forEach((off) => off());
 }

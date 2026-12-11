@@ -312,6 +312,58 @@ const mockSources = [
   { id: 2, root: 'E:/Pendrive/Musicas', reachable: false, tracks: 412, missing: 0 },
 ];
 
+/** Consolidar projeto simulado: três dispositivos, nomes repetidos e uma faixa ausente. */
+function mockConsolidatePreview(destination: string, layout: string): Record<string, unknown> {
+  const sources = [
+    { id: 1, root: 'D:/Musicas', tracks: 2435, bytes: 21_300_000_000, missing: 1, reachable: true, disk: 'slow' },
+    { id: 2, root: 'C:/Users/dj/Downloads/Packs', tracks: 318, bytes: 2_900_000_000, missing: 0, reachable: true, disk: 'ssd' },
+    { id: 3, root: 'E:/Pendrive/Musicas', tracks: 412, bytes: 3_700_000_000, missing: 0, reachable: true, disk: 'slow' },
+  ];
+  const flat = layout === 'flat';
+  const to = (folder: string, rel: string): string => (flat ? rel.split('/').pop()! : `${folder}/${rel}`);
+  return {
+    sources,
+    copy: destination ? 3164 : 0,
+    already: 0,
+    reuse: 0,
+    renamed: flat ? 14 : 0,
+    bytes: 27_900_000_000,
+    free: 238_000_000_000,
+    enough_space: true,
+    dest_disk: 'ssd',
+    parallel: false,
+    missing: [{ id: 77, title: 'Losing It (Original Mix)', from: 'D:/Musicas/Tech House/Fisher - Losing It.mp3' }],
+    samples: [
+      { title: 'Losing It', from: 'D:/Musicas/House/Fisher - Losing It.mp3', to: to('Musicas', 'House/Fisher - Losing It.mp3'), renamed: false },
+      { title: 'Cola Intro', from: 'C:/Users/dj/Downloads/Packs/Intro.wav', to: flat ? 'Intro (2).wav' : 'Packs/Intro.wav', renamed: flat },
+      { title: 'Intro', from: 'E:/Pendrive/Musicas/Intro.wav', to: to('Musicas (2)', 'Intro.wav'), renamed: false },
+      { title: 'Rhythm Is a Dancer', from: 'D:/Musicas/Classicos/Snap - Rhythm Is a Dancer.mp3', to: to('Musicas', 'Classicos/Snap - Rhythm Is a Dancer.mp3'), renamed: false },
+    ],
+    blocked: destination ? null : 'empty',
+  };
+}
+
+async function fakeConsolidate(): Promise<void> {
+  const total = 3164;
+  for (let done = 0; done < total; done += 300) {
+    await emit('consolidate://progress', { done, total, stage_key: 'job-consolidate' });
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  await emit('consolidate://done', {
+    moved: total,
+    copied: total,
+    already: 0,
+    reused: 0,
+    failed: [],
+    missing: [{ id: 77, title: 'Losing It (Original Mix)', from: 'D:/Musicas/Tech House/Fisher - Losing It.mp3' }],
+    released: ['C:/Users/dj/Downloads/Packs', 'E:/Pendrive/Musicas'],
+    canceled: false,
+    bytes: 27_900_000_000,
+    can_undo: true,
+    workspace: null,
+  });
+}
+
 /**
  * Demonstração da fila de processos (`/?mock&fila`): alguns trabalhos ficam "rodando" para dar
  * para ver a aba, e o botão Cancelar de cada um encerra o trabalho de mentira.
@@ -591,6 +643,13 @@ export function installMockBackend(): void {
         case 'duplicates_list':
           // A busca real demora: o atraso deixa ver o resultado guardado enquanto confere.
           return new Promise((r) => setTimeout(() => r(mockLibrary.duplicates()), 1500));
+        case 'consolidate_preview':
+          return mockConsolidatePreview(String(a.destination), String(a.layout));
+        case 'consolidate_start':
+          void fakeConsolidate();
+          return null;
+        case 'consolidate_cancel':
+          return null;
         case 'relocate_sources':
           return mockSources.map((x) => ({ ...x }));
         case 'relocate_remap_preview':
