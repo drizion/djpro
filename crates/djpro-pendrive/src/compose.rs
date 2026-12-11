@@ -15,6 +15,8 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use unicode_normalization::{UnicodeNormalization, is_nfc};
+
 use crate::analysis::{AnalysisFiles, TrackAnalysis};
 use crate::analysis_path::analysis_dir;
 use crate::anlz::BeatGrid;
@@ -63,6 +65,10 @@ pub struct ComposeInput {
     /// está dentro dela **não é copiado**: os bancos apontam para onde ele está (caminho relativo à
     /// raiz). Veja [`in_place_path`] para o que impede isso. `None` copia tudo.
     pub volume_root: Option<PathBuf>,
+    /// Quantos itens (arquivos e pastas) cada pasta do pendrive já tem, com a chave no formato
+    /// `/Pasta/Sub` (relativa à raiz, em minúsculas). Pasta que não está aqui conta como pequena.
+    /// Serve para o limite [`MAX_FOLDER_ITEMS`].
+    pub folder_items: std::collections::BTreeMap<String, usize>,
 }
 
 /// Um arquivo a gravar, com os bytes prontos.
@@ -93,6 +99,26 @@ pub struct Composed {
     /// Áudios que já estavam no pendrive e foram apenas apontados, sem cópia (relativos à raiz,
     /// com `/`, sem barra inicial).
     pub in_place: Vec<String>,
+    /// Áudios que já estavam no pendrive mas estouram um limite dos aparelhos e por isso foram
+    /// copiados para `Contents/` (spec §14.2).
+    pub limit_copies: Vec<LimitCopy>,
+}
+
+/// Qual limite do aparelho um áudio no pendrive passou.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LimitKind {
+    /// Mais de [`MAX_FOLDER_DEPTH`] níveis de pasta.
+    Depth,
+    /// A pasta tem mais de [`MAX_FOLDER_ITEMS`] itens.
+    Items,
+}
+
+/// Um áudio que seria apontado no lugar, mas foi copiado para `Contents/` por causa de um limite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimitCopy {
+    /// Onde o áudio está (relativo à raiz, com `/`, sem barra inicial).
+    pub path: String,
+    pub kind: LimitKind,
 }
 
 /// Um áudio que ganhou outro nome por colidir com um arquivo que não é do DJPro.
@@ -110,15 +136,18 @@ pub enum ComposeError {
     NoFileName(u32),
     #[error(transparent)]
     Build(#[from] BuildError),
+    #[error(transparent)]
+    TooManyTracks(#[from] crate::track_limit::TooManyTracks),
 }
 
 /// Compõe a pasta do pendrive.
 ///
 /// # Errors
 ///
-/// Se uma faixa não tem nome de arquivo ou se os bancos não puderem ser montados (ids repetidos,
+/// Se há mais faixas que o `export.pdb` aguenta ([`crate::track_limit`]), se uma faixa não tem nome de arquivo ou se os bancos não puderem ser montados (ids repetidos,
 /// playlist citando faixa inexistente, data mal formada, tom desconhecido…).
 pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
+    crate::track_limit::check(input.tracks.len())?;
     let reserved: BTreeSet<String> = input
         .reserved_paths
         .iter()
@@ -131,22 +160,11 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
     let mut files = Vec::new();
     let mut audio_copies = Vec::new();
     let mut in_place = Vec::new();
+    let mut limit_copies = Vec::new();
 
     // Faixas que já estão no pendrive: o caminho é o de onde estão e vale para todas, então
     // entram primeiro e nenhuma cópia cai em cima delas.
-    let placed: Vec<Option<String>> = input
-        .tracks
-        .iter()
-        .map(|t| {
-            let path = input
-                .volume_root
-                .as_deref()
-                .and_then(|root| in_place_path(root, &t.source))?;
-            // Duas faixas no mesmo arquivo (ou em nomes que só diferem em caixa) cairiam no mesmo
-            // caminho: a primeira fica no lugar e as outras seguem o caminho normal.
-            taken_audio.insert(path.to_lowercase()).then_some(path)
-        })
-        .collect();
+    let placed = place_in_audio(input, &mut taken_audio, &mut limit_copies);
 
     for (t, placed) in input.tracks.iter().zip(placed) {
         let (audio_path, wanted) = if let Some(path) = placed {
@@ -192,18 +210,25 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
                 bytes: file.build(),
             });
         }
-        let mut meta = t.meta.clone();
+        let mut meta = nfc_track(&t.meta);
         meta.file_path = audio_path;
         meta.analyze_path = analyze_path;
         tracks.push(meta);
     }
 
     let library = ExportLibrary {
-        device_name: input.device_name.clone(),
+        device_name: nfc(&input.device_name),
         created_date: input.created_date.clone(),
         master_db_id: input.master_db_id,
         tracks,
-        playlists: input.playlists.clone(),
+        playlists: input
+            .playlists
+            .iter()
+            .map(|p| ExportPlaylist {
+                name: nfc(&p.name),
+                ..p.clone()
+            })
+            .collect(),
     };
     files.push(ComposedFile {
         path: format!("{ROOT}/rekordbox/export.pdb"),
@@ -219,12 +244,61 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
         library,
         renamed,
         in_place,
+        limit_copies,
     })
 }
 
 /// Maior caminho (em unidades UTF-16) que o DJPro aponta no lugar. O Rekordbox não documenta o
 /// limite dos aparelhos; acima disso o áudio é copiado para `Contents/`, que usa nomes curtos.
 const MAX_IN_PLACE_PATH: usize = 240;
+
+/// Para cada faixa, o caminho onde ela já está no pendrive (ou `None` se deve ser copiada).
+/// Anota em `limit_copies` as que estouram um limite dos aparelhos.
+fn place_in_audio(
+    input: &ComposeInput,
+    taken_audio: &mut BTreeSet<String>,
+    limit_copies: &mut Vec<LimitCopy>,
+) -> Vec<Option<String>> {
+    input
+        .tracks
+        .iter()
+        .map(|t| {
+            let root = input.volume_root.as_deref()?;
+            let path = in_place_path(root, &t.source)?;
+            if let Some(kind) = limit_exceeded(&path, &input.folder_items) {
+                limit_copies.push(LimitCopy {
+                    path: path.trim_start_matches('/').to_owned(),
+                    kind,
+                });
+                return None;
+            }
+            // Duas faixas no mesmo arquivo (ou em nomes que só diferem em caixa) cairiam no mesmo
+            // caminho: a primeira fica no lugar e as outras seguem o caminho normal.
+            taken_audio.insert(path.to_lowercase()).then_some(path)
+        })
+        .collect()
+}
+
+/// Níveis de pasta que os aparelhos navegam (sem contar o arquivo). Fonte de terceiros; vale como
+/// pista até o teste em hardware.
+pub const MAX_FOLDER_DEPTH: usize = 8;
+/// Itens por pasta que os aparelhos listam. Fonte de terceiros; vale como pista até o teste.
+pub const MAX_FOLDER_ITEMS: usize = 10_000;
+
+/// Qual limite o áudio em `path` (`/Pasta/arquivo.mp3`) passa, se algum.
+fn limit_exceeded(
+    path: &str,
+    folder_items: &std::collections::BTreeMap<String, usize>,
+) -> Option<LimitKind> {
+    let (dir, _) = path.rsplit_once('/')?;
+    if dir.split('/').filter(|p| !p.is_empty()).count() > MAX_FOLDER_DEPTH {
+        return Some(LimitKind::Depth);
+    }
+    if folder_items.get(&dir.to_lowercase()).copied().unwrap_or(0) > MAX_FOLDER_ITEMS {
+        return Some(LimitKind::Items);
+    }
+    None
+}
 
 /// O caminho (`/Pasta/arquivo.mp3`, relativo à raiz do pendrive) de um áudio que **já está** no
 /// pendrive, ou `None` se ele deve ser copiado.
@@ -257,10 +331,34 @@ fn in_place_path(root: &std::path::Path, source: &std::path::Path) -> Option<Str
     Some(out)
 }
 
+/// O texto em Unicode NFC (forma composta): `a` + `◌̃` vira `ã`. Os bancos, o ANLZ e o nome no
+/// disco usam sempre esta forma, para o aparelho encontrar o arquivo qualquer que seja a origem.
+fn nfc(text: &str) -> String {
+    text.nfc().collect()
+}
+
+/// A faixa com todo texto em NFC (o caminho do áudio e do ANLZ são preenchidos depois).
+fn nfc_track(t: &ExportTrack) -> ExportTrack {
+    ExportTrack {
+        title: nfc(&t.title),
+        artist: nfc(&t.artist),
+        album: nfc(&t.album),
+        genre: nfc(&t.genre),
+        label: nfc(&t.label),
+        key: t.key.clone(),
+        comment: nfc(&t.comment),
+        mix_name: nfc(&t.mix_name),
+        isrc: nfc(&t.isrc),
+        ..t.clone()
+    }
+}
+
 /// `true` se o componente já é um nome que o FAT/exFAT guarda sem mudar (o contrário de
 /// [`safe_component`] ter de alterá-lo).
 fn component_is_safe(part: &str) -> bool {
-    !part.is_empty() && part.chars().count() <= 255 && safe_component_exact(part)
+    // Um nome em NFD (comum vindo do macOS) não fica onde está: o áudio é copiado com o nome em
+    // NFC, o mesmo que vai para os bancos e para o caminho do ANLZ.
+    is_nfc(part) && !part.is_empty() && part.chars().count() <= 255 && safe_component_exact(part)
 }
 
 fn safe_component_exact(part: &str) -> bool {
@@ -317,7 +415,7 @@ const RESERVED: [&str; 22] = [
 /// reservado, curto o bastante.
 fn safe_component(text: &str) -> String {
     let cleaned: String = text
-        .chars()
+        .nfc()
         .map(|c| {
             if c.is_control() || "<>:\"/\\|?*".contains(c) {
                 '_'
@@ -414,7 +512,35 @@ mod tests {
             }],
             reserved_paths: Vec::new(),
             volume_root: None,
+            folder_items: std::collections::BTreeMap::default(),
         }
+    }
+
+    fn big_library(n: u32) -> ComposeInput {
+        let base = track(1, "Artista", "/musicas/f1.mp3");
+        let tracks = (1..=n)
+            .map(|i| {
+                let mut t = base.clone();
+                t.meta.id = i;
+                t.meta.title = format!("Faixa {i}");
+                t.source = PathBuf::from(format!("/musicas/f{i}.mp3"));
+                t
+            })
+            .collect();
+        input_with(tracks)
+    }
+
+    #[test]
+    fn biblioteca_no_limite_de_faixas_compoe() {
+        assert_eq!(crate::track_limit::MAX_TRACKS, 10_000);
+        let c = compose(&big_library(10_000)).unwrap();
+        assert!(c.files.iter().any(|f| f.path.ends_with("export.pdb")));
+    }
+
+    #[test]
+    fn biblioteca_acima_do_limite_e_recusada() {
+        let err = compose(&big_library(10_001)).unwrap_err();
+        assert!(matches!(err, ComposeError::TooManyTracks(e) if e.count == 10_001));
     }
 
     #[test]
@@ -767,6 +893,77 @@ mod tests {
         );
     }
 
+    // "João Gonçalves - Café.mp3" com acentos decompostos (NFD), como o macOS entrega.
+    const NFD_ARTIST: &str = "Joa\u{303}o Gon\u{e7}alves";
+    const NFD_FILE: &str = "Cafe\u{301} Ta\u{303}.mp3";
+
+    #[test]
+    fn nfd_names_end_identical_on_disk_and_in_databases() {
+        let artist_decomposed = "Joa\u{303}o Gonc\u{327}alves";
+        let mut t = track(1, artist_decomposed, &format!("/musicas/{NFD_FILE}"));
+        t.meta.title = "Cafe\u{301}".into();
+        t.meta.album = "A\u{303}lbum".into();
+        let mut input = input_with(vec![t]);
+        input.device_name = "Pe\u{301}".into();
+        input.playlists[0].name = "Sele\u{301}c\u{327}a\u{303}o".into();
+        let c = compose(&input).unwrap();
+
+        let artist_composed = "Jo\u{e3}o Gon\u{e7}alves";
+        let file_composed = "Caf\u{e9} T\u{e3}.mp3";
+        let expected = format!("Contents/{artist_composed}/{file_composed}");
+        assert_eq!(c.audio_copies[0].to, expected);
+        let track = &c.library.tracks[0];
+        assert_eq!(track.file_path, format!("/{expected}"));
+        assert_eq!(track.title, "Caf\u{e9}");
+        assert_eq!(track.album, "\u{c3}lbum");
+        assert_eq!(c.library.device_name, "P\u{e9}");
+        assert_eq!(c.library.playlists[0].name, "Sel\u{e9}\u{e7}\u{e3}o");
+        // Nenhum texto dos bancos ficou decomposto.
+        for s in [
+            &track.file_path,
+            &track.title,
+            &track.album,
+            &c.library.device_name,
+        ] {
+            assert!(is_nfc(s), "{s:?}");
+        }
+        // Os dois bancos e o ANLZ citam o caminho em NFC e nunca em NFD.
+        let old_path = format!("{artist_decomposed}/");
+        let old_bytes: Vec<u8> = old_path.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        let new_bytes: Vec<u8> = format!("{artist_composed}/")
+            .encode_utf16()
+            .flat_map(u16::to_be_bytes)
+            .collect();
+        let has = |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).any(|w| w == needle);
+        for f in c.files.iter().filter(|f| {
+            std::path::Path::new(&f.path)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("DAT"))
+        }) {
+            assert!(has(&f.bytes, &new_bytes), "{}", f.path);
+            assert!(!has(&f.bytes, &old_bytes), "{}", f.path);
+        }
+    }
+
+    #[test]
+    fn in_place_nfd_audio_is_copied_with_nfc_name() {
+        let src = format!("/mnt/pen/{NFD_ARTIST}/{NFD_FILE}");
+        let mut input = input_with(vec![track(1, "X", &src)]);
+        input.volume_root = Some(PathBuf::from("/mnt/pen"));
+        let c = compose(&input).unwrap();
+        assert!(c.in_place.is_empty());
+        assert_eq!(c.audio_copies.len(), 1);
+        assert!(is_nfc(&c.audio_copies[0].to));
+        // Em NFC, o mesmo arquivo continua onde está.
+        let src = "/mnt/pen/Jo\u{e3}o/Caf\u{e9}.mp3";
+        let mut input = input_with(vec![track(1, "X", src)]);
+        input.volume_root = Some(PathBuf::from("/mnt/pen"));
+        assert_eq!(
+            compose(&input).unwrap().in_place,
+            ["Jo\u{e3}o/Caf\u{e9}.mp3"]
+        );
+    }
+
     #[test]
     fn in_place_rejects_unsafe_or_managed_locations() {
         let root = std::path::Path::new("/mnt/pen");
@@ -807,5 +1004,42 @@ mod tests {
         let c = compose(&input).unwrap();
         assert_eq!(c.in_place.len(), 1);
         assert_eq!(c.audio_copies.len(), 1);
+    }
+
+    #[test]
+    fn too_deep_or_too_full_folders_become_copies() {
+        let deep = "/mnt/pen/a/b/c/d/e/f/g/h/i/fundo.mp3";
+        let ok8 = "/mnt/pen/a/b/c/d/e/f/g/h/oito.mp3";
+        let mut input = input_with(vec![
+            track(1, "A", deep),
+            track(2, "A", ok8),
+            track(3, "A", "/mnt/pen/Cheia/x.mp3"),
+            track(4, "A", "/mnt/pen/Folga/y.mp3"),
+        ]);
+        input.volume_root = Some(PathBuf::from("/mnt/pen"));
+        input.folder_items = [
+            ("/cheia".to_owned(), MAX_FOLDER_ITEMS + 1),
+            ("/folga".to_owned(), MAX_FOLDER_ITEMS),
+        ]
+        .into();
+        let c = compose(&input).unwrap();
+        assert_eq!(c.in_place.len(), 2);
+        assert_eq!(c.in_place[0], "a/b/c/d/e/f/g/h/oito.mp3");
+        assert_eq!(c.audio_copies.len(), 2);
+        assert!(c.audio_copies.iter().all(|a| a.to.starts_with("Contents/")));
+        assert_eq!(
+            c.limit_copies,
+            [
+                LimitCopy {
+                    path: "a/b/c/d/e/f/g/h/i/fundo.mp3".into(),
+                    kind: LimitKind::Depth
+                },
+                LimitCopy {
+                    path: "Cheia/x.mp3".into(),
+                    kind: LimitKind::Items
+                },
+            ]
+        );
+        assert!(c.library.tracks[0].file_path.starts_with("/Contents/"));
     }
 }

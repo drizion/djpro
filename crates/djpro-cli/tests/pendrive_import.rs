@@ -124,6 +124,7 @@ fn preview_then_apply_writes_only_the_library() {
         }],
         reserved_paths: Vec::new(),
         volume_root: None,
+        folder_items: std::collections::BTreeMap::default(),
     })
     .unwrap();
     let usb = dir.path().join("usb");

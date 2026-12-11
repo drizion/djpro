@@ -16,7 +16,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use djpro_pendrive_guard::{FileSystem, KeyError, PendriveKey, key, open, prepare, traces, volume};
+use djpro_pendrive_guard::{
+    FileSystem, KeyError, PendriveKey, key, open, partition, prepare, traces, volume,
+};
 use serde::{Deserialize, Serialize};
 use sysinfo::Disks;
 use tauri::{AppHandle, Manager};
@@ -283,7 +285,7 @@ pub(crate) fn pendrive_key_import(
 
 // ---- Pendrives conectados ----
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum DriveStatus {
     /// Preparado pelo DJPro e assinado com a chave deste computador.
@@ -300,6 +302,9 @@ pub(crate) struct Drive {
     mount: String,
     label: String,
     filesystem: String,
+    /// Tabela de partição (`mbr`, `gpt` ou `unknown`). Com `gpt` a UI avisa: aparelhos antigos
+    /// podem não ler (spec §14.2.8). Só aviso, nunca impede o uso.
+    partition: &'static str,
     total: u64,
     free: u64,
     status: DriveStatus,
@@ -370,10 +375,17 @@ pub(crate) fn pendrive_list(app: AppHandle) -> Result<Vec<Drive>, IpcError> {
                 last_applied.clone_from(&r.last_applied);
             }
         }
+        // Só quem pode ser usado precisa da tabela (a consulta ao sistema leva um instante).
+        let partition = if status == DriveStatus::Refused {
+            partition::PartitionScheme::Unknown
+        } else {
+            partition::detect(root)
+        };
         out.push(Drive {
             mount: root.to_string_lossy().into_owned(),
             label,
             filesystem: fs_name,
+            partition: partition.code(),
             total: disk.total_space(),
             free: disk.available_space(),
             status,
@@ -443,6 +455,7 @@ pub(crate) fn pendrive_prepare(app: AppHandle, mount: String) -> Result<Drive, I
         r.key_fingerprint = k.fingerprint();
     });
     Ok(Drive {
+        partition: partition::detect(&root).code(),
         mount,
         label,
         filesystem: fs_name,

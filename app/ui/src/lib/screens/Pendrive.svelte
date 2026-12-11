@@ -147,6 +147,7 @@
                   {fmt.bytes(d.total)} · {d.filesystem}
                   {#if d.status === 'djpro'}{djproInfo(d)}{/if}
                   {#if d.status === 'refused'} · {reasonText(d)}{/if}
+                  {#if d.status !== 'refused' && d.partition === 'gpt'} · <span class="gpt">! {t('pd-partition-gpt-short')}</span>{/if}
                 </span>
               </span>
               <span class="status {d.status}">
@@ -171,6 +172,11 @@
               <li><b>✓ {t('pd-check-clean')}</b><span>{t('pd-check-clean-hint')}</span></li>
               <li><b>✓ {t('pd-check-fs')}</b><span>{t('pd-check-fs-hint', { fs: current.filesystem })}</span></li>
               <li><b>{hasKey ? '✓' : '•'} {t('pd-check-key')}</b><span>{t('pd-check-key-hint')}</span></li>
+              {#if current.partition === 'gpt'}
+                <li class="warn"><b>! {t('pd-check-partition-gpt')}</b><span>{t('pd-check-partition-gpt-hint')}</span></li>
+              {:else if current.partition === 'mbr'}
+                <li><b>✓ {t('pd-check-partition-mbr')}</b><span>{t('pd-check-partition-mbr-hint')}</span></li>
+              {/if}
             </ul>
             <div class="create">
               <div class="lbl">{t('pd-will-create')}</div>
@@ -185,6 +191,9 @@
             <h2>{current.label || label(current)} <span class="mono">{label(current)}</span></h2>
             <p class="muted">{t('pd-free', { size: fmt.bytes(current.free) })}</p>
             <p>{t('pd-djpro-hint')}</p>
+            {#if current.partition === 'gpt'}
+              <p class="gpt-note"><b>! {t('pd-check-partition-gpt')}</b> {t('pd-check-partition-gpt-hint')}</p>
+            {/if}
             <div class="actions">
               <Button kind="outline" onclick={() => (applying = 'backups')}>{t('pda-backups-open')}</Button>
               <Button kind="primary" onclick={() => (applying = 'plan')}>{t('pda-apply')}</Button>
@@ -379,6 +388,15 @@
     border-bottom: 0;
   }
   .checks span {
+    color: var(--text-dim);
+  }
+  .checks li.warn b,
+  .gpt,
+  .gpt-note b {
+    color: var(--warning);
+  }
+  .gpt-note {
+    font-size: 12.5px;
     color: var(--text-dim);
   }
   .create {
