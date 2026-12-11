@@ -1326,6 +1326,13 @@ Exibidos na tela de integrações com selo **Em breve** (logo em cinza, cartão 
 - Engine DJ (banco SQLite `m.db`)
 - Traktor (`collection.nml`)
 
+### 14.4 Pro DJ Link (experimental)
+
+Escuta passiva da rede dos CDJ/XDJ para registrar o que tocou e, mais adiante, aplicar um perfil de
+My Settings a um player. O detalhamento (fases, regras, testes em aparelho) está em
+[`PRO_DJ_LINK.md`](PRO_DJ_LINK.md), fora deste arquivo de propósito. Nada é enviado a aparelho nas
+fases 1 a 3; a fase 4 vem desligada e só envia com confirmação explícita.
+
 ---
 
 ## 15. Interface: identidade visual, temas e paletas

@@ -53,6 +53,19 @@ enum Command {
     },
     /// Detecta o tom de um arquivo de áudio (sem área de trabalho).
     Key { file: PathBuf },
+    /// Pro DJ Link, só escuta (não envia nada): lista os aparelhos e registra o que tocou.
+    /// Experimental, ainda não validado em aparelho (`docs/PRO_DJ_LINK.md`).
+    ProlinkListen {
+        /// Duração da escuta, em segundos.
+        #[arg(long, default_value_t = 3600)]
+        seconds: u64,
+        /// Arquivo de saída (uma faixa tocada por linha, JSON). Gravado a cada faixa que termina.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Segundos de som para a faixa contar como tocada.
+        #[arg(long, default_value_t = 30)]
+        min_audible: u64,
+    },
     /// Mede loudness (LUFS, pico), energia 1–10 e o drop de um arquivo de áudio.
     Energy { file: PathBuf },
     /// Exporta metadados, cues, beatgrid e sugestões para um manifesto portátil (JSON).
@@ -163,6 +176,11 @@ fn main() -> Result<()> {
         Command::Scan { file } => scan(&file)?,
         Command::Bpm { file, min, max } => bpm(&file, min, max)?,
         Command::Key { file } => key(&file)?,
+        Command::ProlinkListen {
+            seconds,
+            out: out_file,
+            min_audible,
+        } => prolink_listen(seconds, out_file.as_deref(), min_audible)?,
         Command::Energy { file } => energy(&file)?,
         Command::PendriveImport {
             file,
@@ -255,6 +273,61 @@ fn bpm(file: &std::path::Path, min: f64, max: f64) -> Result<()> {
         r.phrase_start_ms
             .map_or("—".into(), |p| format!("{p:.0} ms"))
     ));
+    Ok(())
+}
+
+fn prolink_listen(
+    seconds: u64,
+    out_file: Option<&std::path::Path>,
+    min_audible: u64,
+) -> Result<()> {
+    use djpro_prolink::{Packet, SetRecorder, listener::Listener};
+    use std::io::Write;
+    use std::time::{Duration, Instant};
+
+    let listener = Listener::open()?;
+    let mut file = out_file
+        .map(|p| std::fs::File::create(p).with_context(|| format!("criando {}", p.display())))
+        .transpose()?;
+    let mut rec = SetRecorder::new(min_audible * 1000);
+    let mut seen = std::collections::HashSet::new();
+    let start = Instant::now();
+    out("Escutando a rede dos players (somente leitura, nada é enviado)…");
+    let mut emit = |t: &djpro_prolink::PlayedTrack| -> Result<()> {
+        out(&format!(
+            "tocou: player {} · faixa {} · {} s com som",
+            t.player,
+            t.rekordbox_id,
+            t.audible_ms / 1000
+        ));
+        if let Some(f) = file.as_mut() {
+            writeln!(f, "{}", serde_json::to_string(t)?)?;
+            f.flush()?;
+        }
+        Ok(())
+    };
+    while start.elapsed() < Duration::from_secs(seconds) {
+        let now_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        for r in listener.poll() {
+            match r.packet {
+                Packet::Announce(a) if seen.insert((a.player, a.ip)) => {
+                    out(&format!(
+                        "aparelho: {} (player {}) em {}",
+                        a.name, a.player, a.ip
+                    ));
+                }
+                Packet::Status(st) => {
+                    if let Some(done) = rec.feed(now_ms, &st) {
+                        emit(&done)?;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    for t in &rec.close_all() {
+        emit(t)?;
+    }
     Ok(())
 }
 

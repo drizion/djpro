@@ -61,6 +61,14 @@ enquanto a opção estiver ligada).
 
 Se você recusar, ou se a versão que você instalou não tiver o recurso, nada é enviado.
 
+## 4. Rede dos aparelhos (Pro DJ Link, experimental)
+
+Se você usar o recurso de escutar a rede dos CDJ/XDJ, o DJPro apenas **recebe** os pacotes que os
+aparelhos já mandam na rede local (nome do aparelho, número do player, endereço IP e o estado da
+reprodução) e guarda no seu computador a lista do que tocou. Ele não envia nada pela rede dos
+aparelhos e **nada disso sai do seu computador**: não entra em relatórios de erro nem na contagem de
+uso. O recurso só funciona quando você o liga.
+
 ## Seus direitos
 
 Como não há cadastro, não há dados pessoais associados a você para consultar ou apagar. Se você
