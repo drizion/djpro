@@ -204,6 +204,22 @@ pda-ck-external-hint = Provavelmente o Rekordbox gravou nele ao tocar. Isto não
 pda-rekordbox-note = Não altere a biblioteca do pendrive pelo Rekordbox (playlists, cues, faixas): essas mudanças não voltam para o DJPro e são substituídas na próxima aplicação. Para tocar, tudo bem.
 pda-ck-skipped = { $count } faixas ficaram de fora
 pda-ck-skipped-hint = Não foi possível ler o áudio delas. As outras seguem normalmente.
+pda-compat-title = Aparelhos que você quer atender
+pda-compat-hint = A prévia avisa quais faixas não tocam em cada um. É só um aviso: nada é bloqueado nem tirado do pendrive.
+pda-compat-all-ok = { $name }: todas as faixas tocam
+pda-compat-some = { $name }: { $count ->
+    [one] 1 faixa não toca
+   *[other] { $count } faixas não tocam
+}
+pda-compat-show = Ver faixas
+pda-compat-hide = Esconder
+pda-compat-why-format = formato não suportado
+pda-compat-why-rate = taxa de amostragem alta demais
+pda-compat-why-depth = mais de 24 bits (inclui WAV de 32 bits)
+pda-compat-fs = { $name }: pode não ler pendrive em { $fs }. Para atender este aparelho, formate em FAT32 (o DJPro nunca formata por você).
+pda-compat-source-terceiros = limites de manuais e de terceiros, não testados em aparelho
+pda-compat-source-estimado = estimado pela família do aparelho
+pda-compat-note = Os limites de cada aparelho vêm de manuais e de fontes que divergem entre si e ainda não foram conferidos em aparelho. Trate como pista, não como garantia.
 pda-before = Antes de aplicar: feche o pendrive no Rekordbox e não retire o pendrive durante a gravação.
 pda-apply = Aplicar no pendrive
 pda-applying = Gravando no pendrive, com backup automático…

@@ -13,6 +13,7 @@
 //! - [`import_preview`]: casa as faixas lidas com a biblioteca do DJPro (já tem / nova).
 //! - [`reader`]: lê uma biblioteca pronta (banco + análises), só com bytes.
 //! - [`validate`]: validador estrito de pendrive (lê como um aparelho leria; issue #105).
+//! - [`device_profile`]: o que cada CDJ/XDJ toca (formato, taxa, bits, sistema de arquivos).
 //! - [`analysis_path`]: em que pasta do pendrive o player procura o ANLZ de um áudio.
 //!
 //! Os formatos não têm documentação oficial. O que sabemos vem de engenharia reversa da
@@ -24,6 +25,7 @@ pub mod analysis_path;
 pub mod anlz;
 pub mod compose;
 pub mod cues;
+pub mod device_profile;
 pub mod import_preview;
 pub mod model;
 pub mod mp3;

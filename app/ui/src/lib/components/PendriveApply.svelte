@@ -3,6 +3,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Button from './ui/Button.svelte';
+  import PendriveDevices from './PendriveDevices.svelte';
   import { fmt, t, tError } from '../i18n';
   import {
     ipc,
@@ -272,6 +273,7 @@
             <li class="warn"><b>! {t('pda-ck-skipped', { count: summary.skipped })}</b><span>{t('pda-ck-skipped-hint')}</span></li>
           {/if}
         </ul>
+        <PendriveDevices compat={summary.compat} filesystem={summary.filesystem} />
         <p class="note">{t('pda-before')}</p>
         <p class="note">{t('pda-rekordbox-note')}</p>
         <div class="actions">
