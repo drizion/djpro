@@ -29,9 +29,12 @@ use djpro_core::{
 use djpro_db::{cues as db_cues, export, manual_playlists};
 use djpro_pendrive::{
     anlz::BeatGrid,
-    compose::{AudioCopy, ComposeInput, ComposeTrack, ComposedFile, RenamedAudio, compose},
+    compose::{
+        AudioCopy, ComposeInput, ComposeTrack, ComposedFile, LimitCopy, LimitKind, RenamedAudio,
+        compose,
+    },
     cues::Cue as PdCue,
-    model::{ExportTrack, KEYS},
+    model::{ExportPlaylist, ExportTrack, KEYS},
     mp3,
     playlists::{self, FolderTrack, ManualItem},
     props::{self, TrackAudio},
@@ -52,6 +55,7 @@ use crate::{
     error::{IpcError, IpcResult},
     pendrive::{config_dir, find_removable, require},
     pendrive_cache::{self as pd_cache, Cached},
+    pendrive_compat::{self as compat, CompatReport, TrackSpec},
     pendrive_known as pd_known,
     state::{AppState, guard},
     workers::worker_count,
@@ -96,6 +100,10 @@ pub(crate) struct PlanSummary {
     reused: usize,
     /// Músicas que já estavam no pendrive: os bancos apontam para onde estão, sem cópia.
     in_place: usize,
+    /// Músicas que já estavam no pendrive mas passam de 8 níveis de pasta e vão para `Contents/`.
+    limit_depth: usize,
+    /// Músicas que já estavam no pendrive em pasta com mais de 10.000 itens e vão para `Contents/`.
+    limit_items: usize,
     bytes: u64,
     free: u64,
     fits: bool,
@@ -103,9 +111,15 @@ pub(crate) struct PlanSummary {
     backups: usize,
     /// O pendrive mudou fora do DJPro desde a última vez (ex.: Rekordbox). Só aviso.
     external_changes: bool,
+    /// Tabela de partição do pendrive (`mbr`, `gpt` ou `unknown`); `gpt` vira aviso na prévia.
+    partition: &'static str,
     rows: Vec<PlanRow>,
     /// Linhas além das mostradas.
     more: usize,
+    /// Uma entrada por aparelho da tabela: faixas e sistema de arquivos que não servem a ele.
+    compat: Vec<CompatReport>,
+    /// Sistema de arquivos do pendrive (`fat32`, `exfat`…), para o aviso da prévia.
+    filesystem: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -391,6 +405,16 @@ fn build_track(
     Some((track, cached))
 }
 
+/// Nome curto do sistema de arquivos para a tela.
+fn fs_name(fs: &djpro_pendrive_guard::filesystem::FileSystem) -> String {
+    use djpro_pendrive_guard::filesystem::FileSystem as F;
+    match fs {
+        F::Fat32 => "fat32".into(),
+        F::ExFat => "exfat".into(),
+        F::Other(n) => n.to_ascii_lowercase(),
+    }
+}
+
 fn master_db_id(pendrive_id: &str) -> u32 {
     let hash = blake3::hash(pendrive_id.as_bytes());
     let b = hash.as_bytes();
@@ -506,6 +530,8 @@ struct Collected {
     rels: Vec<String>,
     /// Id no banco de cada faixa de `tracks` (mesma ordem), para ligar as playlists manuais.
     db_ids: Vec<i64>,
+    /// Formato, taxa e profundidade de cada faixa de `tracks` (mesma ordem), para o perfil de aparelho.
+    specs: Vec<TrackSpec>,
     skipped: usize,
     reused: usize,
 }
@@ -514,6 +540,11 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
     let state = app.state::<AppState>();
     let rows = state.with_db(|c| export::tracks(c, None))?;
     let total = rows.len();
+    // Recusa antes da parte pesada (ler e analisar faixas): catálogo grande demais para o export.pdb.
+    if let Err(e) = djpro_pendrive::track_limit::check(total) {
+        tracing::warn!(error = %e, "prévia do pendrive recusada: faixas demais");
+        return Err(IpcError::new(e.code(), &e.to_string()));
+    }
     let cache_dir = guard(&state.workspace)
         .as_ref()
         .map(|w| w.cache_dir().join("pendrive-analise"));
@@ -555,6 +586,7 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
     let mut tracks = Vec::with_capacity(total);
     let mut rels = Vec::with_capacity(total);
     let mut db_ids = Vec::with_capacity(total);
+    let mut specs = Vec::with_capacity(total);
     let (mut skipped, mut reused) = (0, 0);
     for (row, item) in rows.iter().zip(built) {
         match item {
@@ -563,6 +595,12 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
                 tracks.push(t);
                 rels.push(row.rel_path.clone());
                 db_ids.push(row.id.0);
+                specs.push(TrackSpec {
+                    rel_path: row.rel_path.clone(),
+                    format: row.format.clone(),
+                    sample_rate: row.sample_rate,
+                    bit_depth: row.bit_depth,
+                });
             }
             None => skipped += 1,
         }
@@ -571,6 +609,7 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
         tracks,
         rels,
         db_ids,
+        specs,
         skipped,
         reused,
     }))
@@ -632,6 +671,61 @@ fn desired_of(files: Vec<ComposedFile>, copies: Vec<AudioCopy>) -> Desired {
     }
 }
 
+/// Quantos itens tem cada pasta (no pendrive) onde há uma música da biblioteca, com a chave
+/// `/Pasta/Sub` em minúsculas. Só lista as pastas das músicas que já estão sob `root`; pasta que
+/// não dá para ler fica de fora (conta como pequena).
+fn folder_item_counts<'a>(
+    root: &Path,
+    sources: impl Iterator<Item = &'a Path>,
+) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for dir in sources.filter_map(Path::parent) {
+        let Ok(rel) = dir.strip_prefix(root) else {
+            continue;
+        };
+        let key = rel.components().fold(String::new(), |mut acc, c| {
+            acc.push('/');
+            acc.push_str(&c.as_os_str().to_string_lossy());
+            acc
+        });
+        let key = key.to_lowercase();
+        if key.is_empty() || counts.contains_key(&key) {
+            continue;
+        }
+        if let Ok(read) = fs::read_dir(dir) {
+            counts.insert(key, read.count());
+        }
+    }
+    counts
+}
+
+/// Playlists do pendrive: uma por pasta da biblioteca mais as manuais do DJ.
+fn playlists_of(
+    app: &AppHandle,
+    tracks: &[ComposeTrack],
+    rels: &[String],
+    db_ids: &[i64],
+) -> Result<Vec<ExportPlaylist>, IpcError> {
+    let folder_tracks: Vec<FolderTrack<'_>> = tracks
+        .iter()
+        .zip(rels)
+        .map(|(t, rel_path)| FolderTrack {
+            id: t.meta.id,
+            rel_path,
+        })
+        .collect();
+    Ok(playlists::with_manual(
+        playlists::from_folders(ALL_PLAYLIST, &folder_tracks),
+        &manual_items(app, tracks, db_ids)?,
+    ))
+}
+
+/// Quantos áudios viraram cópia por profundidade e por itens na pasta.
+fn limit_counts(copies: &[LimitCopy]) -> (usize, usize) {
+    let of = |kind| copies.iter().filter(|l| l.kind == kind).count();
+    (of(LimitKind::Depth), of(LimitKind::Items))
+}
+
 fn make_plan(
     app: &AppHandle,
     mount: &str,
@@ -647,27 +741,22 @@ fn make_plan(
         tracks,
         rels,
         db_ids,
+        specs,
         skipped,
         reused,
     }) = collect_tracks(app, cancel)?
     else {
         return Ok(None);
     };
-    let folder_tracks: Vec<FolderTrack<'_>> = tracks
-        .iter()
-        .zip(&rels)
-        .map(|(t, rel_path)| FolderTrack {
-            id: t.meta.id,
-            rel_path,
-        })
-        .collect();
-    let playlists = playlists::with_manual(
-        playlists::from_folders(ALL_PLAYLIST, &folder_tracks),
-        &manual_items(app, &tracks, &db_ids)?,
-    );
+    let playlists = playlists_of(app, &tracks, &rels, &db_ids)?;
     // Arquivos do DJ em `Contents/`: nenhum áudio cai em cima deles (sufixo (2)).
     let reserved_paths = foreign_audio(&vol.root, &key).map_err(|e| plan_failed(&e))?;
     let track_count = tracks.len();
+    let volume_root = std::fs::canonicalize(&vol.root).ok();
+    let folder_items = volume_root
+        .as_deref()
+        .map(|root| folder_item_counts(root, tracks.iter().map(|t| t.source.as_path())))
+        .unwrap_or_default();
     let composed = compose(&ComposeInput {
         device_name: if vol.label.is_empty() {
             "DJPRO".into()
@@ -679,10 +768,12 @@ fn make_plan(
         tracks,
         playlists,
         reserved_paths,
-        volume_root: std::fs::canonicalize(&vol.root).ok(),
+        volume_root,
+        folder_items,
     })
     .map_err(|e| failed("pendrive-compose", &e.to_string(), Vec::new()))?;
     let (renamed, in_place) = (composed.renamed.clone(), composed.in_place.len());
+    let (limit_depth, limit_items) = limit_counts(&composed.limit_copies);
 
     let desired = desired_of(composed.files, composed.audio_copies);
     let expected = read_fingerprints(app).get(&marker.id).cloned();
@@ -713,13 +804,18 @@ fn make_plan(
         skipped,
         reused,
         in_place,
+        limit_depth,
+        limit_items,
         bytes: plan.bytes_to_write,
         free: vol.free,
         fits: plan.bytes_to_write <= vol.free,
         backups: existing,
         external_changes: plan.external_changes(),
+        partition: djpro_pendrive_guard::partition::detect(&vol.root).code(),
         rows: all_rows,
         more,
+        compat: compat::evaluate(&specs, compat::fs_of(&vol.filesystem)),
+        filesystem: fs_name(&vol.filesystem),
     };
     Ok(Some((
         summary,

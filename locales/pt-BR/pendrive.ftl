@@ -103,6 +103,11 @@ pd-check-clean = Sem vestígios do Rekordbox
 pd-check-clean-hint = Nenhum PIONEER, Contents, export.pdb ou configurações de aparelho na raiz.
 pd-check-fs = Sistema de arquivos aceito
 pd-check-fs-hint = { $fs } (o DJPro aceita FAT32 e exFAT).
+pd-check-partition-gpt = Tabela de partição GPT
+pd-check-partition-gpt-hint = Aparelhos Pioneer antigos podem não ler pendrive com GPT, mesmo em FAT32 ou exFAT. O DJPro não reparticiona nem formata: se o seu aparelho não enxergar o pendrive, refaça-o em MBR pelo sistema (isso apaga tudo nele).
+pd-check-partition-mbr = Tabela de partição MBR
+pd-check-partition-mbr-hint = A tabela que os aparelhos antigos conhecem.
+pd-partition-gpt-short = GPT: aparelhos antigos podem não ler
 pd-check-key = Chave do DJPro neste computador
 pd-check-key-hint = Assina o marcador do pendrive. Guarde uma cópia em Ajustes › Chave do pendrive.
 pd-will-create = O que vai ser criado
@@ -199,11 +204,29 @@ pda-ck-nothing = Nada é apagado
 pda-ck-nothing-hint = O que sai vai para .djpro/trash, com a data no caminho.
 pda-ck-undo = Dá para desfazer
 pda-ck-undo-hint = Depois de aplicar, “Desfazer” restaura o backup e traz de volta o que foi para a lixeira.
+pda-ck-gpt = O pendrive usa partição GPT
+pda-ck-gpt-hint = Aparelhos Pioneer antigos podem não ler pendrive com GPT. Isto não impede de aplicar, e modelos novos leem normalmente. Se o seu aparelho não enxergar o pendrive, refaça-o em MBR pelo sistema (apaga tudo nele; o DJPro nunca formata sozinho).
 pda-ck-external = O pendrive foi alterado fora do DJPro
 pda-ck-external-hint = Provavelmente o Rekordbox gravou nele ao tocar. Isto não impede de aplicar: o que o DJPro tem vale e o que o Rekordbox gravou vai para o backup, então dá para desfazer.
 pda-rekordbox-note = Não altere a biblioteca do pendrive pelo Rekordbox (playlists, cues, faixas): essas mudanças não voltam para o DJPro e são substituídas na próxima aplicação. Para tocar, tudo bem.
 pda-ck-skipped = { $count } faixas ficaram de fora
 pda-ck-skipped-hint = Não foi possível ler o áudio delas. As outras seguem normalmente.
+pda-compat-title = Aparelhos que você quer atender
+pda-compat-hint = A prévia avisa quais faixas não tocam em cada um. É só um aviso: nada é bloqueado nem tirado do pendrive.
+pda-compat-all-ok = { $name }: todas as faixas tocam
+pda-compat-some = { $name }: { $count ->
+    [one] 1 faixa não toca
+   *[other] { $count } faixas não tocam
+}
+pda-compat-show = Ver faixas
+pda-compat-hide = Esconder
+pda-compat-why-format = formato não suportado
+pda-compat-why-rate = taxa de amostragem alta demais
+pda-compat-why-depth = mais de 24 bits (inclui WAV de 32 bits)
+pda-compat-fs = { $name }: pode não ler pendrive em { $fs }. Para atender este aparelho, formate em FAT32 (o DJPro nunca formata por você).
+pda-compat-source-terceiros = limites de manuais e de terceiros, não testados em aparelho
+pda-compat-source-estimado = estimado pela família do aparelho
+pda-compat-note = Os limites de cada aparelho vêm de manuais e de fontes que divergem entre si e ainda não foram conferidos em aparelho. Trate como pista, não como garantia.
 pda-before = Antes de aplicar: feche o pendrive no Rekordbox e não retire o pendrive durante a gravação.
 pda-apply = Aplicar no pendrive
 pda-applying = Gravando no pendrive, com backup automático…
@@ -254,10 +277,21 @@ erro-pendrive-rollback-failed = A gravação falhou e não foi possível voltar 
 erro-pendrive-trash-bad-item = Este item da lixeira não é válido.
 erro-pendrive-trash-missing = O arquivo não está mais na lixeira do pendrive.
 erro-pendrive-trash-occupied = Já existe um arquivo no lugar de origem. Nada foi sobrescrito.
+erro-pendrive-track-limit = O catálogo tem mais de 10.000 faixas, o limite do Pendrive DJPro. Acima disso o índice dos aparelhos (export.pdb) pode ficar inválido. Exporte uma seleção menor (por exemplo, por playlist) e tente de novo.
 erro-pendrive-compose =Não foi possível montar a biblioteca do pendrive.
 
 pda-ck-in-place = { $count } músicas já estão no pendrive e não serão copiadas
 pda-ck-in-place-hint = O Rekordbox e os aparelhos vão apontar para a pasta onde elas estão. Nada é duplicado em Contents e a exportação fica bem mais rápida.
+pda-ck-limit-depth = { $count ->
+    [one] 1 música está em pastas fundas demais e será copiada para Contents
+   *[other] { $count } músicas estão em pastas fundas demais e serão copiadas para Contents
+}
+pda-ck-limit-depth-hint = Os aparelhos não navegam mais de 8 níveis de pasta. A música original continua onde está; o pendrive ganha uma cópia em Contents.
+pda-ck-limit-items = { $count ->
+    [one] 1 música está numa pasta com itens demais e será copiada para Contents
+   *[other] { $count } músicas estão em pastas com itens demais e serão copiadas para Contents
+}
+pda-ck-limit-items-hint = Os aparelhos listam até 10.000 itens por pasta. A música original continua onde está; o pendrive ganha uma cópia em Contents.
 pda-ck-cache = { $count } análises reaproveitadas
 pda-ck-cache-hint = Faixas que não mudaram não são analisadas de novo; por isso as próximas prévias são bem mais rápidas.
 

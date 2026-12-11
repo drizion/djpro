@@ -15,7 +15,10 @@ hmac.workspace = true
 pbkdf2.workspace = true
 sha2.workspace = true
 flate2.workspace = true
+unicode-normalization.workspace = true
 getrandom.workspace = true
+serde.workspace = true
+toml.workspace = true
 rusqlite = { workspace = true, features = ["serialize"] }
 
 [dev-dependencies]

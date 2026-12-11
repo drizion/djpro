@@ -3,6 +3,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Button from './ui/Button.svelte';
+  import PendriveDevices from './PendriveDevices.svelte';
   import { fmt, t, tError } from '../i18n';
   import {
     ipc,
@@ -259,11 +260,20 @@
           {#if summary.external_changes}
             <li class="warn"><b>! {t('pda-ck-external')}</b><span>{t('pda-ck-external-hint')}</span></li>
           {/if}
+          {#if summary.partition === 'gpt'}
+            <li class="warn"><b>! {t('pda-ck-gpt')}</b><span>{t('pda-ck-gpt-hint')}</span></li>
+          {/if}
           {#if summary.conflicts}
             <li class="warn"><b>! {t('pda-ck-conflicts', { count: summary.conflicts })}</b><span>{t('pda-ck-conflicts-hint')}</span></li>
           {/if}
           {#if summary.inPlace}
             <li><b>✓ {t('pda-ck-in-place', { count: summary.inPlace })}</b><span>{t('pda-ck-in-place-hint')}</span></li>
+          {/if}
+          {#if summary.limit_depth}
+            <li class="warn"><b>! {t('pda-ck-limit-depth', { count: summary.limit_depth })}</b><span>{t('pda-ck-limit-depth-hint')}</span></li>
+          {/if}
+          {#if summary.limit_items}
+            <li class="warn"><b>! {t('pda-ck-limit-items', { count: summary.limit_items })}</b><span>{t('pda-ck-limit-items-hint')}</span></li>
           {/if}
           {#if summary.reused}
             <li><b>✓ {t('pda-ck-cache', { count: summary.reused })}</b><span>{t('pda-ck-cache-hint')}</span></li>
@@ -272,6 +282,7 @@
             <li class="warn"><b>! {t('pda-ck-skipped', { count: summary.skipped })}</b><span>{t('pda-ck-skipped-hint')}</span></li>
           {/if}
         </ul>
+        <PendriveDevices compat={summary.compat} filesystem={summary.filesystem} />
         <p class="note">{t('pda-before')}</p>
         <p class="note">{t('pda-rekordbox-note')}</p>
         <div class="actions">

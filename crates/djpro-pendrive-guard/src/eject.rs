@@ -118,7 +118,7 @@ fn is_mounted(mount: &Path) -> bool {
 }
 
 /// Dispositivo de bloco de um ponto de montagem (Linux).
-fn linux_device(mount: &Path) -> Option<String> {
+pub(crate) fn linux_device(mount: &Path) -> Option<String> {
     let out = Command::new("findmnt")
         .args(["-n", "-o", "SOURCE", "--target"])
         .arg(mount)

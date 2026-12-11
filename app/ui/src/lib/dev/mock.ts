@@ -53,10 +53,10 @@ const yesterday2210 = ((): string => {
 })();
 const noApply = { tracks: null, last_applied: null };
 const mockDrives: import('../ipc').Drive[] = [
-  { mount: 'E:/', label: 'DJPRO-SET', filesystem: 'exFAT', total: 59.6e9, free: 21.4e9, status: 'djpro', reason: null, created: '2026-12-06', tracks: 1020, last_applied: yesterday2210 },
-  { mount: 'F:/', label: 'NOVO', filesystem: 'exFAT', total: 28.8e9, free: 28.8e9, status: 'new', reason: null, created: null, ...noApply },
-  { mount: 'G:/', label: 'XDJ-BACKUP', filesystem: 'exFAT', total: 119e9, free: 40e9, status: 'refused', reason: 'pendrive-rekordbox-traces', created: null, ...noApply },
-  { mount: 'H:/', label: 'CARTÃO', filesystem: 'NTFS', total: 64e9, free: 30e9, status: 'refused', reason: 'pendrive-filesystem', created: null, ...noApply },
+  { mount: 'E:/', label: 'DJPRO-SET', filesystem: 'exFAT', partition: 'mbr', total: 59.6e9, free: 21.4e9, status: 'djpro', reason: null, created: '2026-12-06', tracks: 1020, last_applied: yesterday2210 },
+  { mount: 'F:/', label: 'NOVO', filesystem: 'exFAT', partition: 'gpt', total: 28.8e9, free: 28.8e9, status: 'new', reason: null, created: null, ...noApply },
+  { mount: 'G:/', label: 'XDJ-BACKUP', filesystem: 'exFAT', partition: 'unknown', total: 119e9, free: 40e9, status: 'refused', reason: 'pendrive-rekordbox-traces', created: null, ...noApply },
+  { mount: 'H:/', label: 'CARTÃO', filesystem: 'NTFS', partition: 'unknown', total: 64e9, free: 30e9, status: 'refused', reason: 'pendrive-filesystem', created: null, ...noApply },
 ];
 const params = new URLSearchParams(location.search);
 if (params.has('missing')) mockLibrary.seedMissing(Number(params.get('missing')) || 3);
@@ -161,7 +161,46 @@ const mockBackups = [
   { stamp: '2026-11-28T18-40-00', bytes: 87e6, items: 40, excess: true },
 ];
 
+const mockProfiles: [string, string, 'terceiros' | 'estimado'][] = [
+  ['todos', 'Todos os aparelhos', 'terceiros'],
+  ['cdj-2000', 'CDJ-2000', 'terceiros'],
+  ['cdj-2000nxs', 'CDJ-2000NXS', 'terceiros'],
+  ['cdj-2000nxs2', 'CDJ-2000NXS2', 'terceiros'],
+  ['cdj-3000', 'CDJ-3000', 'terceiros'],
+  ['cdj-3000x', 'CDJ-3000X', 'terceiros'],
+  ['xdj-rx2', 'XDJ-RX2', 'terceiros'],
+  ['xdj-rx3', 'XDJ-RX3', 'terceiros'],
+  ['xdj-rr', 'XDJ-RR', 'estimado'],
+];
+const mockTracks: { path: string; fmt: string; rate: number }[] = [
+  { path: 'Contents/Fisher/Losing It.flac', fmt: 'flac', rate: 44100 },
+  { path: 'Contents/Rampa/Tangerine.flac', fmt: 'flac', rate: 96000 },
+  { path: 'Contents/Dom Dolla/Pump The Brakes.wav', fmt: 'wav', rate: 96000 },
+  { path: 'Contents/Mau P/Drugs From Amsterdam.ogg', fmt: 'ogg', rate: 44100 },
+];
+const flacOk = new Set(['cdj-2000nxs2', 'cdj-3000', 'cdj-3000x', 'xdj-rx3']);
+const hiRateOk = new Set(['cdj-2000nxs2', 'cdj-3000', 'cdj-3000x']);
+const exfatOk = new Set(['cdj-3000', 'cdj-3000x', 'xdj-rx3']);
+const mockCompat = mockProfiles.map(([id, name, source]) => {
+  const sample = mockTracks.flatMap((t) => {
+    const why: ('format' | 'rate' | 'depth')[] = [];
+    if (t.fmt === 'ogg' || (t.fmt === 'flac' && !flacOk.has(id))) why.push('format');
+    else if (t.rate > 48000 && !hiRateOk.has(id)) why.push('rate');
+    return why.length ? [{ path: t.path, why }] : [];
+  });
+  const count = (w: string): number => sample.filter((s) => s.why.includes(w as 'format')).length;
+  return {
+    id, name, source, filesystem_ok: exfatOk.has(id), unplayable: sample.length,
+    by_format: count('format'), by_rate: count('rate'), by_depth: 0, sample,
+  };
+});
+
 async function fakePendrivePlan(): Promise<void> {
+  // `?faixas`: catálogo acima de 10.000 faixas, a prévia é recusada.
+  if (new URLSearchParams(location.search).has('faixas')) {
+    await emit('pendrive://failed', { code: 'pendrive-track-limit', detail: 'demo', items: [] });
+    return;
+  }
   for (let done = 0; done <= 1020; done += 170) {
     await emit('pendrive://progress', { done, total: 1020, stage_key: 'job-pendrive-plan' });
     await new Promise((r) => setTimeout(r, 120));
@@ -176,11 +215,16 @@ async function fakePendrivePlan(): Promise<void> {
     skipped: 2,
     reused: 900,
     inPlace: 640,
+    limit_depth: new URLSearchParams(location.search).has('limites') ? 12 : 0,
+    limit_items: new URLSearchParams(location.search).has('limites') ? 3 : 0,
     bytes: 2.1e9,
     free: 21.4e9,
     fits: true,
     backups: mockBackups.length,
     external_changes: true,
+    filesystem: 'exfat',
+    compat: mockCompat,
+    partition: 'gpt',
     more: 361,
     rows: [
       { kind: 'conflict', path: 'Contents/Mau P/Drugs From Amsterdam (2).mp3', size: 14.2e6, wanted: 'Contents/Mau P/Drugs From Amsterdam.mp3' },
