@@ -48,7 +48,9 @@ pub fn detect(pwv7: &[u8], grid: &BeatGrid) -> Option<SongStructure> {
             return 0.0;
         }
         let sum: u64 = pwv7[a * 3..b * 3]
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|c| 2 * u64::from(c[0]) + u64::from(c[1]) + u64::from(c[2]))
             .sum();
         sum as f64 / ((b - a) as f64 * 4.0)

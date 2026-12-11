@@ -184,7 +184,9 @@ impl SongStructure {
         };
         let u16_at = |b: &[u8], i: usize| u16::from_be_bytes([b[i], b[i + 1]]);
         let entries = body[14..]
-            .chunks_exact(ENTRY)
+            .as_chunks::<ENTRY>()
+            .0
+            .iter()
             .map(|e| PhraseEntry {
                 index: u16_at(e, 0),
                 beat: u16_at(e, 2),
