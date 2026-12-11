@@ -70,8 +70,13 @@ pub struct ComposeInput {
 }
 
 /// Opções que não mudam o que é o pendrive, só o que vai nele.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ComposeOptions {
+    /// Tabelas de busca (`PVBR`) de MP3 de taxa variável, por id de faixa (spec §14.2.8,
+    /// "Grade variável e MP3 VBR"). Vazio por padrão: a `PVBR` fica como nos MP3 de taxa constante.
+    /// Só use se o teste em aparelho mostrar busca ruim em VBR; o layout é hipótese (veja
+    /// [`crate::vbr`]) e não foi validado.
+    pub vbr_seek: std::collections::BTreeMap<u32, crate::vbr::VbrSeekTable>,
     /// Grava as frases (`PSSI`) detectadas pela onda de cada faixa (spec §14.2.8, "Frases").
     /// Desligado por padrão: ainda não foi validado em aparelho.
     pub phrases: Option<PhraseOptions>,
@@ -220,6 +225,9 @@ pub fn compose_with(
             waveforms: &t.waveforms,
             mp3_samples: t.mp3_samples,
         });
+        if let Some(table) = options.vbr_seek.get(&t.meta.id) {
+            analysis = analysis.with_vbr_seek(table);
+        }
         analysis = with_detected_phrases(analysis, t, options.phrases);
         for (ext, file) in [
             ("DAT", &analysis.dat),

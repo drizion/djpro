@@ -15,6 +15,7 @@
 //! - [`phrases`] e [`structure`]: frases (`PSSI`) do CDJ-3000/3000X: formato e detector.
 //! - [`settings`]: arquivos `MYSETTING`/`DEVSETTING` do aparelho, conferidos e copiados sem alterar.
 //! - [`validate`]: validador estrito de pendrive (lê como um aparelho leria; issue #105).
+//! - [`tempo_map`] e [`vbr`]: grade de andamento variável e tabela de busca `PVBR` (hipótese).
 //! - [`analysis_path`]: em que pasta do pendrive o player procura o ANLZ de um áudio.
 //!
 //! Os formatos não têm documentação oficial. O que sabemos vem de engenharia reversa da
@@ -36,5 +37,7 @@ pub mod playlists;
 pub mod reader;
 pub mod settings;
 pub mod structure;
+pub mod tempo_map;
 pub mod validate;
+pub mod vbr;
 pub mod waveform;

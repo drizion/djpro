@@ -83,6 +83,19 @@ fn header(b: &[u8]) -> Option<Header> {
 /// Percorre os quadros de um MP3 inteiro (pula a etiqueta `ID3v2` do começo).
 #[must_use]
 pub fn scan(bytes: &[u8]) -> Option<Mp3Info> {
+    walk(bytes, None)
+}
+
+/// Posição (em bytes, desde o começo do arquivo) de cada quadro de áudio, sem o quadro de
+/// informações do codificador. É o que falta para montar a tabela de busca de [`crate::vbr`].
+#[must_use]
+pub fn frame_offsets(bytes: &[u8]) -> Option<Vec<u32>> {
+    let mut offsets = Vec::new();
+    walk(bytes, Some(&mut offsets))?;
+    Some(offsets)
+}
+
+fn walk(bytes: &[u8], mut offsets: Option<&mut Vec<u32>>) -> Option<Mp3Info> {
     let mut at = 0;
     if bytes.len() >= 10 && &bytes[..3] == b"ID3" {
         let size = bytes[6..10]
@@ -123,6 +136,9 @@ pub fn scan(bytes: &[u8]) -> Option<Mp3Info> {
         }
         if h.bitrate != first_bitrate {
             bitrate_changes = true;
+        }
+        if let Some(list) = offsets.as_deref_mut() {
+            list.push(u32::try_from(at).ok()?);
         }
         frames += 1;
         at += h.len;
@@ -165,6 +181,13 @@ mod tests {
         bytes.extend((0..3).flat_map(|_| frame()));
         let info = scan(&bytes).unwrap();
         assert_eq!(info.frames, 3);
+    }
+
+    #[test]
+    fn posicao_de_cada_quadro() {
+        let mut bytes = b"ID3\x03\x00\x00\x00\x00\x00\x05abcde".to_vec();
+        bytes.extend((0..3).flat_map(|_| frame()));
+        assert_eq!(frame_offsets(&bytes).unwrap(), [15, 15 + 417, 15 + 834]);
     }
 
     #[test]

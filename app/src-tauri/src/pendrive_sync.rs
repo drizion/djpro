@@ -649,6 +649,8 @@ fn make_plan(
     // Frases (PSSI) só entram com o recurso ligado: ainda não foram validadas em aparelho.
     let options = ComposeOptions {
         phrases: enabled(app, "pendrive_phrases").then(PhraseOptions::default),
+        // Tabela de busca de MP3 VBR (PVBR) fica de fora até o teste em aparelho pedir.
+        ..ComposeOptions::default()
     };
     let composed = compose_with(
         &ComposeInput {
