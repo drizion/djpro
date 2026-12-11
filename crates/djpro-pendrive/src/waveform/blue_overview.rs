@@ -27,6 +27,8 @@ use super::Biquad;
 // Those bands cross at 7900 Hz; LoudViewMaker's all-null fallback crosses at
 // 6000 Hz and produces different colors despite identical overview heights.
 const MID_HIGH_CROSSOVER: f64 = 7900.0;
+/// Maior corte de filtro como fração da taxa (Nyquist é 0,5). Não muda nada a partir de 17,6 kHz.
+const MAX_CUTOFF_OF_RATE: f64 = 0.45;
 
 const HEIGHTS: [f32; 23] = [
     50790.4, 39321.6, 30801.92, 25886.72, 23265.28, 21299.2, 19398.4, 17367.04, 15892.48, 14909.44,
@@ -282,6 +284,8 @@ impl BlueOverview {
 }
 
 fn filter(hz: f64, rate: f64, q: f64, kind: u8) -> Biquad {
+    // Taxas baixas (8 a 16 kHz) deixariam o corte acima de Nyquist e o filtro instável (infinito).
+    let hz = hz.min(rate * MAX_CUTOFF_OF_RATE);
     // Literal precision and single-precision Q match IirPassFilter.
     #[allow(clippy::approx_constant)]
     let angle = hz * 6.283_185_307_179_58 / rate;
@@ -474,12 +478,12 @@ impl DotColumns {
         let next = if last { 100 } else { (tick / width).min(99) };
         self.values[self.column] = self.sum;
         if self.column < next {
-            self.values[self.column] = self.sum * 75 / (width * 2) as i64;
+            self.values[self.column] = self.sum.saturating_mul(75) / (width * 2) as i64;
             self.column = next;
             self.sum = 0;
         }
         if count > self.consumed && tick >= 51 && self.column < 100 {
-            self.sum += peaks[self.consumed] as i64;
+            self.sum = self.sum.saturating_add(peaks[self.consumed] as i64);
             self.values[self.column] = self.sum;
         }
         self.consumed = count;

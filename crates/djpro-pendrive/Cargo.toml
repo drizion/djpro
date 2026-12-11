@@ -24,3 +24,9 @@ djpro-audio = { path = "../djpro-audio" }
 
 [lints]
 workspace = true
+
+[[example]]
+name = "pendrive_diagnostico"
+path = "examples/pendrive_diagnostico/main.rs"
+# Roda os testes dos módulos de apoio (WAV/AIFF, CRC dos arquivos de ajuste) no `cargo test`.
+test = true
