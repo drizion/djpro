@@ -461,7 +461,10 @@ mod tests {
 
         let cancel = CancelToken::default();
         cancel.cancel();
-        assert!(hash_files(&[ok], &cancel, |_, _| {}).unwrap().is_empty());
+        assert_eq!(
+            hash_files(&[ok], &cancel, |_, _| {}).unwrap(),
+            Vec::<(PathBuf, String)>::new()
+        );
     }
 
     /// Benchmark manual: `cargo test -p djpro-app --release bench_religar_audio -- --ignored
