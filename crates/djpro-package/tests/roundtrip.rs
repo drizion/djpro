@@ -156,7 +156,7 @@ fn so_analises_casa_pela_assinatura_e_avisa_o_que_falta() {
         &NoProgress,
     )
     .unwrap();
-    assert!(h.audio.is_empty());
+    assert_eq!(h.audio, []);
     let size = std::fs::metadata(&pack).unwrap().len();
     assert!(size < 20_000, "pacote leve: {size} bytes");
 
