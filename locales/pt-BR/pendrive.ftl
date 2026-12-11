@@ -324,3 +324,14 @@ pda-eject-unsupported = Este sistema não permite ejetar por aqui. Ejete o pendr
 pda-eject-failed = O sistema não conseguiu ejetar, provavelmente porque algum programa ainda usa o pendrive. Feche o que estiver aberto nele e tente de novo; não retire antes.
 pda-can-remove = Pode retirar o pendrive
 pda-can-remove-hint = O sistema confirmou a ejeção: tudo está gravado e nenhum arquivo está em uso.
+
+compat-title = Aparelhos testados
+compat-count = { $tested } de { $total }
+compat-none = Nenhum aparelho foi testado ainda. O formato foi conferido com exportações reais do Rekordbox, mas não prova que toca no seu CDJ ou XDJ.
+compat-some = Só os aparelhos marcados abaixo foram vistos funcionando. Nos outros, o resultado é desconhecido.
+compat-result-untested = Não testado
+compat-result-ok = Testado: funciona
+compat-result-warn = Testado: funciona com ressalva
+compat-result-fail = Testado: não funciona
+compat-firmware = firmware { $version }
+compat-note = O resultado vale só para o firmware indicado. Em outra versão, trate como não testado.
