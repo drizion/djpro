@@ -388,11 +388,19 @@ export async function applyEdits(
   }
 }
 
+/** Desfazer/refazer uma consolidação muda as pastas do `.djpro`: relê a área de trabalho. */
+async function syncWorkspaceAfter(res: { action: ActionSummary | null }): Promise<void> {
+  if (res.action?.description_key !== 'history-consolidate') return;
+  const [{ workspace }, current] = await Promise.all([import('./workspace.svelte'), ipc.workspaceCurrent()]);
+  if (current) workspace.current = current;
+}
+
 export async function undo(): Promise<void> {
   try {
     const res = await ipc.historyUndo();
     if (!res.action) return toast(t('history-nothing-undo'));
     afterChange(res);
+    await syncWorkspaceAfter(res);
     toast(t('history-undone', { what: describe(res) }), 'info', { label: t('action-redo'), run: redo });
   } catch (e) {
     fail(e);
@@ -404,6 +412,7 @@ export async function redo(): Promise<void> {
     const res = await ipc.historyRedo();
     if (!res.action) return toast(t('history-nothing-redo'));
     afterChange(res);
+    await syncWorkspaceAfter(res);
     toast(t('history-redone', { what: describe(res) }), 'info', { label: t('action-undo'), run: undo });
   } catch (e) {
     fail(e);
