@@ -858,7 +858,7 @@ mod tests {
         let mut input = input_with(vec![track(1, "X", &src)]);
         input.volume_root = Some(PathBuf::from("/mnt/pen"));
         let c = compose(&input).unwrap();
-        assert!(c.in_place.is_empty());
+        assert_eq!(c.in_place, Vec::<String>::new());
         assert_eq!(c.audio_copies.len(), 1);
         assert!(is_nfc(&c.audio_copies[0].to));
         // Em NFC, o mesmo arquivo continua onde está.
