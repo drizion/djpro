@@ -53,7 +53,7 @@ fn montar(raiz: &Path) {
         }],
         reserved_paths: Vec::new(),
         volume_root: None,
-        folder_items: Default::default(),
+        folder_items: std::collections::BTreeMap::default(),
     })
     .unwrap();
     for f in c.files {

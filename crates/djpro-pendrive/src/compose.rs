@@ -161,24 +161,7 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
 
     // Faixas que já estão no pendrive: o caminho é o de onde estão e vale para todas, então
     // entram primeiro e nenhuma cópia cai em cima delas.
-    let placed: Vec<Option<String>> = input
-        .tracks
-        .iter()
-        .map(|t| {
-            let root = input.volume_root.as_deref()?;
-            let path = in_place_path(root, &t.source)?;
-            if let Some(kind) = limit_exceeded(&path, &input.folder_items) {
-                limit_copies.push(LimitCopy {
-                    path: path.trim_start_matches('/').to_owned(),
-                    kind,
-                });
-                return None;
-            }
-            // Duas faixas no mesmo arquivo (ou em nomes que só diferem em caixa) cairiam no mesmo
-            // caminho: a primeira fica no lugar e as outras seguem o caminho normal.
-            taken_audio.insert(path.to_lowercase()).then_some(path)
-        })
-        .collect();
+    let placed = place_in_audio(input, &mut taken_audio, &mut limit_copies);
 
     for (t, placed) in input.tracks.iter().zip(placed) {
         let (audio_path, wanted) = if let Some(path) = placed {
@@ -265,6 +248,33 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
 /// Maior caminho (em unidades UTF-16) que o DJPro aponta no lugar. O Rekordbox não documenta o
 /// limite dos aparelhos; acima disso o áudio é copiado para `Contents/`, que usa nomes curtos.
 const MAX_IN_PLACE_PATH: usize = 240;
+
+/// Para cada faixa, o caminho onde ela já está no pendrive (ou `None` se deve ser copiada).
+/// Anota em `limit_copies` as que estouram um limite dos aparelhos.
+fn place_in_audio(
+    input: &ComposeInput,
+    taken_audio: &mut BTreeSet<String>,
+    limit_copies: &mut Vec<LimitCopy>,
+) -> Vec<Option<String>> {
+    input
+        .tracks
+        .iter()
+        .map(|t| {
+            let root = input.volume_root.as_deref()?;
+            let path = in_place_path(root, &t.source)?;
+            if let Some(kind) = limit_exceeded(&path, &input.folder_items) {
+                limit_copies.push(LimitCopy {
+                    path: path.trim_start_matches('/').to_owned(),
+                    kind,
+                });
+                return None;
+            }
+            // Duas faixas no mesmo arquivo (ou em nomes que só diferem em caixa) cairiam no mesmo
+            // caminho: a primeira fica no lugar e as outras seguem o caminho normal.
+            taken_audio.insert(path.to_lowercase()).then_some(path)
+        })
+        .collect()
+}
 
 /// Níveis de pasta que os aparelhos navegam (sem contar o arquivo). Fonte de terceiros; vale como
 /// pista até o teste em hardware.
@@ -499,7 +509,7 @@ mod tests {
             }],
             reserved_paths: Vec::new(),
             volume_root: None,
-            folder_items: Default::default(),
+            folder_items: std::collections::BTreeMap::default(),
         }
     }
 
