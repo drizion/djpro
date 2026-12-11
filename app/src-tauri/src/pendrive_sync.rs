@@ -34,6 +34,7 @@ use djpro_pendrive::{
     model::{ExportTrack, KEYS},
     mp3,
     playlists::{self, FolderTrack, ManualItem},
+    props::{self, TrackAudio},
     waveform::WaveformBuilder,
 };
 use djpro_pendrive_guard::{
@@ -321,6 +322,28 @@ fn grid_start(
     }
 }
 
+/// Dados de áudio para profundidade e bitrate. Faixa sem perda e sem profundidade no
+/// catálogo (varrida antes de o DJPro guardá-la) tem o cabeçalho relido, que é barato.
+fn audio_props(row: &export::ExportRow, rate: u32, len: u64, duration_ms: u32) -> TrackAudio<'_> {
+    let (mut depth, mut channels) = (row.bit_depth, row.channels);
+    if props::is_lossless(&row.format)
+        && (depth.is_none() || channels.is_none())
+        && let Ok(info) = djpro_tags::read(&row.path)
+    {
+        depth = depth.or(info.props.bit_depth);
+        channels = channels.or(info.props.channels);
+    }
+    TrackAudio {
+        format: &row.format,
+        bitrate: row.bitrate,
+        sample_rate: Some(rate),
+        bit_depth: depth,
+        channels,
+        file_size: len,
+        duration_ms: u64::from(duration_ms),
+    }
+}
+
 fn build_track(
     row: &export::ExportRow,
     id: u32,
@@ -335,6 +358,7 @@ fn build_track(
         .as_deref()
         .and_then(rekordbox_key)
         .map(str::to_owned);
+    let audio = audio_props(row, rate, len, duration_ms);
     let track = ComposeTrack {
         meta: ExportTrack {
             id,
@@ -349,8 +373,9 @@ fn build_track(
             tempo_x100: (bpm_value * 100.0).round() as u32,
             duration_secs: u16::try_from(duration_ms / 1000).unwrap_or(u16::MAX),
             year: row.year.and_then(|y| u16::try_from(y).ok()).unwrap_or(0),
-            bitrate: row.bitrate.unwrap_or(0),
+            bitrate: props::bitrate_kbps(&audio),
             sample_rate: rate,
+            sample_depth: props::sample_depth(&audio),
             file_size: u32::try_from(len).unwrap_or(u32::MAX),
             rating: row.rating.min(5),
             date_added: day(row.created_at),
@@ -1167,6 +1192,8 @@ mod tests {
                     format: "wav".into(),
                     bitrate: None,
                     sample_rate: None,
+                    bit_depth: None,
+                    channels: None,
                     duration_ms: None,
                     created_at: 0,
                     first_beat_ms: None,
