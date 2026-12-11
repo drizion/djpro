@@ -141,6 +141,7 @@ fn fixture() -> (tempfile::TempDir, rusqlite::Connection, std::path::PathBuf) {
         }],
         reserved_paths: Vec::new(),
         volume_root: None,
+        folder_items: Default::default(),
     })
     .unwrap();
     let usb = dir.path().join("usb");

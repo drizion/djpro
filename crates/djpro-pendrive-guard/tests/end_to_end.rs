@@ -58,6 +58,7 @@ fn desired(tracks: Vec<ComposeTrack>) -> Desired {
         }],
         reserved_paths: Vec::new(),
         volume_root: None,
+        folder_items: Default::default(),
     })
     .unwrap();
     Desired {
