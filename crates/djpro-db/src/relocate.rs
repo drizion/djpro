@@ -527,6 +527,12 @@ pub(crate) fn replay_change(
                 params![target, id],
             )?;
         }
+        ("config", "excluded") => {
+            tx.execute(
+                "UPDATE source SET excluded = ?1 WHERE id = ?2",
+                params![target == Some("1"), id],
+            )?;
+        }
         ("track", "location") => {
             if let Some((source, rel)) = target.and_then(|t| t.split_once('|')) {
                 tx.execute(

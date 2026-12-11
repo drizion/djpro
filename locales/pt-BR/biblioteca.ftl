@@ -222,6 +222,10 @@ history-dup-resolve = Duplicatas resolvidas: { $count ->
 }
 history-relink = Faixas religadas: { $count }
 history-relink-auto = Arquivos movidos religados sozinhos: { $count }
+history-consolidate = Projeto consolidado: { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+} em { $destination }
 history-missing-dismiss = Faixas ausentes dispensadas: { $count }
 history-missing-restore = Faixas ausentes de volta à lista: { $count }
 field-status = Situação do arquivo
@@ -1381,3 +1385,62 @@ tb-chip-genres = { $count } gêneros
 tb-chip-remove = Remover o filtro { $label }
 tb-sugg-reject-all = Rejeitar todas ({ $count })
 tb-sugg-more = Mais opções das sugestões
+
+## Consolidar projeto (spec §7.9)
+rc-consolidate = Consolidar projeto…
+rc-consolidate-hint = Junta as músicas de todas as pastas num lugar só (pendrive, SSD ou pasta), para levar o projeto inteiro.
+cons-title = Consolidar projeto
+cons-explain = Reúne as músicas de todas as pastas da biblioteca (HD, SSD, pendrive) num destino só. As faixas continuam as mesmas: nota, gênero, cues, análises e histórico vão junto, e só o endereço muda.
+cons-step-dest = 1. Para onde levar as músicas
+cons-step-preview = 2. Conferir antes de copiar
+cons-pick-dest = Escolher destino…
+cons-change-dest = Trocar
+cons-no-dest = Nenhum destino escolhido
+cons-dest-hint = Pode ser uma pasta no SSD, num HD ou num pendrive. Uma pasta que ainda não existe é criada.
+cons-layout = Organização no destino
+cons-layout-per-source = Uma pasta por origem
+cons-layout-per-source-hint = Mantém a organização de cada pasta de origem, dentro de uma subpasta com o nome dela.
+cons-layout-flat = Tudo junto
+cons-layout-flat-hint = Todas as músicas direto no destino. Nomes repetidos ganham (2), (3)…
+cons-disk-ssd = SSD
+cons-disk-slow = HD / USB
+cons-sum-copy = faixas a copiar
+cons-sum-size = a copiar
+cons-sum-free = livres no destino
+cons-sum-already = já estão no destino
+cons-sum-renamed = nomes repetidos
+cons-renamed = nome mudou
+cons-no-space = Não há espaço no destino: precisa de { $need } e há { $free } livres.
+cons-dest-disk = Destino em { $disk }
+cons-speed-parallel = origem e destino em SSD: copia várias faixas ao mesmo tempo
+cons-speed-sequential = copia uma faixa por vez, em ordem, para não sobrecarregar o disco
+cons-blocked-not-a-folder = O destino escolhido é um arquivo, não uma pasta.
+cons-blocked-inside-source = O destino fica dentro de uma pasta da biblioteca. Escolha um lugar fora dela (ou a própria pasta da biblioteca).
+cons-blocked-no-tracks = A biblioteca não tem faixas para consolidar.
+cons-missing = { $count ->
+    [one] 1 faixa ausente
+   *[other] { $count } faixas ausentes
+}
+cons-missing-hint = Não há arquivo para copiar. Elas ficam onde estão e continuam em Ausentes; não são ignoradas.
+cons-more = e mais { $count }
+cons-start = Consolidar { $count ->
+    [one] 1 faixa
+   *[other] { $count } faixas
+}
+cons-safe = Nada é apagado nem sobrescrito. Dá para desfazer com Ctrl+Z.
+cons-done = Projeto consolidado
+cons-done-canceled = Consolidação cancelada: o que já foi copiado foi religado
+cons-done-summary = { $moved } faixas agora apontam para o destino ({ $copied } copiadas, { $size }).
+cons-released = { $count ->
+    [one] 1 pasta de origem saiu da biblioteca (ficou sem faixas).
+   *[other] { $count } pastas de origem saíram da biblioteca (ficaram sem faixas).
+}
+cons-failed = { $count ->
+    [one] 1 faixa não foi copiada e continua na pasta de origem.
+   *[other] { $count } faixas não foram copiadas e continuam nas pastas de origem.
+}
+cons-left-missing = { $count ->
+    [one] 1 faixa ausente continua onde estava.
+   *[other] { $count } faixas ausentes continuam onde estavam.
+}
+cons-originals = Os arquivos originais continuam nas pastas de origem. Desfazer devolve as faixas aos caminhos de antes e mantém as cópias no destino.

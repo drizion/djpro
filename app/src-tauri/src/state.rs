@@ -39,6 +39,8 @@ pub(crate) struct AppState {
     pub artwork: Mutex<Option<CancelToken>>,
     /// Busca de faixas ausentes em andamento, se houver.
     pub relocate: Mutex<Option<CancelToken>>,
+    /// Consolidação do projeto em andamento, se houver.
+    pub consolidate: Mutex<Option<CancelToken>>,
     /// Prévia/aplicação no Pendrive DJPro em andamento, se houver.
     pub pendrive: Mutex<Option<CancelToken>>,
     /// Última prévia pronta, esperando o DJ confirmar "Aplicar".

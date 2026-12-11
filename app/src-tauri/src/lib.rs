@@ -9,6 +9,7 @@ mod artwork;
 mod audio_pass;
 mod bpm;
 mod commands;
+mod consolidate;
 mod conversion;
 mod cues;
 mod device_import;
@@ -155,6 +156,9 @@ pub fn run() {
             signature::signature_start,
             signature::signature_cancel,
             similar::similar_tracks,
+            consolidate::consolidate_preview,
+            consolidate::consolidate_start,
+            consolidate::consolidate_cancel,
             relocate::relocate_sources,
             relocate::relocate_remap_preview,
             relocate::relocate_remap_apply,

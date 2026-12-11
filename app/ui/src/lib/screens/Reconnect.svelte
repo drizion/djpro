@@ -133,6 +133,10 @@
       <button class="back" onclick={() => go('library')}><Icon name="chevron" size={14} /> {t('nav-library')}</button>
       <h1>{t('rc-title')}</h1>
       <p class="muted">{t('rc-explain')}</p>
+      <div class="consolidate">
+        <Button kind="outline" icon="folder" onclick={() => go('consolidate')}>{t('rc-consolidate')}</Button>
+        <span class="muted">{t('rc-consolidate-hint')}</span>
+      </div>
     </header>
 
     <section>
@@ -254,6 +258,13 @@
   }
   .back:hover {
     color: var(--accent);
+  }
+  .consolidate {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-top: 10px;
   }
   h2 {
     margin: 0 0 8px;
