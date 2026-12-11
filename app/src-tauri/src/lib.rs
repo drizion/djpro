@@ -13,6 +13,7 @@ mod consolidate;
 mod conversion;
 mod cues;
 mod device_import;
+mod devices;
 mod duplicates;
 mod duplicates_bulk;
 mod duplicates_convert;
@@ -29,6 +30,7 @@ mod genres;
 mod key;
 mod library;
 mod manifest;
+mod package;
 mod pendrive;
 mod pendrive_cache;
 mod pendrive_known;
@@ -153,12 +155,18 @@ pub fn run() {
             manifest::manifest_export,
             manifest::manifest_preview,
             manifest::manifest_import,
+            package::package_estimate,
+            package::package_inspect,
+            package::package_export_start,
+            package::package_import_start,
+            package::package_cancel,
             signature::signature_start,
             signature::signature_cancel,
             similar::similar_tracks,
             consolidate::consolidate_preview,
             consolidate::consolidate_start,
             consolidate::consolidate_cancel,
+            devices::project_devices,
             relocate::relocate_sources,
             relocate::relocate_remap_preview,
             relocate::relocate_remap_apply,

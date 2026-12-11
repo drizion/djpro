@@ -8,7 +8,7 @@
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import { fmt, t, tError } from '../i18n';
-  import { ipc, isIpcError, type RelocateCandidate, type RemapPreview, type SourceStatus } from '../ipc';
+  import { ipc, isIpcError, onRelocateProgress, type RelocateCandidate, type RemapPreview, type SourceStatus } from '../ipc';
   import { lib, refreshSidebar, reload, undo } from '../stores/library.svelte';
   import { go } from '../stores/router.svelte';
   import { toast } from '../stores/toast.svelte';
@@ -24,6 +24,8 @@
   /** Escolhidos para religar (as correspondências exatas já vêm marcadas). */
   let chosen = $state<Record<number, boolean>>({});
   let applying = $state(false);
+  /** Andamento da conferência do áudio (a camada cara da busca). */
+  let audioProgress = $state<{ done: number; total: number } | null>(null);
 
   const missing = $derived(sources.reduce((n, s) => n + s.missing, 0));
 
@@ -42,7 +44,12 @@
     }
   }
 
-  onMount(() => void load());
+  onMount(() => {
+    void load();
+    let off: (() => void) | undefined;
+    void onRelocateProgress((p) => (audioProgress = { done: p.done, total: p.total ?? 0 })).then((f) => (off = f));
+    return () => off?.();
+  });
 
   async function pickRoot(s: SourceStatus): Promise<void> {
     const dir = await open({ directory: true, multiple: false });
@@ -94,6 +101,7 @@
     if (!roots.length) return;
     searching = true;
     candidates = null;
+    audioProgress = null;
     try {
       const found = await ipc.relocateSearch(roots);
       candidates = found;
@@ -103,6 +111,7 @@
       fail(e);
     } finally {
       searching = false;
+      audioProgress = null;
     }
   }
 
@@ -181,6 +190,7 @@
     <section>
       <h2>{t('rc-lost', { count: missing })}</h2>
       <p class="muted">{t('rc-lost-explain')}</p>
+      <p class="muted">{t('rc-lost-hint-signature')}</p>
       <div class="roots">
         {#each roots as r (r)}
           <span class="chip"><code>{r}</code><button aria-label={t('rc-remove-root')} onclick={() => (roots = roots.filter((x) => x !== r))}><Icon name="x" size={11} /></button></span>
@@ -189,7 +199,9 @@
       </div>
       <div class="row">
         {#if searching}
-          <span class="muted">{t('rc-searching')}</span>
+          <span class="muted num">
+            {#if audioProgress}{t('rc-searching-audio', { done: fmt.number(audioProgress.done), total: fmt.number(audioProgress.total) })}{:else}{t('rc-searching')}{/if}
+          </span>
           <Button kind="ghost" onclick={() => ipc.relocateCancel()}>{t('dup-sig-cancel')}</Button>
         {:else}
           <Button kind="outline" icon="search" disabled={!roots.length || !missing} onclick={search}>{t('rc-search')}</Button>

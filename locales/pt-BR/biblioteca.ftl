@@ -890,11 +890,13 @@ rc-preview = { $found } encontradas · { $missing } não estão lá · { $change
 rc-apply-remap = Reconectar
 rc-remapped = Pasta reconectada em { $path }
 rc-lost = Faixas ausentes ({ $count })
-rc-lost-explain = Escolha pastas onde as faixas podem estar. O DJPro reconhece cada arquivo pelo conteúdo, mesmo com outro nome ou em outra subpasta.
+rc-lost-explain = Escolha pastas onde as faixas podem estar. O DJPro reconhece cada arquivo pelo conteúdo, mesmo com outro nome, em outra subpasta ou com tags diferentes (pelo áudio, nas faixas já analisadas). Nada é copiado: a faixa só passa a apontar para o arquivo que já está aí.
+rc-lost-hint-signature = Dica: as faixas que ainda não têm a assinatura de áudio só são reconhecidas pelo nome e pelo conteúdo do arquivo. Rode a análise de assinatura antes de trocar de computador para religar também as retagueadas.
 rc-add-root = Adicionar pasta…
 rc-remove-root = Tirar esta pasta da busca
 rc-search = Procurar
 rc-searching = Procurando…
+rc-searching-audio = Conferindo o áudio dos arquivos: { $done } de { $total }
 rc-none = Nenhuma faixa ausente foi encontrada nessas pastas.
 rc-candidates = { $count ->
     [one] 1 arquivo encontrado
@@ -911,6 +913,7 @@ rc-skipped = { $count ->
 }
 rc-level-rel-path = mesmo caminho
 rc-level-name-size = mesmo nome e tamanho
+rc-level-audio-hash = mesmo áudio (tags ou capa diferentes)
 rc-level-quick-hash = mesmo conteúdo
 rc-level-file-hash = arquivo idêntico
 rc-ambiguous = há outro parecido

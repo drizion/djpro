@@ -32,6 +32,7 @@ djpro-pendrive = { path = "crates/djpro-pendrive" }
 djpro-prolink-settings = { path = "crates/djpro-prolink-settings" }
 djpro-pendrive-guard = { path = "crates/djpro-pendrive-guard" }
 djpro-device-import = { path = "crates/djpro-device-import" }
+djpro-package = { path = "crates/djpro-package" }
 unicode-normalization = "0.1"
 quick-xml = "0.42"
 

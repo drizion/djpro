@@ -36,6 +36,7 @@ let usage: 'unset' | 'on' | 'off' = 'unset';
 
 // Pendrive DJPro simulado: estado em memória (`/?mock`). A chave é fictícia.
 // `?pendrive` já liga o recurso experimental (útil para capturas de tela).
+let mockPickCount = 0;
 const mockExperimental: Record<string, boolean> = { pendrive: new URLSearchParams(location.search).has('pendrive') };
 let mockKey: string | null = null;
 const MOCK_KEY_TEXT = 'DJPRO-KEY-1:7f3a91c2e08b4d5a9c61f2b7a3d84e105f6c9b2a1d7e03c48b5f9a6d2e1c7b30:7f3a91c2';
@@ -343,6 +344,49 @@ function mockConsolidatePreview(destination: string, layout: string): Record<str
   };
 }
 
+const MOCK_PACK_HEADER = (variant: 'analyses' | 'full') => ({
+  format: 'djpro-package',
+  version: 1,
+  created_at: 1_765_000_000,
+  app_version: '0.1.9',
+  variant,
+  workspace_name: 'Meu set',
+  tracks: 3164,
+  without_signature: 12,
+  playlists: 9,
+  sources: [
+    { name: 'Musicas', tracks: 2100 },
+    { name: 'Pendrive', tracks: 1064 },
+  ],
+  audio: variant === 'full' ? [{ entry: 0, source: 'Musicas', rel_path: 'House/a.mp3', size: 9_800_000 }] : [],
+  audio_failed: [],
+});
+
+async function fakePackage(kind: 'export' | 'import', full: boolean): Promise<void> {
+  const total = 3164;
+  for (let done = 0; done < total; done += 400) {
+    await emit('package://progress', { done, total, stage_key: kind === 'export' ? 'package-stage-audio' : 'package-stage-extract' });
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  await emit(
+    'package://done',
+    kind === 'export'
+      ? { kind: 'exported', header: MOCK_PACK_HEADER(full ? 'full' : 'analyses') }
+      : {
+          kind: 'imported',
+          written: full ? 3164 : 0,
+          reused: 0,
+          renamed: full ? 2 : 0,
+          applied: {
+            changes: { tracks_changed: 3100, fields: 8800, cues: 5230, beatgrids: 2400, suggestions: 130 },
+            playlists: { created: 9, reused: 0, tracks_added: 412, tracks_missing: full ? 0 : 38, skipped: 0 },
+            unmatched: full ? 0 : 38,
+          },
+          signature_missing: full ? 0 : 38,
+        },
+  );
+}
+
 async function fakeConsolidate(): Promise<void> {
   const total = 3164;
   for (let done = 0; done < total; done += 300) {
@@ -423,8 +467,9 @@ export function installMockBackend(): void {
         case 'plugin:dialog|save':
           return 'D:/DJ/Sets 2026.djpro';
         case 'plugin:dialog|open':
+          // Cada escolha de pasta devolve a próxima: o disco do PC e depois um HD em USB.
           return (a.options as { directory?: boolean } | undefined)?.directory
-            ? 'D:/Musicas'
+            ? ['D:/Musicas', 'I:/Sets HD', 'I:/Promos'][mockPickCount++ % 3]
             : 'D:/DJ/Sets 2026.djpro';
         case 'workspace_create':
         case 'workspace_open':
@@ -650,6 +695,18 @@ export function installMockBackend(): void {
           return null;
         case 'consolidate_cancel':
           return null;
+        case 'package_estimate':
+          return { tracks: 3164, audio_bytes: 31_000_000_000, without_signature: 12 };
+        case 'package_inspect':
+          return MOCK_PACK_HEADER(String(a.path).includes('leve') ? 'analyses' : 'full');
+        case 'package_export_start':
+          void fakePackage('export', Boolean(a.includeAudio));
+          return null;
+        case 'package_import_start':
+          void fakePackage('import', !String(a.path).includes('leve'));
+          return null;
+        case 'package_cancel':
+          return null;
         case 'relocate_sources':
           return mockSources.map((x) => ({ ...x }));
         case 'relocate_remap_preview':
@@ -664,7 +721,7 @@ export function installMockBackend(): void {
           return rows.map((row, i) => ({
             row,
             path: `${i === 3 ? 'F:/Backup' : 'D:/Musicas/Movidas'}/${row.rel_path.split('/').pop()}`,
-            level: i === 2 ? 'name-size' : 'quick-hash',
+            level: i === 2 ? 'name-size' : i === 1 ? 'audio-hash' : 'quick-hash',
             confidence: i === 2 ? 0.6 : 0.95,
             ambiguous: i === 2,
             exact: i < 2,
@@ -675,6 +732,18 @@ export function installMockBackend(): void {
           return mockLibrary.dismissMissing(a.ids as number[], Boolean(a.dismissed));
         case 'relocate_cancel':
           return null;
+        case 'project_devices': {
+          // Simulado: pastas em F:/I: (ou /media) são de pendrive/HD USB.
+          const removable = (f: string): boolean => /^[F-Z]:/i.test(f) || f.startsWith('/media');
+          const groups = new Map<string, string[]>();
+          for (const f of a.folders as string[]) {
+            const key = removable(f) ? f.slice(0, 3) : 'C:/';
+            groups.set(key, [...(groups.get(key) ?? []), f]);
+          }
+          return [...groups.entries()]
+            .map(([mount, folders]) => ({ mount, label: mount === 'C:/' ? 'Windows' : 'HD Toshiba', removable: mount !== 'C:/', folders }))
+            .sort((x, y) => Number(y.removable) - Number(x.removable));
+        }
         case 'relocate_apply': {
           const m = a.matches as [number, string][];
           const src = mockSources[0];

@@ -529,6 +529,39 @@ export type ManifestPreview = {
 };
 export type ManifestImported = { changes: ManifestChanges; can_undo: boolean; can_redo: boolean };
 
+/** Pacote portátil `.djpropack` (`src-tauri/src/package.rs`, spec §7.10). */
+export type PackageVariant = 'analyses' | 'full';
+export type PackageHeader = {
+  format: string;
+  version: number;
+  created_at: number;
+  app_version: string;
+  variant: PackageVariant;
+  workspace_name: string;
+  tracks: number;
+  without_signature: number;
+  playlists: number;
+  sources: { name: string; tracks: number }[];
+  audio: { entry: number; source: string; rel_path: string; size: number }[];
+  audio_failed: string[];
+};
+export type PackageEstimate = { tracks: number; audio_bytes: number; without_signature: number };
+export type PackageApplied = {
+  changes: ManifestChanges;
+  playlists: { created: number; reused: number; tracks_added: number; tracks_missing: number; skipped: number };
+  unmatched: number;
+};
+export type PackageDone =
+  | { kind: 'exported'; header: PackageHeader }
+  | {
+      kind: 'imported';
+      written: number;
+      reused: number;
+      renamed: number;
+      applied: PackageApplied;
+      signature_missing: number;
+    };
+
 /** Importar pendrive do Rekordbox (`src-tauri/src/device_import.rs`, spec §14.2.9, experimental). */
 export type ImportDrive = { mount: string; label: string; filesystem: string; total: number; pdb: boolean; one_library: boolean };
 export type DeviceImportSummary = {
@@ -701,7 +734,9 @@ export type ConsolidateDone = {
 };
 export type SourceStatus = { id: number; root: string; reachable: boolean; tracks: number; missing: number };
 export type RemapPreview = { found: number; missing: number; mismatched: number };
-export type RelocateLevel = 'rel-path' | 'name-size' | 'quick-hash' | 'file-hash';
+export type RelocateLevel = 'rel-path' | 'name-size' | 'audio-hash' | 'quick-hash' | 'file-hash';
+/** Um disco do qual o projeto depende (issue #104). */
+export type ProjectDevice = { mount: string; label: string; removable: boolean; folders: string[] };
 export type RelocateCandidate = {
   row: TrackRow;
   path: string;
@@ -887,6 +922,8 @@ export const ipc = {
     invoke<ChangeResult>('relocate_remap_apply', { source, newRoot }),
   relocateSearch: (roots: string[]) => invoke<RelocateCandidate[]>('relocate_search', { roots }),
   relocateCancel: () => invoke<void>('relocate_cancel'),
+  /** Dispositivos de que as pastas dependem, com os removíveis marcados. */
+  projectDevices: (folders: string[]) => invoke<ProjectDevice[]>('project_devices', { folders }),
   relocateApply: (matches: [number, string][]) => invoke<RelinkResult>('relocate_apply', { matches }),
   missingDismiss: (ids: number[], dismissed: boolean) => invoke<ChangeResult>('missing_dismiss', { ids, dismissed }),
   similarTracks: (ids: number[], weights: SimilarWeights, limit = 10) =>
@@ -992,6 +1029,13 @@ export const ipc = {
   consolidateStart: (destination: string, layout: ConsolidateLayout) =>
     invoke<void>('consolidate_start', { destination, layout }),
   consolidateCancel: () => invoke<void>('consolidate_cancel'),
+  packageEstimate: () => invoke<PackageEstimate>('package_estimate'),
+  packageInspect: (path: string) => invoke<PackageHeader>('package_inspect', { path }),
+  packageExportStart: (path: string, includeAudio: boolean) =>
+    invoke<void>('package_export_start', { path, includeAudio }),
+  packageImportStart: (path: string, musicDir: string, overwrite: boolean) =>
+    invoke<void>('package_import_start', { path, musicDir, overwrite }),
+  packageCancel: () => invoke<void>('package_cancel'),
   rekordboxExport: (config: ExportConfig, copiesRoot: string | null, output: string) =>
     invoke<RekordboxReport>('rekordbox_export', { config, copiesRoot, output }),
   trackBeatgrid: (track: number) => invoke<Beatgrid | null>('track_beatgrid', { track }),
@@ -1052,6 +1096,11 @@ export const ipc = {
   trackWaveform: async (id: number): Promise<Waveform> =>
     parseWaveform(await invoke<ArrayBuffer>('track_waveform', { id })),
 };
+
+/** Andamento da busca de ausentes pelo hash do áudio. */
+export async function onRelocateProgress(handler: (p: JobProgress) => void): Promise<UnlistenFn> {
+  return listen<JobProgress>('relocate://progress', (e) => handler(e.payload));
+}
 
 /** Eventos do escaneamento. Devolve uma função que remove todos os ouvintes. */
 export async function onSignatureEvents(handlers: {
@@ -1189,6 +1238,19 @@ export async function onConsolidateEvents(handlers: {
     listen<JobProgress>('consolidate://progress', (e) => handlers.progress(e.payload)),
     listen<ConsolidateDone>('consolidate://done', (e) => handlers.done(e.payload)),
     listen<IpcError>('consolidate://failed', (e) => handlers.failed(e.payload)),
+  ]);
+  return () => offs.forEach((off) => off());
+}
+
+export async function onPackageEvents(handlers: {
+  progress: (p: JobProgress) => void;
+  done: (d: PackageDone) => void;
+  failed: (e: IpcError) => void;
+}): Promise<UnlistenFn> {
+  const offs = await Promise.all([
+    listen<JobProgress>('package://progress', (e) => handlers.progress(e.payload)),
+    listen<PackageDone>('package://done', (e) => handlers.done(e.payload)),
+    listen<IpcError>('package://failed', (e) => handlers.failed(e.payload)),
   ]);
   return () => offs.forEach((off) => off());
 }

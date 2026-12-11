@@ -25,6 +25,7 @@ pub mod library;
 pub mod manifest;
 pub mod manual_playlists;
 pub mod playlists;
+pub mod portable_playlists;
 pub mod query;
 pub mod relocate;
 pub mod signature;
