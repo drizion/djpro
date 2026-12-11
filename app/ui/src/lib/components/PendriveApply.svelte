@@ -11,6 +11,7 @@
     type ApplyProgress,
     type ApplyStep,
     type JobProgress,
+    type EjectResult,
     type PendriveApplied,
     type PendriveBackup,
     type PlanFailed,
@@ -37,6 +38,9 @@
   let busy = $state(false);
   let trash = $state<TrashItem[]>([]);
   let trashOpen = $state(false);
+  // Ejeção segura: o DJ só vê "pode retirar" depois que o sistema confirma que ejetou.
+  let ejecting = $state(false);
+  let eject = $state<EjectResult | null>(null);
 
   const fail = (e: unknown): void => toast(isIpcError(e) ? tError(e.code) : tError('desconhecido'), 'error');
 
@@ -76,6 +80,7 @@
       },
       applied: (a) => {
         applied = a;
+        eject = null;
         phase = 'done';
         void loadBackups();
       },
@@ -107,6 +112,17 @@
     } catch (e) {
       fail(e);
       phase = 'preview';
+    }
+  }
+
+  async function ejectNow(): Promise<void> {
+    ejecting = true;
+    try {
+      eject = await ipc.pendriveEject(mount);
+    } catch (e) {
+      fail(e);
+    } finally {
+      ejecting = false;
     }
   }
 
@@ -268,7 +284,7 @@
     </div>
   {:else if phase === 'applying'}
     <p class="muted">
-      {currentStep === 'backup' || currentStep === 'trash' || currentStep === 'verify'
+      {currentStep === 'backup' || currentStep === 'trash' || currentStep === 'flush' || currentStep === 'verify'
         ? t(`pda-step-${currentStep}`)
         : t('pda-applying')}
     </p>
@@ -295,6 +311,27 @@
         </div>
         <p class="muted">{t('pda-eject')}</p>
       </section>
+      {#if eject?.status === 'ejected'}
+        <section class="removable">
+          <b>✓ {t('pda-can-remove')}</b>
+          <span class="muted">{t('pda-can-remove-hint')}</span>
+        </section>
+      {:else}
+        <section class="wait">
+          <b>! {t('pda-dont-remove-yet')}</b>
+          <span class="muted">{t('pda-dont-remove-yet-hint')}</span>
+          {#if eject?.status === 'unsupported'}
+            <span class="muted">{t('pda-eject-unsupported')}</span>
+          {:else if eject?.status === 'failed'}
+            <span class="muted">{t('pda-eject-failed')}{eject.detail ? ` (${eject.detail})` : ''}</span>
+          {/if}
+          <div class="actions left">
+            <Button kind="primary" disabled={ejecting} onclick={ejectNow}>
+              {ejecting ? t('pda-ejecting') : eject?.status === 'failed' ? t('pda-eject-retry') : t('pda-eject-button')}
+            </Button>
+          </div>
+        </section>
+      {/if}
       {@render stepsCard()}
     {/if}
     <section class="backups">
@@ -611,6 +648,7 @@
   .done,
   .backups,
   .excess,
+  .wait,
   .error {
     display: flex;
     flex-direction: column;
@@ -625,8 +663,25 @@
     border-color: color-mix(in srgb, var(--success) 50%, transparent);
     background: color-mix(in srgb, var(--success) 5%, var(--surface-1));
   }
-  .excess {
+  .excess,
+  .wait {
     border-color: color-mix(in srgb, var(--warning) 50%, transparent);
+  }
+  .wait b {
+    color: var(--warning);
+  }
+  .removable {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 18px;
+    border: 1px solid color-mix(in srgb, var(--success) 50%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--success) 8%, var(--surface-1));
+    font-size: 13px;
+  }
+  .removable b {
+    color: var(--success);
   }
   .error {
     border-color: color-mix(in srgb, var(--danger) 50%, transparent);

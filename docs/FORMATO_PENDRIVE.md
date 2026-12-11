@@ -146,6 +146,45 @@ pelo exemplo `montar_pendrive`. **Nenhum aparelho nem Rekordbox abriu esse resul
 3. Testar em aparelhos reais (CDJ/XDJ) e no Rekordbox do PC; hoje só o emulador do rbxport serviu de
    referência.
 
+## Validador estrito (`validate`, `djpro pendrive-validate`)
+
+Lê o pendrive **como um aparelho leria**, sem perdoar nada (o `reader` é tolerante de propósito).
+Só leitura (spec §14.2.8; usa o mesmo `open_readonly` da importação). Issue #105.
+
+```
+djpro pendrive-validate <raiz do pendrive> [--controle <raiz de um pendrive do Rekordbox>] [--tudo]
+```
+
+Sai com código diferente de zero se houver **erro**; **aviso** não reprova. Cada divergência traz
+arquivo, campo, esperado × encontrado.
+
+| Camada | O que confere |
+|---|---|
+| `export.pdb` (leitor próprio, direto dos bytes) | cabeçalho e tamanho de página; tabelas únicas; cadeia de páginas (sem ciclo, chega à última, página em uma tabela só, índice e tipo gravados na página); região do monte × índice; ponteiros de linha dentro do monte e sem repetição; máscara de presença; espaço livre; textos `DeviceSQL` (marcador, tamanho, UTF-16 par, ASCII); posição da linha na página |
+| Linhas | ids únicos; faixa → artista/álbum/gênero/gravadora/tom/capa existentes; BPM cabe em 16 bits; nota 0–5; cor 0–8; caminho começa por `/`, só caracteres do FAT, ≤ 240 unidades UTF-16; nome do arquivo = fim do caminho; playlists: pai existente e pasta, sem ciclo, entradas apontam para faixa e playlist existentes, posições 1…n; propriedades com a contagem certa |
+| ANLZ (leitor próprio) | `PMAI`, tamanho gravado = tamanho do arquivo; cada seção cabe no arquivo e as seções somam o arquivo; cabeçalho de cada tipo; seções obrigatórias e ordem canônica; `PPTH` = caminho do banco; `PQTZ` (contagem, número 1–4, BPM ≠ 0, instantes em ordem); ondas (tamanho da entrada × quantidade = carga); cues (`PCPT`/`PCP2` somam a carga, contagem, slot, fim ≥ início) |
+| Cruzado | áudio existe (tamanho diferente do banco = aviso); pasta da análise = hash do caminho; os 3 ANLZ existem (`.2EX` ausente = aviso); `export.pdb` × `exportLibrary.db` (faixas, caminhos, playlists) |
+| Controle (`--controle`) | tamanho de página, ordem das tabelas, linhas de referência, e por faixa casada pelo nome do arquivo: campos constantes, textos vazios × preenchidos, sequência e tamanho das seções do ANLZ. O validador também roda no controle: o que ele reprovar lá vira **aviso** (a regra é que está errada, não o Rekordbox) |
+| Sem controle | `check_reference_rules`: tabelas de colunas, categorias e ordenações existem e as 27 colunas são as do Rekordbox 7.2 |
+
+**Erro** = um leitor leria lixo ou fora dos limites, ou duas partes se contradizem. **Aviso** =
+foge do que o Rekordbox escreve, sem prova de que o aparelho rejeite (a lista de avisos é o que
+mais vale conferir no teste com hardware).
+
+**Segundo leitor independente.** As especificações Kaitai da Deep Symmetry (`rekordbox_pdb.ksy`,
+`rekordbox_anlz.ksy`, repositório `crate-digger`) são distribuídas sob EPL-2.0 (com MPL-2.0 e
+LGPL-3 como licenças secundárias; o repositório diz que os analisadores gerados delas seguem a
+mesma licença). Por prudência **não foram copiadas nem embutidas**: o leitor estrito acima foi
+escrito a partir do formato. Como segundo leitor, rode as especificações **fora do repositório**
+(`ksc` gera um analisador em Python/Java; leia o `export.pdb` e os ANLZ do pendrive gerado) e
+compare com a saída de `dump_pdb_ref`/`dump_secoes`. O que o Kaitai recusar e o validador aprovar é
+bug do validador.
+
+**Não coberto ainda:** o `exportLibrary.db` só é conferido por abrir no esquema esperado e por bater
+com o `export.pdb`; o `-wal` é ignorado; faixa com ANLZ de MP3 VBR (`PVBR`) só tem o tamanho
+conferido. O teste `tests/validador_real.rs` roda contra um pendrive real do Rekordbox quando
+`DJPRO_PENDRIVE_BACKUP` está definida.
+
 ## Licenças
 
 DJPro é GPL-3.0-or-later. `rbxport` (GPL-2.0-or-later) e `pyrekordbox` (MIT) foram usados apenas
