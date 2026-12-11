@@ -58,8 +58,13 @@ arquivos da exportação real.
   `LoudViewMaker` (prévias azuis), conforme descritos e reproduzidos pelo `rbxport` (GPL-2.0+; o
   módulo `waveform/blue_overview.rs` é um porte dele). A diferença que sobra é arredondamento de
   ponto flutuante. Número de entradas: `ceil(quadros × 150 / taxa)`; alinhamento exato (sem
-  deslocamento) usando o decodificador do `djpro-audio`. Só foi comparado com MP3 de 44,1 kHz; FLAC,
-  WAV e outras taxas seguem a mesma regra, mas não foram conferidos.
+  deslocamento) usando o decodificador do `djpro-audio`. Comparado com o Rekordbox **só em MP3 de 44,1 kHz**.
+  WAV, FLAC, 48 e 96 kHz têm teste de regressão sintético (`tests/ondas_formatos.rs`: contagem de
+  entradas, WAV 16/24 bits = FLAC bit a bit, mesmo sinal em 44,1/48/96 kHz dá a mesma onda) e
+  taxas de 8 a 192 kHz não quebram (corte dos filtros limitado a 0,45 × taxa; blocos do `PWV3`
+  seguem `ceil(n·taxa/150)`, igual ao `PWV5`, mesmo quando a taxa não divide por 150). A
+  comparação byte a byte com uma exportação real do Rekordbox para WAV/FLAC/48/96 kHz está
+  **pendente de dado real** (`ondas_reais.rs` já aceita qualquer extensão no manifesto).
 - Grade de andamento fixo (`BeatGrid::constant`): **Real**. Reproduz 1588 grades reais de
   andamento fixo (instantes a ±2 ms, mesma numeração 1–4, mesma contagem salvo uma batida na
   ponta em 3 delas). O BPM gravado tem só duas casas; os instantes saem do BPM exato. A primeira
