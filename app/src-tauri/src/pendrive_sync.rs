@@ -102,6 +102,8 @@ pub(crate) struct PlanSummary {
     backups: usize,
     /// O pendrive mudou fora do DJPro desde a última vez (ex.: Rekordbox). Só aviso.
     external_changes: bool,
+    /// Tabela de partição do pendrive (`mbr`, `gpt` ou `unknown`); `gpt` vira aviso na prévia.
+    partition: &'static str,
     rows: Vec<PlanRow>,
     /// Linhas além das mostradas.
     more: usize,
@@ -693,6 +695,7 @@ fn make_plan(
         fits: plan.bytes_to_write <= vol.free,
         backups: existing,
         external_changes: plan.external_changes(),
+        partition: djpro_pendrive_guard::partition::detect(&vol.root).code(),
         rows: all_rows,
         more,
     };

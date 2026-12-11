@@ -259,6 +259,9 @@
           {#if summary.external_changes}
             <li class="warn"><b>! {t('pda-ck-external')}</b><span>{t('pda-ck-external-hint')}</span></li>
           {/if}
+          {#if summary.partition === 'gpt'}
+            <li class="warn"><b>! {t('pda-ck-gpt')}</b><span>{t('pda-ck-gpt-hint')}</span></li>
+          {/if}
           {#if summary.conflicts}
             <li class="warn"><b>! {t('pda-ck-conflicts', { count: summary.conflicts })}</b><span>{t('pda-ck-conflicts-hint')}</span></li>
           {/if}

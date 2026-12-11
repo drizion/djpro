@@ -6,7 +6,7 @@
 //! - o DJPro só abre pendrive **preparado por ele**: com o marcador `.djpro/pendrive.json`,
 //!   assinado com a chave guardada só no DJPro ([`key`], [`marker`]);
 //! - só prepara pendrive **sem vestígio do Rekordbox** ([`traces`]) e em FAT32 ou exFAT
-//!   ([`filesystem`]); **nunca formata**;
+//!   ([`filesystem`]); **nunca formata**; avisa se a tabela de partição for GPT ([`partition`]);
 //! - fora `PIONEER` e `Contents` (exigidas pelos players), o DJPro **só cria `.djpro/`** na raiz;
 //! - na dúvida, recusa. Os erros trazem um código estável (`code()`) para a UI explicar o motivo.
 //!
@@ -25,6 +25,7 @@ pub mod filesystem;
 mod hex;
 pub mod key;
 pub mod marker;
+pub mod partition;
 pub mod readonly;
 pub mod sync;
 pub mod traces;
@@ -34,5 +35,6 @@ pub use eject::{EjectOutcome, eject};
 pub use filesystem::FileSystem;
 pub use key::{KeyError, PendriveKey};
 pub use marker::{DJPRO_DIR, MARKER_FILE, Marker, MarkerError};
+pub use partition::PartitionScheme;
 pub use readonly::{Formats, ReadOnlyError, RekordboxSource, open_readonly};
 pub use volume::{OpenError, PrepareError, open, prepare};
