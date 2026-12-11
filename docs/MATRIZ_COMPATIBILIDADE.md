@@ -86,9 +86,14 @@ O resultado alimenta a decisão das etapas 1 a 3 da #89.
 ## 4. Perfis de aparelho (A3, #81)
 
 Os limites por modelo (formatos, taxa de amostragem, profundidade em bits, sistema de arquivos)
-saem de fontes de terceiros que divergem; valem como **pista** até esta matriz confirmar. Quando o
-teste confirmar ou desmentir um limite, a tabela de perfis (A3) é corrigida **na mesma mudança**
-que preenche a seção 2, citando a linha desta matriz como evidência.
+ficam em `crates/djpro-pendrive/profiles/aparelhos.toml` e vêm de fontes de terceiros que divergem;
+valem como **pista** (`fonte = "terceiros"`) até esta matriz confirmar. Ao testar um aparelho:
+
+1. preencha a linha dele nas seções 1 a 3 (com firmware e data);
+2. no `aparelhos.toml`, troque a `fonte` do modelo para `"testado"` e **corrija os limites** que o
+   aparelho desmentiu, na mesma mudança;
+3. `cargo test -p djpro-pendrive --test matriz_compatibilidade` garante que os dois concordam: o
+   perfil só é "testado" com resultado e firmware na matriz, e vice-versa.
 
 ## 5. Como registrar um teste
 
