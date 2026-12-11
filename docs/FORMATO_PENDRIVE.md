@@ -95,6 +95,40 @@ SQLite cifrado com SQLCipher 4 e senha fixa; sem WAL. O DJPro cifra e decifra co
 - O pendrive real tem mudanças mais novas no `-wal`; o leitor as ignora (leitura de imagem estática).
 - `myTagMasterDBID` é gravado como 0.
 
+## `exportLibrary.db` no CDJ-3000X (A9, issue #87)
+
+**Não validado em aparelho.** Até o teste de 14/12 ninguém sabe se o 3000X lê o banco que o DJPro
+grava; esta seção é o roteiro para descobrir rápido e corrigir só o que divergir.
+
+1. Exporte do Rekordbox 7.3+ um pendrive de controle com as mesmas faixas e playlists simples.
+2. Compare: `cargo run -p djpro-pendrive --example comparar_onelibrary -- <controle>/PIONEER/rekordbox/exportLibrary.db <djpro>/PIONEER/rekordbox/exportLibrary.db`
+   (ou `djpro pendrive-validate <pendrive> --controle <controle>`, que traz a mesma lista como
+   avisos `controle:exportLibrary.db`). Só lê; compara cabeçalho do SQLite, esquema, tabelas de
+   referência (`menuItem`, `category`, `sort`, `color`, `key`), `property` e o padrão de
+   preenchimento das colunas (`nunca`/`sempre`/`às vezes` preenchida, e os valores usados nas
+   colunas de código).
+3. Corrija **uma divergência por vez**, na ordem abaixo, e teste de novo no aparelho.
+
+Hipóteses, da mais provável para a menos (todas **Desconhecido** até o teste):
+
+- **Modo do diário**: o Rekordbox grava o banco em WAL (bytes 18 e 19 do cabeçalho = 2); o DJPro
+  grava diário clássico (1), de propósito, para não deixar `-wal`/`-shm` no pendrive.
+- **Colunas de `cue` e `content` que o DJPro deixa `NULL`** (`inMpegFrameNumber`, `inMpegAbs`,
+  `inDecodingStartFramePosition`…, `artist_id_remixer` e afins): o aparelho pode usá-las para
+  posicionar cues.
+- **`property`**: `myTagMasterDBID` (DJPro: 0), `dbVersion` (DJPro: `10000`, do Rekordbox 7.2.19) e
+  `deviceName`; o 7.3+ pode ter mudado.
+- **Linhas de menu/categoria** do navegador (playlists só aparecem se a categoria `PLAYLIST` estiver
+  visível).
+
+Se o 3000X listar playlists e faixas, promover o mapeamento de cues de **Referência** para **Real**
+(acima) e anotar abaixo. Anote **a versão do firmware** de cada aparelho: o 3.30 do CDJ-3000 foi
+suspenso pela Pioneer por playlists sumindo, então um teste nele não vale como prova.
+
+| Aparelho | Firmware | Rekordbox do controle | Lista playlists? | Lista faixas? | Observações |
+|---|---|---|---|---|---|
+| CDJ-3000X | _a testar_ | | | | |
+
 ## Composição da pasta (`compose`)
 
 `compose::compose` recebe as faixas (metadados, grade, ondas, caminho do áudio de origem) e as
