@@ -69,6 +69,32 @@ enum Command {
         #[arg(long)]
         live: bool,
     },
+    /// Pro DJ Link, fase 4: monta o comando Load Settings (opções de player) a partir de um perfil
+    /// JSON e mostra o pacote. **Por padrão não envia nada.** Para enviar é preciso `--enviar` e
+    /// `--confirmo <player>` igual ao `--player`. Experimental, NÃO validado em aparelho
+    /// (`docs/PRO_DJ_LINK_LOAD_SETTINGS.md`).
+    ProlinkLoadSettings {
+        /// Perfil JSON com todas as opções (nome -> índice da escolha).
+        perfil: PathBuf,
+        /// Player que recebe (1 a 6).
+        #[arg(long)]
+        player: u8,
+        /// IP do player (só para enviar).
+        #[arg(long)]
+        ip: Option<std::net::Ipv4Addr>,
+        /// Número que o DJPro usa como remetente (não pode ser de um aparelho que já existe).
+        #[arg(long = "como", default_value_t = 5)]
+        como: u8,
+        /// Players já vistos na rede (separados por vírgula).
+        #[arg(long, value_delimiter = ',')]
+        ocupados: Vec<u8>,
+        /// Liga o envio de verdade.
+        #[arg(long)]
+        enviar: bool,
+        /// Confirma o player de destino (deve ser igual a `--player`).
+        #[arg(long)]
+        confirmo: Option<u8>,
+    },
     /// Mede loudness (LUFS, pico), energia 1–10 e o drop de um arquivo de áudio.
     Energy { file: PathBuf },
     /// Exporta metadados, cues, beatgrid e sugestões para um manifesto portátil (JSON).
@@ -100,6 +126,16 @@ enum Command {
         /// biblioteca (`Rekordbox - <pendrive>/`) e importa tudo. Nunca sobrescreve.
         #[arg(long)]
         copy_new: bool,
+    },
+    /// Confere os arquivos de configuração do aparelho (`MYSETTING.DAT`, `MYSETTING2.DAT`,
+    /// `DJMMYSETTING.DAT`, `DEVSETTING.DAT`) de uma exportação. Só lê: mostra o que passou
+    /// (cabeçalho, tamanho e CRC) e recusa o conjunto se um arquivo falhar.
+    DeviceSettings {
+        /// Raiz do pendrive (com `PIONEER/`) ou a própria pasta `PIONEER`.
+        pasta: PathBuf,
+        /// Mostra cada opção (posição e valor). Os nomes ainda não são conhecidos.
+        #[arg(long)]
+        mostrar: bool,
     },
     /// Valida um pendrive de forma estrita (somente leitura, spec §14.2.8): lê a biblioteca
     /// como um aparelho leria e aponta cada divergência (arquivo, campo, esperado × encontrado).
@@ -185,6 +221,15 @@ fn main() -> Result<()> {
             min_audible,
             live,
         } => prolink_listen(seconds, out_file.as_deref(), min_audible, live)?,
+        Command::ProlinkLoadSettings {
+            perfil,
+            player,
+            ip,
+            como,
+            ocupados,
+            enviar,
+            confirmo,
+        } => prolink_load_settings(&perfil, player, ip, como, &ocupados, enviar, confirmo)?,
         Command::Energy { file } => energy(&file)?,
         Command::PendriveImport {
             file,
@@ -193,6 +238,7 @@ fn main() -> Result<()> {
             apply,
             copy_new,
         } => pendrive_import(&file, &pendrive, overwrite, apply, copy_new)?,
+        Command::DeviceSettings { pasta, mostrar } => device_settings(&pasta, mostrar)?,
         Command::PendriveValidate {
             pendrive,
             controle,
@@ -379,6 +425,49 @@ fn live_line(d: &djpro_prolink::Deck, now_ms: u64) -> String {
     )
 }
 
+fn prolink_load_settings(
+    perfil: &std::path::Path,
+    player: u8,
+    ip: Option<std::net::Ipv4Addr>,
+    como: u8,
+    ocupados: &[u8],
+    enviar: bool,
+    confirmo: Option<u8>,
+) -> Result<()> {
+    use djpro_prolink_settings::{PlayerSettings, SendPolicy, build, send};
+
+    let text =
+        std::fs::read_to_string(perfil).with_context(|| format!("lendo {}", perfil.display()))?;
+    let settings =
+        PlayerSettings::from_json(&text).map_err(|e| anyhow::anyhow!("{e} ({})", e.code()))?;
+    let packet = build(&settings, como, player, ocupados)
+        .map_err(|e| anyhow::anyhow!("{e} ({})", e.code()))?;
+    let hex = packet.iter().fold(String::new(), |mut acc, b| {
+        use std::fmt::Write;
+        let _ = write!(acc, "{b:02x}");
+        acc
+    });
+    out(&format!(
+        "Pacote Load Settings ({} bytes) para o player {player}:\n{hex}",
+        packet.len()
+    ));
+    if !enviar {
+        out("Nada foi enviado (prévia). Para enviar: --enviar --confirmo <player> --ip <IP>.");
+        return Ok(());
+    }
+    let ip = ip.context("faltou --ip para enviar")?;
+    let policy = SendPolicy {
+        enabled: true,
+        confirmed_player: confirmo,
+    };
+    send(policy, &settings, como, player, ip, ocupados)
+        .map_err(|e| anyhow::anyhow!("{e} ({})", e.code()))?;
+    out(&format!(
+        "Enviado ao player {player} em {ip}. Confira o display do aparelho."
+    ));
+    Ok(())
+}
+
 fn key(file: &std::path::Path) -> Result<()> {
     let mut pcm: Vec<f32> = Vec::new();
     let rate = djpro_audio::decode_mono(file, |s, _| pcm.extend_from_slice(s))
@@ -477,6 +566,54 @@ fn import_manifest(
         out("Importado (desfazível pelo histórico).");
     } else {
         out("Nada foi gravado. Use --apply para importar.");
+    }
+    Ok(())
+}
+
+fn device_settings(pasta: &std::path::Path, mostrar: bool) -> Result<()> {
+    use djpro_pendrive::settings::{DeviceSettings, SettingsKind};
+    let base = std::fs::read_dir(pasta)?
+        .filter_map(Result::ok)
+        .find(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .eq_ignore_ascii_case("PIONEER")
+        })
+        .map_or_else(|| pasta.to_path_buf(), |e| e.path());
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(&base)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if SettingsKind::from_file_name(&name).is_some() {
+            files.push((name, std::fs::read(entry.path())?));
+        }
+    }
+    let set = DeviceSettings::from_files(files)
+        .map_err(|e| anyhow::anyhow!("conjunto recusado ({}): {e}", e.code()))?;
+    for f in set.files() {
+        out(&format!(
+            "OK {} ({} bytes, CRC conferido)",
+            f.kind().file_name(),
+            f.bytes().len()
+        ));
+    }
+    if mostrar {
+        for f in set.files() {
+            out(&format!("{}:", f.kind().file_name()));
+            for o in f.options() {
+                let aviso = match o.state {
+                    djpro_pendrive::settings::OptionState::Known => "",
+                    djpro_pendrive::settings::OptionState::Unknown => "  (posição ainda sem nome)",
+                    djpro_pendrive::settings::OptionState::Odd => {
+                        "  (valor fora do padrão, sem nome)"
+                    }
+                };
+                out(&format!("  [{:>2}] {:#04x}{aviso}", o.offset, o.value));
+            }
+        }
+    }
+    for k in set.missing() {
+        out(&format!("ausente: {}", k.file_name()));
     }
     Ok(())
 }

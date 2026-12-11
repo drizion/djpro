@@ -104,6 +104,7 @@ fn pendrive(names: &[&str]) -> Mem {
         ],
         reserved_paths: Vec::new(),
         volume_root: None,
+        device_settings: None,
     })
     .unwrap();
     let mut mem = Mem::default();
@@ -305,6 +306,22 @@ fn controle_igual_nao_acusa_nada() {
     assert!(r.with_control);
     assert_eq!(r.stats.control_matched, 2);
     assert_eq!(r.warnings(), 0, "{}", r.render(None));
+}
+
+#[test]
+fn controle_sem_export_library_gera_aviso() {
+    let mem = pendrive(&["a.mp3"]);
+    let mut control = mem.clone();
+    control.0.remove(ONE_LIBRARY_PATH);
+    let r = validate(&mut mem.clone(), Some(&mut control));
+    assert!(
+        r.findings
+            .iter()
+            .any(|f| f.file == "controle:exportLibrary.db"),
+        "{}",
+        r.render(None)
+    );
+    assert!(r.is_ok(), "controle ausente não reprova");
 }
 
 #[test]

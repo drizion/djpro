@@ -53,6 +53,7 @@ fn montar(raiz: &Path) {
         }],
         reserved_paths: Vec::new(),
         volume_root: None,
+        device_settings: None,
     })
     .unwrap();
     for f in c.files {
