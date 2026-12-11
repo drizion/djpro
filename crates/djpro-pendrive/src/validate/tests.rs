@@ -308,6 +308,22 @@ fn controle_igual_nao_acusa_nada() {
 }
 
 #[test]
+fn controle_sem_export_library_gera_aviso() {
+    let mem = pendrive(&["a.mp3"]);
+    let mut control = mem.clone();
+    control.0.remove(ONE_LIBRARY_PATH);
+    let r = validate(&mut mem.clone(), Some(&mut control));
+    assert!(
+        r.findings
+            .iter()
+            .any(|f| f.file == "controle:exportLibrary.db"),
+        "{}",
+        r.render(None)
+    );
+    assert!(r.is_ok(), "controle ausente não reprova");
+}
+
+#[test]
 fn controle_com_secao_a_menos_gera_aviso() {
     let mem = pendrive(&["a.mp3"]);
     let mut control = mem.clone();
