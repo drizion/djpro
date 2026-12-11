@@ -56,11 +56,14 @@ export type KnownPendrive = {
   verified: boolean;
 };
 export type KeyImportPreview = { current: string | null; incoming: string; replaces: boolean };
+export type PartitionScheme = 'mbr' | 'gpt' | 'unknown';
 export type DriveStatus = 'djpro' | 'new' | 'refused';
 export type Drive = {
   mount: string;
   label: string;
   filesystem: string;
+  /** Tabela de partição: com `gpt` a UI avisa que aparelhos antigos podem não ler. */
+  partition: PartitionScheme;
   total: number;
   free: number;
   status: DriveStatus;
@@ -89,6 +92,7 @@ export type PlanSummary = {
   fits: boolean;
   backups: number;
   external_changes: boolean;
+  partition: PartitionScheme;
   rows: PlanRow[];
   more: number;
 };

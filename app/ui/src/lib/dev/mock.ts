@@ -53,10 +53,10 @@ const yesterday2210 = ((): string => {
 })();
 const noApply = { tracks: null, last_applied: null };
 const mockDrives: import('../ipc').Drive[] = [
-  { mount: 'E:/', label: 'DJPRO-SET', filesystem: 'exFAT', total: 59.6e9, free: 21.4e9, status: 'djpro', reason: null, created: '2026-12-06', tracks: 1020, last_applied: yesterday2210 },
-  { mount: 'F:/', label: 'NOVO', filesystem: 'exFAT', total: 28.8e9, free: 28.8e9, status: 'new', reason: null, created: null, ...noApply },
-  { mount: 'G:/', label: 'XDJ-BACKUP', filesystem: 'exFAT', total: 119e9, free: 40e9, status: 'refused', reason: 'pendrive-rekordbox-traces', created: null, ...noApply },
-  { mount: 'H:/', label: 'CARTÃO', filesystem: 'NTFS', total: 64e9, free: 30e9, status: 'refused', reason: 'pendrive-filesystem', created: null, ...noApply },
+  { mount: 'E:/', label: 'DJPRO-SET', filesystem: 'exFAT', partition: 'mbr', total: 59.6e9, free: 21.4e9, status: 'djpro', reason: null, created: '2026-12-06', tracks: 1020, last_applied: yesterday2210 },
+  { mount: 'F:/', label: 'NOVO', filesystem: 'exFAT', partition: 'gpt', total: 28.8e9, free: 28.8e9, status: 'new', reason: null, created: null, ...noApply },
+  { mount: 'G:/', label: 'XDJ-BACKUP', filesystem: 'exFAT', partition: 'unknown', total: 119e9, free: 40e9, status: 'refused', reason: 'pendrive-rekordbox-traces', created: null, ...noApply },
+  { mount: 'H:/', label: 'CARTÃO', filesystem: 'NTFS', partition: 'unknown', total: 64e9, free: 30e9, status: 'refused', reason: 'pendrive-filesystem', created: null, ...noApply },
 ];
 const params = new URLSearchParams(location.search);
 if (params.has('missing')) mockLibrary.seedMissing(Number(params.get('missing')) || 3);
@@ -188,6 +188,7 @@ async function fakePendrivePlan(): Promise<void> {
     fits: true,
     backups: mockBackups.length,
     external_changes: true,
+    partition: 'gpt',
     more: 361,
     rows: [
       { kind: 'conflict', path: 'Contents/Mau P/Drugs From Amsterdam (2).mp3', size: 14.2e6, wanted: 'Contents/Mau P/Drugs From Amsterdam.mp3' },
