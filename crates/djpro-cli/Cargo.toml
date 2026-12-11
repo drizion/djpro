@@ -17,6 +17,7 @@ djpro-scan.workspace = true
 djpro-device-import.workspace = true
 djpro-pendrive.workspace = true
 djpro-pendrive-guard.workspace = true
+djpro-prolink-settings.workspace = true
 djpro-analysis.workspace = true
 djpro-audio.workspace = true
 jiff.workspace = true

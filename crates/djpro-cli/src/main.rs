@@ -53,6 +53,32 @@ enum Command {
     },
     /// Detecta o tom de um arquivo de áudio (sem área de trabalho).
     Key { file: PathBuf },
+    /// Pro DJ Link, fase 4: monta o comando Load Settings (opções de player) a partir de um perfil
+    /// JSON e mostra o pacote. **Por padrão não envia nada.** Para enviar é preciso `--enviar` e
+    /// `--confirmo <player>` igual ao `--player`. Experimental, NÃO validado em aparelho
+    /// (`docs/PRO_DJ_LINK_LOAD_SETTINGS.md`).
+    ProlinkLoadSettings {
+        /// Perfil JSON com todas as opções (nome -> índice da escolha).
+        perfil: PathBuf,
+        /// Player que recebe (1 a 6).
+        #[arg(long)]
+        player: u8,
+        /// IP do player (só para enviar).
+        #[arg(long)]
+        ip: Option<std::net::Ipv4Addr>,
+        /// Número que o DJPro usa como remetente (não pode ser de um aparelho que já existe).
+        #[arg(long = "como", default_value_t = 5)]
+        como: u8,
+        /// Players já vistos na rede (separados por vírgula).
+        #[arg(long, value_delimiter = ',')]
+        ocupados: Vec<u8>,
+        /// Liga o envio de verdade.
+        #[arg(long)]
+        enviar: bool,
+        /// Confirma o player de destino (deve ser igual a `--player`).
+        #[arg(long)]
+        confirmo: Option<u8>,
+    },
     /// Mede loudness (LUFS, pico), energia 1–10 e o drop de um arquivo de áudio.
     Energy { file: PathBuf },
     /// Exporta metadados, cues, beatgrid e sugestões para um manifesto portátil (JSON).
@@ -173,6 +199,15 @@ fn main() -> Result<()> {
         Command::Scan { file } => scan(&file)?,
         Command::Bpm { file, min, max } => bpm(&file, min, max)?,
         Command::Key { file } => key(&file)?,
+        Command::ProlinkLoadSettings {
+            perfil,
+            player,
+            ip,
+            como,
+            ocupados,
+            enviar,
+            confirmo,
+        } => prolink_load_settings(&perfil, player, ip, como, &ocupados, enviar, confirmo)?,
         Command::Energy { file } => energy(&file)?,
         Command::PendriveImport {
             file,
@@ -265,6 +300,49 @@ fn bpm(file: &std::path::Path, min: f64, max: f64) -> Result<()> {
         r.first_beat_ms,
         r.phrase_start_ms
             .map_or("—".into(), |p| format!("{p:.0} ms"))
+    ));
+    Ok(())
+}
+
+fn prolink_load_settings(
+    perfil: &std::path::Path,
+    player: u8,
+    ip: Option<std::net::Ipv4Addr>,
+    como: u8,
+    ocupados: &[u8],
+    enviar: bool,
+    confirmo: Option<u8>,
+) -> Result<()> {
+    use djpro_prolink_settings::{PlayerSettings, SendPolicy, build, send};
+
+    let text =
+        std::fs::read_to_string(perfil).with_context(|| format!("lendo {}", perfil.display()))?;
+    let settings =
+        PlayerSettings::from_json(&text).map_err(|e| anyhow::anyhow!("{e} ({})", e.code()))?;
+    let packet = build(&settings, como, player, ocupados)
+        .map_err(|e| anyhow::anyhow!("{e} ({})", e.code()))?;
+    let hex = packet.iter().fold(String::new(), |mut acc, b| {
+        use std::fmt::Write;
+        let _ = write!(acc, "{b:02x}");
+        acc
+    });
+    out(&format!(
+        "Pacote Load Settings ({} bytes) para o player {player}:\n{hex}",
+        packet.len()
+    ));
+    if !enviar {
+        out("Nada foi enviado (prévia). Para enviar: --enviar --confirmo <player> --ip <IP>.");
+        return Ok(());
+    }
+    let ip = ip.context("faltou --ip para enviar")?;
+    let policy = SendPolicy {
+        enabled: true,
+        confirmed_player: confirmo,
+    };
+    send(policy, &settings, como, player, ip, ocupados)
+        .map_err(|e| anyhow::anyhow!("{e} ({})", e.code()))?;
+    out(&format!(
+        "Enviado ao player {player} em {ip}. Confira o display do aparelho."
     ));
     Ok(())
 }
