@@ -648,6 +648,8 @@ fn folder_item_counts<'a>(
     counts
 }
 
+// Monta a prévia inteira (catálogo → composição → plano → resumo); dividir espalharia o estado.
+#[allow(clippy::too_many_lines)]
 fn make_plan(
     app: &AppHandle,
     mount: &str,
