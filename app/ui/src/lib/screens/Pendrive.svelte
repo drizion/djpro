@@ -6,6 +6,7 @@
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
   import PendriveApply from '../components/PendriveApply.svelte';
+  import CompatMatrix from '../components/CompatMatrix.svelte';
   import { fmt, t, tError } from '../i18n';
   import { ipc, isIpcError, type Drive } from '../ipc';
   import { whenParts } from '../pendriveWhen';
@@ -125,6 +126,7 @@
       <Button kind="outline" onclick={() => (showReasons = false)}>{t('pd-reasons-close')}</Button>
     {:else}
       <p class="muted lead">{t('pd-intro')}</p>
+      <CompatMatrix />
       <div class="cols">
         <div class="list">
           <div class="listhead">

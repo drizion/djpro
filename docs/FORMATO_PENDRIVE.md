@@ -12,10 +12,14 @@ consulta.
 |---|---|
 | **Real** | Conferido contra uma exportação real do Rekordbox (cópia do pendrive do autor): o DJPro lê e remonta o arquivo **idêntico** ou com o mesmo conteúdo |
 | **Referência** | Vem de um projeto de referência; o DJPro implementa, mas não há arquivo real que confirme |
+| **Aparelho** | Conferido num CDJ/XDJ físico, com o modelo e o firmware registrados em [`MATRIZ_COMPATIBILIDADE.md`](MATRIZ_COMPATIBILIDADE.md). É o único nível que prova que "toca" |
 | **Desconhecido** | Campo copiado como está ou escrito com valor neutro; o significado não foi estabelecido |
 
-**Nenhum aparelho físico foi testado.** "Real" quer dizer "igual ao que o Rekordbox escreve", não
-"toca no CDJ".
+**Nenhum aparelho físico foi testado até 2026-12-11** (teste previsto para a semana de 2026-12-14),
+então nenhuma afirmação abaixo está no nível **Aparelho** ainda. "Real" quer dizer "igual ao que o
+Rekordbox escreve", não "toca no CDJ". Uma afirmação só sobe para **Aparelho** com uma linha na
+matriz de compatibilidade (modelo, firmware, data); resultado de aparelho vale só para o firmware
+registrado.
 
 ## Layout da pasta
 
