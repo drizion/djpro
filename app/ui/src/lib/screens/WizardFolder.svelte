@@ -2,6 +2,7 @@
 <script lang="ts">
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
+  import DeviceNotice from '../components/DeviceNotice.svelte';
   import Wizard from '../components/Wizard.svelte';
   import { fmt, t } from '../i18n';
   import { go } from '../stores/router.svelte';
@@ -15,6 +16,7 @@
   } from '../stores/workspace.svelte';
 
   const sources = $derived(workspace.current?.config.sources ?? []);
+  const folders = $derived(sources.map((_, i) => sourceAbsolute(i)));
   let dragging = $state(false);
 
   // Arrastar pasta do sistema: o Tauri entrega caminhos via evento da janela.
@@ -78,6 +80,8 @@
       <button class="add" onclick={addSourceFromDialog}>{t('folder-add-another')}</button>
     </section>
   {/if}
+
+  <DeviceNotice {folders} />
 
   {#if workspace.error}<p class="error" role="alert">{workspace.error}</p>{/if}
 

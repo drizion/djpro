@@ -354,6 +354,7 @@ Assistente em etapas, com barra de progresso no topo e ilustração grande em ca
 - Opção "Incluir subpastas" (ligada por padrão).
 - Possível adicionar mais de uma pasta.
 - Prévia rápida (antes do scan completo): contagem estimada de arquivos de áudio e tamanho total.
+- **Aviso de dispositivos.** Abaixo da lista de pastas, o DJPro mostra de quais dispositivos o projeto passa a depender (o disco de cada pasta) e marca os **removíveis** (pendrive, cartão, HD/SSD em USB). Havendo removível, avisa que sem ele ligado as faixas aparecem como ausentes (nada se perde) e sugere juntar as músicas num disco só ou, se já foram copiadas, religar pelo conteúdo (§7.8). O aviso aparece também ao adicionar uma pasta na Biblioteca, e só consulta a lista de discos do sistema: nenhum arquivo é lido.
 
 ### 6.4 Passo 3 — Escanear
 
@@ -529,6 +530,8 @@ A assinatura deve permitir **reencontrar arquivos perdidos ou movidos**. Isso se
    4. `file_hash`;
    5. `audio_hash` (o arquivo teve as tags editadas);
    6. `fingerprint` (o arquivo foi convertido ou trocado por outra qualidade). Nesse caso a faixa é religada à gravação e os cues são remapeados pelo deslocamento.
+
+   A camada 5 é a única que **decodifica** arquivos, então roda depois das baratas e só sobre o que elas não resolveram: faixas ausentes que já têm assinatura (`audio_hash`) contra os arquivos das pastas indicadas que ainda não pertencem a nenhuma faixa presente. Segue §13.5: arquivos em ordem de caminho, 1 leitor em HD/USB, arquivo inteiro para a memória, cálculo num pool limitado e andamento visível com cancelamento. Faixa sem assinatura não entra nessa camada. Mesmo áudio em mais de um arquivo (ou em mais de uma ausente) vira candidato ambíguo, que o DJ escolhe. Levar o projeto a outro computador com as músicas em outra pasta: apontar a pasta (ou "Mudou de lugar?") e "Procurar" religa tudo de uma vez, sem copiar, com prévia e Ctrl+Z.
 
    Cada candidato volta com o nível de confiança e o motivo. Correspondências exatas (camadas 1 a 5) podem ser aplicadas automaticamente. Correspondências por fingerprint pedem confirmação.
 4. **Índice reverso** em `quick_hash`, `file_hash`, `audio_hash` e nas fingerprints. Assim, varrer uma pasta grande para relocalizar é uma comparação rápida, e não uma busca por faixa.

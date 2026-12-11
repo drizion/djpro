@@ -36,6 +36,7 @@ let usage: 'unset' | 'on' | 'off' = 'unset';
 
 // Pendrive DJPro simulado: estado em memória (`/?mock`). A chave é fictícia.
 // `?pendrive` já liga o recurso experimental (útil para capturas de tela).
+let mockPickCount = 0;
 const mockExperimental: Record<string, boolean> = { pendrive: new URLSearchParams(location.search).has('pendrive') };
 let mockKey: string | null = null;
 const MOCK_KEY_TEXT = 'DJPRO-KEY-1:7f3a91c2e08b4d5a9c61f2b7a3d84e105f6c9b2a1d7e03c48b5f9a6d2e1c7b30:7f3a91c2';
@@ -371,8 +372,9 @@ export function installMockBackend(): void {
         case 'plugin:dialog|save':
           return 'D:/DJ/Sets 2026.djpro';
         case 'plugin:dialog|open':
+          // Cada escolha de pasta devolve a próxima: o disco do PC e depois um HD em USB.
           return (a.options as { directory?: boolean } | undefined)?.directory
-            ? 'D:/Musicas'
+            ? ['D:/Musicas', 'I:/Sets HD', 'I:/Promos'][mockPickCount++ % 3]
             : 'D:/DJ/Sets 2026.djpro';
         case 'workspace_create':
         case 'workspace_open':
@@ -605,7 +607,7 @@ export function installMockBackend(): void {
           return rows.map((row, i) => ({
             row,
             path: `${i === 3 ? 'F:/Backup' : 'D:/Musicas/Movidas'}/${row.rel_path.split('/').pop()}`,
-            level: i === 2 ? 'name-size' : 'quick-hash',
+            level: i === 2 ? 'name-size' : i === 1 ? 'audio-hash' : 'quick-hash',
             confidence: i === 2 ? 0.6 : 0.95,
             ambiguous: i === 2,
             exact: i < 2,
@@ -616,6 +618,18 @@ export function installMockBackend(): void {
           return mockLibrary.dismissMissing(a.ids as number[], Boolean(a.dismissed));
         case 'relocate_cancel':
           return null;
+        case 'project_devices': {
+          // Simulado: pastas em F:/I: (ou /media) são de pendrive/HD USB.
+          const removable = (f: string): boolean => /^[F-Z]:/i.test(f) || f.startsWith('/media');
+          const groups = new Map<string, string[]>();
+          for (const f of a.folders as string[]) {
+            const key = removable(f) ? f.slice(0, 3) : 'C:/';
+            groups.set(key, [...(groups.get(key) ?? []), f]);
+          }
+          return [...groups.entries()]
+            .map(([mount, folders]) => ({ mount, label: mount === 'C:/' ? 'Windows' : 'HD Toshiba', removable: mount !== 'C:/', folders }))
+            .sort((x, y) => Number(y.removable) - Number(x.removable));
+        }
         case 'relocate_apply': {
           const m = a.matches as [number, string][];
           const src = mockSources[0];

@@ -480,7 +480,25 @@ fn relink(file: &std::path::Path, roots: &[PathBuf], apply: bool) -> Result<()> 
         .iter()
         .map(|r| std::path::absolute(r).unwrap_or_else(|_| r.clone()))
         .collect();
-    let found = locate(&conn, None, &roots, &CancelToken::default())?;
+    let cancel = CancelToken::default();
+    let mut found = locate(&conn, None, &roots, &cancel)?;
+    // Camada do hash do áudio: um arquivo por vez, em ordem de caminho (spec §13.5).
+    let search = djpro_scan::relocate::audio_search(&conn, &found, &roots, &cancel)?;
+    if !search.is_empty() {
+        out(&format!(
+            "Conferindo o áudio de {} arquivos (pode demorar)…",
+            search.files.len()
+        ));
+        let hashed: Vec<(PathBuf, String)> = search
+            .files
+            .iter()
+            .filter_map(|p| {
+                let h = djpro_audio::verify_file(p, true).ok()?.audio_hash?;
+                Some((p.clone(), h))
+            })
+            .collect();
+        found.extend(djpro_scan::relocate::match_audio(&search.wanted, &hashed));
+    }
     out(&format!(
         "{missing} faixas ausentes · {} candidatos",
         found.len()
@@ -488,6 +506,7 @@ fn relink(file: &std::path::Path, roots: &[PathBuf], apply: bool) -> Result<()> 
     let level = |l: MatchLevel| match l {
         MatchLevel::RelPath => "caminho",
         MatchLevel::NameSize => "nome+tamanho",
+        MatchLevel::AudioHash => "hash do áudio",
         MatchLevel::QuickHash => "hash rápido",
         MatchLevel::FileHash => "hash completo",
     };
