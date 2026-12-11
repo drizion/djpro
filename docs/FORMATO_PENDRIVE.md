@@ -221,3 +221,18 @@ garante que hot cues A a H, cues de memória e loops voltam com o mesmo slot, po
 comentário. O que se perde no caminho: cores dos cues, hot cues I a P, ondas do Rekordbox (o DJPro
 gera as dele), grades de andamento variável (a exportação grava grade constante) e playlists
 inteligentes.
+
+## Pendrive de diagnóstico (`examples/pendrive_diagnostico`)
+
+Gera, para o teste em hardware (CDJ/XDJ), faixas de metrônomo de BPM e primeira batida conhecidos, uma por caso do checklist de compatibilidade (formatos, taxas, 24 bits EXTENSIBLE, nomes com acento/NFD/longos, grade em 350 ms, andamento variável, cues A–H/memória/laço, tons com bemol), mais um `RELATORIO.md` com hashes, a tabela "O que olhar" e a tabela em branco de resultado por aparelho e variante.
+
+```
+cargo run --release -p djpro-pendrive --example pendrive_diagnostico -- <saída> [--config <exportação real>] [--ffmpeg <caminho>] [--alterar ARQUIVO@DESLOCAMENTO=VALOR]
+```
+
+- Variante **A** (sempre): sem arquivos de configuração. **B** (`--config`): cópias idênticas de `DEVSETTING.DAT`, `MYSETTING*.DAT`, `DJMMYSETTING.DAT`, `PIONEER/USBANLZ/USBMNG.DAT` e da pasta `CDJ/`, Os arquivos que passam na conferência da #89 (`settings::SettingsFile::validate`) vão para `PIONEER/`; os recusados, `USBMNG.DAT` e `CDJ/` são copiados iguais onde estavam. **C**: a B com um byte de opção (`0x80`/`0x81`) do primeiro arquivo válido (`DEVSETTING.DAT` primeiro) trocado e o CRC16 recalculado com `settings::crc16_xmodem` (o `DJMMYSETTING.DAT` cobre cabeçalho+corpo, os outros só o corpo); o resultado é conferido de novo e, se nenhum arquivo for válido, a C não é gerada. Os bancos são compostos uma vez, então A, B e C têm `export.pdb`/`exportLibrary.db` idênticos.
+- WAV e AIFF são gravados direto; MP3, FLAC, AAC e ALAC usam o `ffmpeg` (sem ele, ficam de fora e o relatório diz quais).
+- **Para acrescentar um caso ou variante**, edite só `cases()` (uma linha `Case::new(...)`) ou a lista de variantes em `main`; o resto (análise, bancos, relatório) não muda.
+- O pendrive **não** leva o marcador `.djpro/`: o DJPro não o abre nem grava nele (spec §14.2.8). Só leitura da pasta de `--config`; nada é gravado fora da pasta de saída.
+- Evidência: o que o aparelho faz com cada variante **não foi verificado** (é o objetivo do teste). A origem dos arquivos de ajuste é a descrição de formato da comunidade (#89), sem código copiado.
+
