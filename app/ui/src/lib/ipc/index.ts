@@ -734,7 +734,9 @@ export type ConsolidateDone = {
 };
 export type SourceStatus = { id: number; root: string; reachable: boolean; tracks: number; missing: number };
 export type RemapPreview = { found: number; missing: number; mismatched: number };
-export type RelocateLevel = 'rel-path' | 'name-size' | 'quick-hash' | 'file-hash';
+export type RelocateLevel = 'rel-path' | 'name-size' | 'audio-hash' | 'quick-hash' | 'file-hash';
+/** Um disco do qual o projeto depende (issue #104). */
+export type ProjectDevice = { mount: string; label: string; removable: boolean; folders: string[] };
 export type RelocateCandidate = {
   row: TrackRow;
   path: string;
@@ -920,6 +922,8 @@ export const ipc = {
     invoke<ChangeResult>('relocate_remap_apply', { source, newRoot }),
   relocateSearch: (roots: string[]) => invoke<RelocateCandidate[]>('relocate_search', { roots }),
   relocateCancel: () => invoke<void>('relocate_cancel'),
+  /** Dispositivos de que as pastas dependem, com os removíveis marcados. */
+  projectDevices: (folders: string[]) => invoke<ProjectDevice[]>('project_devices', { folders }),
   relocateApply: (matches: [number, string][]) => invoke<RelinkResult>('relocate_apply', { matches }),
   missingDismiss: (ids: number[], dismissed: boolean) => invoke<ChangeResult>('missing_dismiss', { ids, dismissed }),
   similarTracks: (ids: number[], weights: SimilarWeights, limit = 10) =>
@@ -1092,6 +1096,11 @@ export const ipc = {
   trackWaveform: async (id: number): Promise<Waveform> =>
     parseWaveform(await invoke<ArrayBuffer>('track_waveform', { id })),
 };
+
+/** Andamento da busca de ausentes pelo hash do áudio. */
+export async function onRelocateProgress(handler: (p: JobProgress) => void): Promise<UnlistenFn> {
+  return listen<JobProgress>('relocate://progress', (e) => handler(e.payload));
+}
 
 /** Eventos do escaneamento. Devolve uma função que remove todos os ouvintes. */
 export async function onSignatureEvents(handlers: {

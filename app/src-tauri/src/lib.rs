@@ -13,6 +13,7 @@ mod consolidate;
 mod conversion;
 mod cues;
 mod device_import;
+mod devices;
 mod duplicates;
 mod duplicates_bulk;
 mod duplicates_convert;
@@ -165,6 +166,7 @@ pub fn run() {
             consolidate::consolidate_preview,
             consolidate::consolidate_start,
             consolidate::consolidate_cancel,
+            devices::project_devices,
             relocate::relocate_sources,
             relocate::relocate_remap_preview,
             relocate::relocate_remap_apply,

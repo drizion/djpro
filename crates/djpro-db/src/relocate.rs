@@ -36,12 +36,15 @@ pub struct MissingTrack {
     pub quick_hash: Option<String>,
     /// Hash de todos os bytes, se já foi calculado (duplicatas).
     pub file_hash: Option<String>,
+    /// Hash do áudio decodificado (assinatura, §7.4): reconhece a faixa mesmo com tags, capa ou
+    /// container diferentes.
+    pub audio_hash: Option<String>,
 }
 
 /// Faixas ausentes (`ids = None`: todas).
 pub fn missing_tracks(conn: &Connection, ids: Option<&[TrackId]>) -> Result<Vec<MissingTrack>> {
     let mut stmt = conn.prepare(
-        "SELECT t.id, t.source_id, t.rel_path, t.file_size, t.quick_hash, g.file_hash
+        "SELECT t.id, t.source_id, t.rel_path, t.file_size, t.quick_hash, g.file_hash, g.audio_hash
          FROM track t LEFT JOIN track_signature g ON g.track_id = t.id
          WHERE t.status = 'missing' AND t.source_id IS NOT NULL AND t.source_id NOT IN (SELECT id FROM source WHERE excluded = 1)
          ORDER BY t.id",
@@ -54,6 +57,7 @@ pub fn missing_tracks(conn: &Connection, ids: Option<&[TrackId]>) -> Result<Vec<
             file_size: r.get(3)?,
             quick_hash: r.get(4)?,
             file_hash: r.get(5)?,
+            audio_hash: r.get(6)?,
         })
     })?;
     let mut out = Vec::new();
@@ -62,6 +66,26 @@ pub fn missing_tracks(conn: &Connection, ids: Option<&[TrackId]>) -> Result<Vec<
         if ids.is_none_or(|ids| ids.contains(&row.id)) {
             out.push(row);
         }
+    }
+    Ok(out)
+}
+
+/// Caminhos (minúsculos, com `/`) de todas as faixas que **não** estão ausentes: esses arquivos
+/// já pertencem à biblioteca e não são candidatos a "arquivo da faixa ausente".
+pub fn present_paths(conn: &Connection) -> Result<std::collections::HashSet<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.root_path, t.rel_path FROM track t JOIN source s ON s.id = t.source_id
+         WHERE t.status != 'missing'",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut out = std::collections::HashSet::new();
+    for row in rows {
+        let (root, rel) = row?;
+        out.insert(norm(&format!(
+            "{}/{}",
+            root.trim_end_matches(['/', '\\']),
+            rel
+        )));
     }
     Ok(out)
 }

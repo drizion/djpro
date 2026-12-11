@@ -31,6 +31,19 @@ folder-audio-files = { $count ->
 }
 folder-subfolders = Subpastas
 folder-remove = Remover pasta
+devices-title = De onde vêm as suas músicas
+devices-explain = O projeto guarda onde cada música está, não a música. Estes são os dispositivos de que ele depende:
+devices-removable = Removível
+devices-fixed = Fixo
+devices-folders = { $count ->
+    [one] { $count } pasta
+   *[other] { $count } pastas
+}
+devices-warn = { $count ->
+    [one] Um dispositivo removível faz parte do projeto. Sem ele ligado, as faixas dele aparecem como ausentes (nada se perde: ao reconectar, tudo volta).
+   *[other] { $count } dispositivos removíveis fazem parte do projeto. Sem eles ligados, as faixas deles aparecem como ausentes (nada se perde: ao reconectar, tudo volta).
+}
+devices-tip = Para levar o projeto a outro computador, junte as músicas num disco só ou mantenha o dispositivo junto. Se as músicas já foram copiadas, o DJPro religa tudo pelo conteúdo, sem copiar de novo (Biblioteca › Ausentes › Reconectar).
 folder-scan = { $count ->
     [one] Escanear 1 pasta
    *[other] Escanear { $count } pastas
