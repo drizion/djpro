@@ -107,6 +107,7 @@ fn preview_then_apply_writes_only_the_library() {
                 },
                 waveforms: b.finish().unwrap(),
                 mp3_samples: None,
+                artwork: None,
             }
         })
         .collect();

@@ -70,15 +70,36 @@ fn track(id: u32, name: &str) -> ComposeTrack {
         },
         waveforms: b.finish().unwrap(),
         mp3_samples: Some(44100 * 3),
+        artwork: None,
     }
 }
 
 /// Monta um pendrive completo na memória, com áudios de mentira do tamanho declarado.
 fn pendrive(names: &[&str]) -> Mem {
+    pendrive_with(names, false)
+}
+
+#[allow(clippy::cast_possible_truncation)]
+/// Capa sintética (PNG 120×90) já reduzida como o app faz.
+fn cover() -> crate::artwork::ArtworkImages {
+    let img = image::RgbImage::from_fn(120, 90, |x, y| image::Rgb([x as u8, y as u8, 9]));
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    crate::artwork::render(&png).unwrap()
+}
+
+fn pendrive_with(names: &[&str], with_cover: bool) -> Mem {
+    let art = cover();
     let tracks: Vec<ComposeTrack> = names
         .iter()
         .zip(1_u32..)
-        .map(|(n, i)| track(i, n))
+        .map(|(n, i)| {
+            let mut t = track(i, n);
+            t.artwork = with_cover.then(|| art.clone());
+            t
+        })
         .collect();
     let ids = tracks.iter().map(|t| t.meta.id).collect();
     let composed = compose(&ComposeInput {
@@ -383,4 +404,30 @@ fn byte_alterado_no_cabecalho_do_anlz_sempre_aparece() {
         let r = run(&mem);
         assert!(!r.is_ok(), "byte {at} passou em silêncio");
     }
+}
+
+#[test]
+fn pendrive_com_capa_passa_e_sem_capa_tambem() {
+    let mem = pendrive_with(&["a.mp3", "b.mp3"], true);
+    assert!(mem.0.contains_key("PIONEER/Artwork/00001/a1.jpg"));
+    assert_clean(&run(&mem));
+    assert_clean(&run(&pendrive(&["a.mp3"])));
+}
+
+#[test]
+fn capa_faltando_ou_de_tamanho_errado_e_erro() {
+    let base = pendrive_with(&["a.mp3"], true);
+    let mut sem_media = base.clone();
+    sem_media.0.remove("PIONEER/Artwork/00001/a1_m.jpg");
+    assert!(!run(&sem_media).is_ok());
+    let mut trocada = base.clone();
+    let medio = trocada.0["PIONEER/Artwork/00001/a1_m.jpg"].clone();
+    trocada
+        .0
+        .insert("PIONEER/Artwork/00001/a1.jpg".into(), medio);
+    assert!(!run(&trocada).is_ok());
+    let mut lixo = base;
+    lixo.0
+        .insert("PIONEER/Artwork/00001/a1.jpg".into(), vec![1, 2, 3]);
+    assert!(!run(&lixo).is_ok());
 }

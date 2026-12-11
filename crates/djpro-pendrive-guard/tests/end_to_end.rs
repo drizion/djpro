@@ -39,6 +39,7 @@ fn track(id: u32, source: &Path) -> ComposeTrack {
         },
         waveforms: builder.finish().unwrap(),
         mp3_samples: None,
+        artwork: None,
     }
 }
 

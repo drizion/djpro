@@ -38,6 +38,7 @@ fn montar(raiz: &Path) {
         },
         waveforms: b.finish().unwrap(),
         mp3_samples: None,
+        artwork: None,
     };
     let c = compose(&ComposeInput {
         device_name: "DJPRO".into(),

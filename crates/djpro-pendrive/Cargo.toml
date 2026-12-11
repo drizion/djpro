@@ -17,6 +17,7 @@ sha2.workspace = true
 flate2.workspace = true
 getrandom.workspace = true
 rusqlite = { workspace = true, features = ["serialize"] }
+image.workspace = true
 
 [dev-dependencies]
 djpro-analysis = { path = "../djpro-analysis" }
