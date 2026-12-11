@@ -1317,6 +1317,85 @@ Só trocar o selo para **Disponível** quando **todos** forem verdadeiros:
 7. **O Pendrive DJPro novo** continua sendo criado do zero (§14.2.8): importar de um pendrive do Rekordbox **não** o torna um Pendrive DJPro.
 8. **Para sair do experimental**: conferência com pendrives reais do Rekordbox 6 e 7 (pdb e OneLibrary), ida e volta em CDJ/XDJ, e revisão deste texto.
 
+#### 14.2.10 Projeto no Pendrive DJPro (proposta, a validar em hardware)
+
+> **Estado: proposta de spec (issue #100).** Nada aqui está implementado nem validado em aparelho. Depende de §14.2.8 (Pendrive DJPro), §5 (área de trabalho), §7.8 (relocalização) e §13.5 (E/S em disco). Os pontos marcados **(decidido, rever)** foram fechados por inferência das preferências do DJ (estabilidade, não corromper arquivos, não duplicar músicas) e estão listados no PR para revisão.
+
+**Objetivo.** Hoje o `.djpro` mora no computador e o pendrive é só destino da exportação. O DJ quer **levar o projeto junto das músicas**: ligar o pendrive em outro computador e abrir o projeto direto dele, com os caminhos resolvidos, e sem que o pendrive tenha duas cópias das faixas (uma do DJPro, outra do Rekordbox).
+
+##### Os dois modos
+
+| | **Projeto local** (como hoje) | **Projeto no pendrive** (novo) |
+|---|---|---|
+| Arquivo `.djpro` | No computador, onde o DJ salvou | No Pendrive DJPro, dentro de `.djpro/` (ver "Onde fica") |
+| Músicas | Nas pastas de origem do computador | Em `Contents/` do próprio pendrive |
+| Caminhos das fontes | Relativos ao `.djpro`, com `absolute_hint` (§5.2) | **Sempre relativos ao `.djpro`**; sem `absolute_hint` de letra de unidade |
+| Cache (`library.db`, `artwork/`) | Ao lado do `.djpro` (`Nome.djpro.d/`) | **No computador**, na pasta de dados do DJPro, por id do pendrive (ver "Cache") |
+| Pode ser aberto | Em qualquer momento | Com o pendrive conectado |
+
+##### Onde fica o arquivo do projeto (decidido, rever)
+
+1. O arquivo é **`.djpro/projeto.djpro`**, dentro da pasta única do DJPro no pendrive. Motivo: a regra do §14.2.8 diz que o DJPro **não cria nenhuma outra pasta ou arquivo na raiz** além de `PIONEER` e `Contents`; criar um `Nome.djpro` solto na raiz a quebraria e poluiria o pendrive que o DJ leva aos aparelhos. A consequência é perder o duplo clique a partir da raiz: o DJPro oferece **Abrir projeto do pendrive**, que lista os pendrives conectados com projeto (ver "Abrir"). A alternativa de um `.djpro` visível na raiz fica registrada como decisão aberta no PR.
+2. Só pode existir projeto no pendrive num **Pendrive DJPro** (com marcador, §14.2.8). Pendrive que já passou pelo Rekordbox e não tem marcador **nunca** recebe projeto, nem por pedido do DJ.
+3. Há **um** projeto por pendrive. O nome vem do marcador e pode ser trocado; o arquivo mantém sempre o mesmo caminho.
+4. O arquivo segue o formato de §5 (TOML, `format_version`, gravação atômica, `.bak` na migração). Em disco de pendrive a gravação segue §14.2.8 item 6a (descarga do arquivo e da pasta antes e depois de renomear).
+
+##### Onde ficam as músicas e como convivem com o Rekordbox (decidido, rever)
+
+1. As faixas ficam **só em `Contents/`**, a pasta que os aparelhos e o Rekordbox já usam. O DJPro **não cria pasta própria de músicas** e **nunca guarda uma segunda cópia** das faixas dentro do pendrive. As duas pontas apontam para o mesmo arquivo: o `export.pdb`/`exportLibrary.db` gravados pelo DJPro (§14.2.8) referenciam `Contents/...` e o projeto referencia o mesmo `Contents/...`.
+2. A única fonte do projeto no pendrive é `path = "../Contents"` (relativo a `.djpro/`), `recursive = true`. O DJPro **não aceita** adicionar fonte fora do pendrive a um projeto no pendrive (o projeto deixaria de ser portátil); para isso, existe o projeto local.
+3. A estrutura abaixo de `Contents/` vem do modelo de pastas da exportação (§9.1), como em `Contents/Artista/faixa.mp3` (mesmo formato do `.djpro/trash/` do §14.2.8).
+4. **Sem duplicar:** ao levar faixa do computador para o pendrive, a faixa só é copiada se não houver uma idêntica em `Contents/` (mesma identidade: tamanho + `quick_hash`, depois `audio_hash`, §7.8). Se houver, o DJPro **liga** a faixa do projeto ao arquivo existente e não copia. O mesmo vale para faixas que o Rekordbox ou o próprio DJPro já trouxeram.
+5. **Nunca** escreve, apaga ou renomeia nada em `PIONEER/` por causa do projeto. Quem grava `PIONEER/` continua sendo só o fluxo "Aplicar no pendrive" (§14.2.8 item 4), com prévia, backup e confirmação.
+6. Gravar tags **nos áudios** do pendrive (§10.6) segue o mesmo fluxo: a edição fica no banco local e só vai ao arquivo em **Aplicar no pendrive**, com backup; nunca "ao salvar a célula".
+
+##### Cache no computador, não no pendrive (decidido, rever)
+
+`Nome.djpro.d/` (§5.1) cresce, é regravado a cada análise e faria o pendrive sofrer com escrita pequena e frequente (FAT32/exFAT, memória flash). Por isso, no projeto do pendrive o cache (`library.db`, `artwork/`) vive em `<dados do DJPro>/projetos-pendrive/<id do pendrive>/`, onde `<id>` é o id aleatório do `.djpro/pendrive.json`. Consequências:
+
+- Em outro computador o cache não existe: o DJPro faz o **escaneamento** do `Contents/` (leitura sequencial, §13.5) e reconstrói índice e análises. Análises que já estão gravadas no pendrive (grade, waveform e cues no formato do Rekordbox) serão aproveitadas quando o DJPro souber ler o que ele mesmo gravou; antes disso são refeitas.
+- O que **só** existe no cache (notas, gênero confirmado, histórico) **não viaja** com o pendrive neste PR. Levar isso junto é o **pacote portátil (#103)** e religar por assinatura é #104. A tela avisa isso ao abrir num computador novo ("este computador ainda não conhece este pendrive"), sem prometer o que não existe.
+- Apagar o cache nunca perde músicas nem o projeto.
+
+##### Abrir o projeto, mesmo com a letra da unidade diferente
+
+1. O caminho das fontes é resolvido **a partir da pasta do `.djpro`**, nunca de uma letra de unidade guardada. `E:\.djpro\projeto.djpro` e `F:\.djpro\projeto.djpro` resolvem `../Contents` para `E:\Contents` e `F:\Contents`, respectivamente. Os caminhos das faixas no banco são "raiz da fonte + caminho relativo" (§7.8, princípio 2), então trocar a raiz não toca nas faixas.
+2. **Áreas recentes** guarda o id do pendrive e o último ponto de montagem. Se o pendrive voltar com outra letra ou outro ponto, o DJPro o acha pelo id (lê o `.djpro/pendrive.json` dos volumes removíveis conectados) e abre o projeto sem pedir "Reconectar pastas".
+3. **Abrir projeto do pendrive** (tela inicial): lista os volumes removíveis conectados que têm `.djpro/projeto.djpro`. Leitura apenas dessa pasta; os outros volumes não são abertos.
+4. **Chave (decidido, rever):** abrir o projeto para **ver, ouvir e escanear** exige só que o `.djpro/pendrive.json` exista e seja do formato esperado, porque isso é leitura de arquivo criado pelo próprio DJPro e é o que permite abrir em outro computador (critério de aceite da #100). **Qualquer gravação no pendrive** (aplicar, mover para `.djpro/trash/`, converter) continua exigindo o HMAC válido (§14.2.8): sem a chave, o botão **Aplicar** fica desligado e a tela explica como importar a chave. A leitura não cria nem altera nada no pendrive (nem `.djpro/`).
+5. Pendrive sem marcador, com marcador ilegível ou de versão futura: o projeto **não abre**; a tela explica o motivo e não toca em nada.
+6. Se o pendrive tiver trava de escrita ou o sistema o montou somente leitura, o projeto abre **somente leitura** e avisa.
+7. Pendrive removido com o projeto aberto: o app congela as operações de escrita, avisa e não perde o cache; ao reconectar, retoma (reabre a leitura; nada gravado pela metade, §14.2.8 item 6a).
+
+##### Converter local ⇄ pendrive
+
+Sempre **copiando**, em prévia primeiro (princípio 2), como uma ação do histórico (`file_op`, desfazer manda as cópias para a lixeira) e **sem apagar o original**.
+
+- **Local → pendrive** ("Levar este projeto para o pendrive"): o DJ escolhe o Pendrive DJPro; a prévia mostra faixas a copiar, faixas que já existem em `Contents/` (não copiadas, item 4 acima), espaço necessário e livre, arquivos acima de 4 GB em FAT32 (que não são copiados e entram no relatório) e nomes inválidos para FAT/exFAT. Depois de confirmar, o DJPro copia as faixas (uma por vez, em ordem de caminho, §13.5; nome ocupado ganha ` (2)`; nunca sobrescreve), grava `.djpro/projeto.djpro` com as fontes relativas e deixa o projeto local intacto. Gravar `export.pdb`/`exportLibrary.db` **não** faz parte desta conversão: continua sendo "Aplicar no pendrive".
+- **Pendrive → local** ("Trazer este projeto para o computador"): o DJ escolhe a pasta de destino; o DJPro copia `Contents/` (mesmas regras), cria o `.djpro` local com as fontes relativas e `absolute_hint`, e **não altera o pendrive**.
+- Não existe "mover": converter nunca remove nada de nenhum dos lados.
+- **Quem junta dois projetos** (consolidar fontes e duplicatas) é a #102; **o pacote com notas e histórico** é a #103; **religar pela assinatura** é a #104. Esta seção define só o formato do projeto no pendrive e os caminhos.
+
+##### Interação com outros recursos
+
+- **Exportação "no lugar" (§9.4, PR #38):** num projeto de pendrive, o modo "apenas renomear no lugar" dentro de `Contents/` fica **desligado** por padrão (renomear arquivo que `export.pdb` referencia quebra a biblioteca do aparelho) e só vale por "Aplicar no pendrive", que também atualiza a biblioteca do dispositivo.
+- **Importar pendrive do Rekordbox (§14.2.9):** continua somente leitura e **não** transforma o pendrive de origem em projeto; importar traz as faixas para um projeto local, que depois pode ser levado para um Pendrive DJPro novo.
+- **Segurança (§14.2.1):** nada nesta seção abre, lê ou grava `master.db`, `ANLZ` ou `share` de uma biblioteca do Rekordbox do computador.
+
+##### Desempenho (§13.5)
+
+Pendrive conta como disco lento: escaneamento e cópia em **1 operação de E/S por vez**, em ordem de caminho, arquivo inteiro para a RAM antes de analisar; abrir o projeto lê só o `.djpro` (poucos KB) e o marcador, sem escanear; o escaneamento é sob demanda e incremental (tamanho + data, depois `quick_hash`). O benchmark `bench_analises`/`DJPRO_BENCH_DIR` cobre o escaneamento em pendrive real; não se declara ganho sem medição.
+
+##### Critérios por PR
+
+1. **Spec (este PR).** Seção §14.2.10 e decisões listadas.
+2. **Núcleo:** resolução de fontes relativa à pasta do `.djpro`; localização de volume por id do marcador; cache em `projetos-pendrive/<id>/`; abertura somente leitura sem chave; testes com pasta simulada trocando a "letra" (outro diretório raiz), pendrive sem marcador, marcador inválido, somente leitura e remoção no meio.
+3. **Abrir e criar na interface:** "Abrir projeto do pendrive", Áreas recentes por id, avisos de computador novo e de somente leitura (mock `/?mock&pendrive`), textos em `locales/*/*.ftl`.
+4. **Converter local ⇄ pendrive:** prévia, cópia sem duplicar, relatório (4 GB, nomes, espaço), histórico e desfazer; benchmark em disco lento.
+5. Cada PR informa o que **não foi validado em aparelho** e em Windows/macOS/Linux reais.
+
+**Em aberto.** Arquivo `.djpro` visível na raiz do pendrive (hoje: dentro de `.djpro/`); levar notas e histórico junto sem pacote (hoje: só o #103); como o app aproveita as análises que ele mesmo gravou no pendrive.
+
 ### 14.3 Demais softwares
 
 Exibidos na tela de integrações com selo **Em breve** (logo em cinza, cartão desabilitado, botão "Avise-me" opcional):
