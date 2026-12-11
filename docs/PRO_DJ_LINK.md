@@ -46,7 +46,19 @@ quarta é a única que **envia** algo a um aparelho.
 
 ## Fase 2 — faixa atual, BPM e posição
 
-*(PR empilhado na fase 1; esta seção é preenchida por ele.)*
+Estado ao vivo de cada deck (`djpro_prolink::live`), puro e testável, sem enviar nada:
+
+- por player: aparelho (nome, IP), faixa carregada (`rekordbox_id`, de qual player e slot), estado
+  (tocando, pausada, cue…), master, sync, canal aberto no mixer, BPM, pitch em %, batida no compasso
+  e duração.
+- **Posição**: o aparelho informa a posição só de vez em quando (CDJ-3000 e similares, pacote de
+  posição precisa). Entre dois pacotes o DJPro **estima**: última posição + tempo decorrido na
+  velocidade do pitch, parando na duração da faixa. Se o aparelho para de mandar estado por 5 s, o
+  deck vira `offline` e a posição congela. Trocar de faixa descarta posição e duração antigas.
+  Aparelhos que não mandam posição ficam sem ela (campo vazio, nunca inventado).
+- CLI: `djpro prolink-listen --live` imprime os decks a cada segundo em que algo mudou.
+- **Interface (tela dentro do app): fica para depois do teste em aparelho**, para não construir tela
+  sobre campos ainda não conferidos. O módulo já entrega o necessário para ela (`LiveState::decks`).
 
 ## Fase 3 — ligação com a biblioteca e histórico do set
 

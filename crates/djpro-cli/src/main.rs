@@ -65,6 +65,9 @@ enum Command {
         /// Segundos de som para a faixa contar como tocada.
         #[arg(long, default_value_t = 30)]
         min_audible: u64,
+        /// Mostra os decks ao vivo (faixa, BPM, posição), uma vez por segundo quando algo muda.
+        #[arg(long)]
+        live: bool,
     },
     /// Pro DJ Link, fase 4: monta o comando Load Settings (opções de player) a partir de um perfil
     /// JSON e mostra o pacote. **Por padrão não envia nada.** Para enviar é preciso `--enviar` e
@@ -238,7 +241,8 @@ fn main() -> Result<()> {
             seconds,
             out: out_file,
             min_audible,
-        } => prolink_listen(seconds, out_file.as_deref(), min_audible)?,
+            live,
+        } => prolink_listen(seconds, out_file.as_deref(), min_audible, live)?,
         Command::ProlinkLoadSettings {
             perfil,
             player,
@@ -359,8 +363,9 @@ fn prolink_listen(
     seconds: u64,
     out_file: Option<&std::path::Path>,
     min_audible: u64,
+    live: bool,
 ) -> Result<()> {
-    use djpro_prolink::{Packet, SetRecorder, listener::Listener};
+    use djpro_prolink::{LiveState, Packet, SetRecorder, listener::Listener};
     use std::io::Write;
     use std::time::{Duration, Instant};
 
@@ -370,6 +375,9 @@ fn prolink_listen(
         .transpose()?;
     let mut rec = SetRecorder::new(min_audible * 1000);
     let mut seen = std::collections::HashSet::new();
+    let mut state = LiveState::new();
+    let mut dirty = false;
+    let mut last_print = 0u64;
     let start = Instant::now();
     out("Escutando a rede dos players (somente leitura, nada é enviado)…");
     let mut emit = |t: &djpro_prolink::PlayedTrack| -> Result<()> {
@@ -388,6 +396,7 @@ fn prolink_listen(
     while start.elapsed() < Duration::from_secs(seconds) {
         let now_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
         for r in listener.poll() {
+            dirty |= state.apply(now_ms, &r.packet);
             match r.packet {
                 Packet::Announce(a) if seen.insert((a.player, a.ip)) => {
                     out(&format!(
@@ -403,11 +412,50 @@ fn prolink_listen(
                 _ => {}
             }
         }
+        if live && dirty && now_ms.saturating_sub(last_print) >= 1000 {
+            dirty = false;
+            last_print = now_ms;
+            for d in state.decks() {
+                out(&live_line(d, now_ms));
+            }
+        }
     }
     for t in &rec.close_all() {
         emit(t)?;
     }
     Ok(())
+}
+
+fn live_line(d: &djpro_prolink::Deck, now_ms: u64) -> String {
+    let mm_ss = |ms: u32| format!("{:02}:{:02}", ms / 60_000, ms / 1000 % 60);
+    let track = d.track.map_or_else(
+        || "sem faixa".to_owned(),
+        |t| format!("faixa {} (de P{})", t.rekordbox_id, t.source_player),
+    );
+    let bpm = d.bpm.map_or_else(
+        || "- BPM".to_owned(),
+        |b| format!("{b:.1} BPM ({:+.1}%)", d.pitch_percent),
+    );
+    let pos = d.position_ms(now_ms).map_or_else(String::new, |p| {
+        let len = d
+            .length_s
+            .map_or_else(String::new, |l| format!(" / {}", mm_ss(l * 1000)));
+        format!(" · {}{len}", mm_ss(p))
+    });
+    let flags: String = [
+        (d.master, " master"),
+        (d.sync, " sync"),
+        (d.on_air, " no ar"),
+    ]
+    .iter()
+    .filter(|(on, _)| *on)
+    .map(|(_, t)| *t)
+    .collect();
+    let off = if d.online(now_ms) { "" } else { " [offline]" };
+    format!(
+        "P{} {} · {track} · {:?} · {bpm}{pos}{flags}{off}",
+        d.player, d.name, d.state
+    )
 }
 
 fn prolink_load_settings(

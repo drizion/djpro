@@ -14,8 +14,10 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
 pub mod listener;
+pub mod live;
 pub mod packet;
 pub mod recorder;
 
+pub use live::{Deck, LiveState, TrackRef};
 pub use packet::{Announce, Packet, PlayState, Status, parse};
 pub use recorder::{PlayedTrack, SetRecorder};
