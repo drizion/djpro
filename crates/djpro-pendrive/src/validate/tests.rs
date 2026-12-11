@@ -104,6 +104,7 @@ fn pendrive(names: &[&str]) -> Mem {
         ],
         reserved_paths: Vec::new(),
         volume_root: None,
+        device_settings: None,
     })
     .unwrap();
     let mut mem = Mem::default();
@@ -308,6 +309,22 @@ fn controle_igual_nao_acusa_nada() {
 }
 
 #[test]
+fn controle_sem_export_library_gera_aviso() {
+    let mem = pendrive(&["a.mp3"]);
+    let mut control = mem.clone();
+    control.0.remove(ONE_LIBRARY_PATH);
+    let r = validate(&mut mem.clone(), Some(&mut control));
+    assert!(
+        r.findings
+            .iter()
+            .any(|f| f.file == "controle:exportLibrary.db"),
+        "{}",
+        r.render(None)
+    );
+    assert!(r.is_ok(), "controle ausente não reprova");
+}
+
+#[test]
 fn controle_com_secao_a_menos_gera_aviso() {
     let mem = pendrive(&["a.mp3"]);
     let mut control = mem.clone();
@@ -414,6 +431,7 @@ fn pendrive_with(t: ComposeTrack, options: &crate::compose::ComposeOptions) -> M
             playlists: Vec::new(),
             reserved_paths: Vec::new(),
             volume_root: None,
+            device_settings: None,
         },
         options,
     )

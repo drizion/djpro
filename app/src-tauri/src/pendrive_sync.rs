@@ -663,6 +663,7 @@ fn make_plan(
             playlists,
             reserved_paths,
             volume_root: std::fs::canonicalize(&vol.root).ok(),
+            device_settings: None,
         },
         &options,
     )

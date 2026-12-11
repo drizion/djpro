@@ -105,6 +105,7 @@ fn main() {
         }],
         reserved_paths: Vec::new(),
         volume_root: None,
+        device_settings: None,
     })
     .expect("compor");
 

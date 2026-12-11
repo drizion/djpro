@@ -21,6 +21,7 @@ use crate::anlz::BeatGrid;
 use crate::model::{BuildError, ExportLibrary, ExportPlaylist, ExportTrack};
 use crate::onelibrary::db::build_export_library;
 use crate::pdb::library::build_export_pdb;
+use crate::settings::DeviceSettings;
 use crate::structure::detect;
 use crate::waveform::Waveforms;
 
@@ -64,6 +65,8 @@ pub struct ComposeInput {
     /// está dentro dela **não é copiado**: os bancos apontam para onde ele está (caminho relativo à
     /// raiz). Veja [`in_place_path`] para o que impede isso. `None` copia tudo.
     pub volume_root: Option<PathBuf>,
+    /// Configurações do aparelho (já conferidas) a copiar sem alteração para `PIONEER/`.
+    pub device_settings: Option<DeviceSettings>,
 }
 
 /// Opções que não mudam o que é o pendrive, só o que vai nele.
@@ -146,6 +149,10 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
 }
 
 /// Como [`compose`], com [`ComposeOptions`].
+#[allow(
+    clippy::too_many_lines,
+    reason = "um laço único sobre as faixas e a montagem dos arquivos; dividir só espalharia o estado"
+)]
 pub fn compose_with(
     input: &ComposeInput,
     options: &ComposeOptions,
@@ -213,11 +220,7 @@ pub fn compose_with(
             waveforms: &t.waveforms,
             mp3_samples: t.mp3_samples,
         });
-        if let Some(p) = options.phrases
-            && let Some(structure) = detect(&t.waveforms.pwv7, &t.grid)
-        {
-            analysis = analysis.with_phrases(&structure, p.masked);
-        }
+        analysis = with_detected_phrases(analysis, t, options.phrases);
         for (ext, file) in [
             ("DAT", &analysis.dat),
             ("EXT", &analysis.ext),
@@ -249,6 +252,14 @@ pub fn compose_with(
         path: format!("{ROOT}/rekordbox/exportLibrary.db"),
         bytes: build_export_library(&library)?,
     });
+    if let Some(settings) = &input.device_settings {
+        for f in settings.files() {
+            files.push(ComposedFile {
+                path: format!("{ROOT}/{}", f.kind().file_name()),
+                bytes: f.bytes().to_vec(),
+            });
+        }
+    }
     Ok(Composed {
         files,
         audio_copies,
@@ -256,6 +267,18 @@ pub fn compose_with(
         renamed,
         in_place,
     })
+}
+
+/// Acrescenta as frases detectadas, se o recurso está ligado e há o que dizer da faixa.
+fn with_detected_phrases(
+    analysis: AnalysisFiles,
+    t: &ComposeTrack,
+    phrases: Option<PhraseOptions>,
+) -> AnalysisFiles {
+    match (phrases, detect(&t.waveforms.pwv7, &t.grid)) {
+        (Some(p), Some(structure)) => analysis.with_phrases(&structure, p.masked),
+        _ => analysis,
+    }
 }
 
 /// Maior caminho (em unidades UTF-16) que o DJPro aponta no lugar. O Rekordbox não documenta o
@@ -450,7 +473,32 @@ mod tests {
             }],
             reserved_paths: Vec::new(),
             volume_root: None,
+            device_settings: None,
         }
+    }
+
+    #[test]
+    fn configuracoes_do_aparelho_vao_para_pioneer_sem_alteracao() {
+        use crate::settings::{DeviceSettings, SettingsKind};
+        let bytes = crate::settings::tests::build(SettingsKind::MySetting, 0x81);
+        let mut input = input_with(vec![track(1, "Art", "/m/a.mp3")]);
+        input.device_settings = Some(
+            DeviceSettings::from_files(vec![("MYSETTING.DAT".into(), bytes.clone())]).unwrap(),
+        );
+        let composed = compose(&input).unwrap();
+        let f = composed
+            .files
+            .iter()
+            .find(|f| f.path == "PIONEER/MYSETTING.DAT")
+            .unwrap();
+        assert_eq!(f.bytes, bytes);
+        assert!(
+            compose(&input_with(vec![track(1, "Art", "/m/a.mp3")]))
+                .unwrap()
+                .files
+                .iter()
+                .all(|f| !f.path.ends_with("SETTING.DAT"))
+        );
     }
 
     #[test]

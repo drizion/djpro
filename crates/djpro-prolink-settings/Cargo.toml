@@ -1,0 +1,16 @@
+[package]
+name = "djpro-prolink-settings"
+description = "Pro DJ Link, fase 4 (docs/PRO_DJ_LINK.md): comando Load Settings. ÚNICO crate que envia pacote a aparelho; desligado por padrão."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
