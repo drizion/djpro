@@ -101,6 +101,7 @@ pub(crate) fn evaluate(specs: &[TrackSpec], fs: Option<Fs>) -> Vec<CompatReport>
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
