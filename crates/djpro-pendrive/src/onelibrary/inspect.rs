@@ -418,7 +418,7 @@ mod tests {
     fn mesmo_banco_nao_diverge() {
         let plain = build_plain_image(&library()).expect("monta");
         let p = profile_plain(&plain).expect("retrato");
-        assert!(compare(&p, &p).is_empty());
+        assert_eq!(compare(&p, &p).len(), 0);
     }
 
     #[test]
