@@ -7,10 +7,12 @@
 //! falhar, o backup é restaurado antes de devolver o erro. O DJPro **nunca apaga** arquivo do
 //! pendrive.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::durable;
 use crate::key::PendriveKey;
 use crate::marker::DJPRO_DIR;
 use crate::volume::{OpenError, open};
@@ -45,6 +47,8 @@ pub enum Phase {
     Analysis,
     /// Biblioteca (`export.pdb` e `exportLibrary.db`).
     Library,
+    /// Descarga das pastas e dos nomes para o dispositivo (`fsync`), antes de conferir.
+    Flush,
     /// Conferência do que foi gravado.
     Verify,
 }
@@ -59,6 +63,7 @@ impl Phase {
             Self::Audio => "audio",
             Self::Analysis => "analysis",
             Self::Library => "library",
+            Self::Flush => "flush",
             Self::Verify => "verify",
         }
     }
@@ -160,6 +165,10 @@ fn trash_dir(root: &Path, stamp: &str) -> PathBuf {
     root.join(DJPRO_DIR).join("trash").join(stamp)
 }
 
+fn tmp_dir_parent(root: &Path) -> PathBuf {
+    root.join(DJPRO_DIR)
+}
+
 fn tmp_dir(root: &Path) -> PathBuf {
     root.join(DJPRO_DIR).join("tmp")
 }
@@ -172,8 +181,29 @@ fn move_into_place(tmp: &Path, dest: &Path) -> std::io::Result<()> {
     std::fs::rename(tmp, dest)
 }
 
+/// Anota em `dirs` a pasta de `dest` e as de cima, até a raiz do pendrive: todas precisam ser
+/// descarregadas para os nomes novos estarem no dispositivo.
+fn note_dirs(root: &Path, dest: &Path, dirs: &mut BTreeSet<PathBuf>) {
+    for dir in dest.ancestors().skip(1) {
+        if !dir.starts_with(root) {
+            break;
+        }
+        dirs.insert(dir.to_path_buf());
+    }
+}
+
+/// Descarrega as pastas anotadas, as mais fundas primeiro.
+fn flush_dirs(dirs: &BTreeSet<PathBuf>, mut on_flushed: impl FnMut(usize)) -> std::io::Result<()> {
+    for (n, dir) in dirs.iter().rev().enumerate() {
+        durable::sync_dir(dir)?;
+        on_flushed(n + 1);
+    }
+    Ok(())
+}
+
 /// Move `from` para `to`, criando as pastas; não sobrescreve nada em `to`.
 fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    let from_dir = from.parent().map(Path::to_path_buf);
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -187,10 +217,24 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
         target = to.with_file_name(format!("{name}.{n}"));
         n += 1;
     }
-    std::fs::rename(from, target)
+    std::fs::rename(from, &target)?;
+    // Os dois nomes (o que saiu e o que entrou) precisam estar no dispositivo.
+    for dir in [from_dir.as_deref(), target.parent()].into_iter().flatten() {
+        durable::sync_dir(dir)?;
+    }
+    Ok(())
 }
 
+/// Cópia durável (arquivo descarregado), usada no que volta para o pendrive.
 fn copy_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    durable::copy_file(from, to)
+}
+
+/// Cópia comum, para o backup (fica no PC, não no pendrive).
+fn copy_backup_file(from: &Path, to: &Path) -> std::io::Result<()> {
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -296,7 +340,7 @@ fn write_backup(
     };
     report(0, 0);
     for (n, path) in record.replaced.iter().enumerate() {
-        copy_file(&root.join(path), &files.join(path))?;
+        copy_backup_file(&root.join(path), &files.join(path))?;
         bytes_done += std::fs::metadata(files.join(path)).map_or(0, |m| m.len());
         report(n + 1, bytes_done);
     }
@@ -319,6 +363,10 @@ fn run(
 ) -> std::io::Result<()> {
     let trash = trash_dir(root, stamp);
     let trash_total = plan.trash.len();
+    // Pastas que ganharam nomes novos e ainda precisam ser descarregadas.
+    let mut dirs: BTreeSet<PathBuf> = BTreeSet::new();
+    dirs.insert(tmp_dir(root));
+    dirs.insert(tmp_dir_parent(root));
     on_progress(Progress {
         phase: Phase::Trash,
         done: 0,
@@ -328,6 +376,7 @@ fn run(
     });
     for (n, path) in plan.trash.iter().enumerate() {
         move_file(&root.join(path), &trash.join(path))?;
+        note_dirs(root, &trash.join(path), &mut dirs);
         on_progress(Progress {
             phase: Phase::Trash,
             done: n + 1,
@@ -360,18 +409,48 @@ fn run(
         report(0, 0);
         for (n, (index, change)) in step.iter().enumerate() {
             let staged = tmp.join(index.to_string());
+            // O arquivo é descarregado inteiro **antes** de ganhar o nome definitivo.
             match &change.source {
-                Source::Bytes(bytes) => std::fs::write(&staged, bytes)?,
-                Source::File(from) => {
-                    std::fs::copy(from, &staged)?;
-                }
+                Source::Bytes(bytes) => durable::write_file(&staged, bytes)?,
+                Source::File(from) => durable::copy_file(from, &staged)?,
             }
-            move_into_place(&staged, &root.join(&change.path))?;
+            let dest = root.join(&change.path);
+            move_into_place(&staged, &dest)?;
+            note_dirs(root, &dest, &mut dirs);
             bytes_done += change.size;
             report(n + 1, bytes_done);
         }
     }
-    // Conferência: tudo que entrou está no pendrive com o tamanho esperado.
+    // Descarga das pastas: os nomes novos só valem depois de estarem no dispositivo.
+    let flush_total = dirs.len();
+    let flush = |done: usize| Progress {
+        phase: Phase::Flush,
+        done,
+        total: flush_total,
+        bytes_done: 0,
+        bytes_total: 0,
+    };
+    on_progress(flush(0));
+    flush_dirs(&dirs, |done| on_progress(flush(done)))?;
+    verify_written(root, plan, on_progress)?;
+    manifest::save(
+        root,
+        &Manifest {
+            files: plan.desired_sizes.clone(),
+        },
+    )?;
+    // Só o que este passo criou.
+    let _ = std::fs::remove_dir_all(&tmp);
+    durable::sync_dir(&tmp_dir_parent(root))?;
+    Ok(())
+}
+
+/// Conferência: tudo que entrou está no pendrive com o tamanho esperado.
+fn verify_written(
+    root: &Path,
+    plan: &Plan,
+    on_progress: &mut dyn FnMut(Progress),
+) -> std::io::Result<()> {
     on_progress(Progress {
         phase: Phase::Verify,
         done: 0,
@@ -397,14 +476,6 @@ fn run(
             bytes_total: plan.bytes_to_write,
         });
     }
-    manifest::save(
-        root,
-        &Manifest {
-            files: plan.desired_sizes.clone(),
-        },
-    )?;
-    // Só o que este passo criou.
-    let _ = std::fs::remove_dir_all(&tmp);
     Ok(())
 }
 
@@ -432,6 +503,8 @@ pub fn restore(root: &Path, key: &PendriveKey, backup_dir: &Path) -> Result<Stri
 
 fn restore_from(root: &Path, backup_dir: &Path, record: &BackupRecord) -> std::io::Result<String> {
     let undo = trash_dir(root, &format!("{}-undo", record.stamp));
+    let mut dirs: BTreeSet<PathBuf> = BTreeSet::new();
+    dirs.insert(tmp_dir_parent(root));
     for path in &record.added {
         let current = root.join(path);
         if std::fs::symlink_metadata(&current).is_ok() {
@@ -448,6 +521,7 @@ fn restore_from(root: &Path, backup_dir: &Path, record: &BackupRecord) -> std::i
             move_file(&dest, &undo.join(path))?;
         }
         move_into_place(&staged, &dest)?;
+        note_dirs(root, &dest, &mut dirs);
     }
     let trash = trash_dir(root, &record.stamp);
     for path in &record.trashed {
@@ -455,18 +529,20 @@ fn restore_from(root: &Path, backup_dir: &Path, record: &BackupRecord) -> std::i
         let dest = root.join(path);
         if moved.is_file() && std::fs::symlink_metadata(&dest).is_err() {
             move_file(&moved, &dest)?;
+            note_dirs(root, &dest, &mut dirs);
         }
     }
     if record.had_manifest {
-        std::fs::copy(
-            backup_dir.join(BACKUP_MANIFEST),
-            manifest::manifest_path(root),
+        copy_file(
+            &backup_dir.join(BACKUP_MANIFEST),
+            &manifest::manifest_path(root),
         )?;
     } else {
         // O pendrive ainda não tinha manifesto: o que existe agora é do DJPro desta aplicação.
         let _ = std::fs::remove_file(manifest::manifest_path(root));
     }
     let _ = std::fs::remove_dir_all(tmp_dir(root));
+    flush_dirs(&dirs, |_| {})?;
     manifest::fingerprint(root)
 }
 
@@ -827,6 +903,7 @@ mod tests {
                 Phase::Audio,
                 Phase::Analysis,
                 Phase::Library,
+                Phase::Flush,
                 Phase::Verify
             ]
         );
@@ -864,5 +941,51 @@ mod tests {
             manifest::load(pen.path()).is_err()
                 || manifest::load(pen.path()).unwrap().files.is_empty()
         );
+    }
+
+    #[test]
+    fn a_flush_failure_at_any_point_rolls_back_and_leaves_the_pendrive_as_it_was() {
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(src.path().join("a.mp3"), b"audio").unwrap();
+        let wanted = Desired {
+            files: desired(&[
+                ("PIONEER/rekordbox/export.pdb", b"db"),
+                ("PIONEER/USBANLZ/P001/00000001/ANLZ0000.DAT", b"dat"),
+            ])
+            .files,
+            copies: vec![DesiredCopy {
+                from: src.path().join("a.mp3"),
+                to: "Contents/A/a.mp3".into(),
+            }],
+        };
+        let mut failures = 0;
+        for n in 1..=40 {
+            let pen = prepared();
+            let backups = tempfile::tempdir().unwrap();
+            let before = manifest::fingerprint(pen.path()).unwrap();
+            let plan = make_plan(pen.path(), &wanted);
+            durable::fail_flush_at(Some(n));
+            let result = apply(pen.path(), &key(), &plan, &options("s1", backups.path()));
+            durable::fail_flush_at(None);
+            match result {
+                Ok(_) => {
+                    // Passou do último ponto de descarga: não há mais falhas a simular.
+                    assert!(pen.path().join("Contents/A/a.mp3").is_file());
+                    break;
+                }
+                Err(e) => {
+                    failures += 1;
+                    assert_eq!(e.code(), "pendrive-rolled-back", "falha na descarga {n}");
+                    assert_eq!(manifest::fingerprint(pen.path()).unwrap(), before, "{n}");
+                    assert!(!pen.path().join("Contents/A/a.mp3").exists(), "{n}");
+                    assert!(
+                        !pen.path().join("PIONEER/rekordbox/export.pdb").exists(),
+                        "{n}"
+                    );
+                }
+            }
+        }
+        // 3 arquivos descarregados + pastas: há bem mais que 3 pontos de falha.
+        assert!(failures >= 6, "só {failures} pontos de descarga");
     }
 }

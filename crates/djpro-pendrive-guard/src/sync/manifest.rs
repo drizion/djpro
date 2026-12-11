@@ -54,8 +54,12 @@ pub fn save(root: &Path, manifest: &Manifest) -> std::io::Result<()> {
     let tmp = path.with_extension("json.tmp");
     let json = serde_json::to_vec_pretty(manifest)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    std::fs::write(&tmp, json)?;
-    std::fs::rename(&tmp, &path)
+    crate::durable::write_file(&tmp, &json)?;
+    std::fs::rename(&tmp, &path)?;
+    if let Some(dir) = path.parent() {
+        crate::durable::sync_dir(dir)?;
+    }
+    Ok(())
 }
 
 /// Lista (caminho relativo, tamanho) de todos os arquivos sob `dir`, sem seguir vínculos.
