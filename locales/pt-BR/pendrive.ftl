@@ -254,6 +254,7 @@ erro-pendrive-rollback-failed = A gravação falhou e não foi possível voltar 
 erro-pendrive-trash-bad-item = Este item da lixeira não é válido.
 erro-pendrive-trash-missing = O arquivo não está mais na lixeira do pendrive.
 erro-pendrive-trash-occupied = Já existe um arquivo no lugar de origem. Nada foi sobrescrito.
+erro-pendrive-track-limit = O catálogo tem mais de 10.000 faixas, o limite do Pendrive DJPro. Acima disso o índice dos aparelhos (export.pdb) pode ficar inválido. Exporte uma seleção menor (por exemplo, por playlist) e tente de novo.
 erro-pendrive-compose =Não foi possível montar a biblioteca do pendrive.
 
 pda-ck-in-place = { $count } músicas já estão no pendrive e não serão copiadas

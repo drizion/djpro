@@ -495,6 +495,11 @@ fn collect_tracks(app: &AppHandle, cancel: &CancelToken) -> Result<Option<Collec
     let state = app.state::<AppState>();
     let rows = state.with_db(|c| export::tracks(c, None))?;
     let total = rows.len();
+    // Recusa antes da parte pesada (ler e analisar faixas): catálogo grande demais para o export.pdb.
+    if let Err(e) = djpro_pendrive::track_limit::check(total) {
+        tracing::warn!(error = %e, "prévia do pendrive recusada: faixas demais");
+        return Err(IpcError::new(e.code(), &e.to_string()));
+    }
     let cache_dir = guard(&state.workspace)
         .as_ref()
         .map(|w| w.cache_dir().join("pendrive-analise"));
