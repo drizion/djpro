@@ -48,8 +48,8 @@ arquivos da exportação real.
     hot cues A–C e todos os de memória; o `.EXT` guarda no formato antigo só os hot cues D–P (a
     segunda `PCOB` fica vazia) e, no estendido (`PCO2`), todos. A ordem dos hot cues na lista é a das
     linhas do banco do Rekordbox (nem por slot, nem por tempo): o DJPro mantém a ordem recebida.
-  - Fora do que o DJPro gera: `PQT2` (ausente em parte dos arquivos reais), `PSSI` (frases), `PVB2`,
-    `PVDI`. `PVBR` sai zerada (tabela de busca de MP3 VBR; como o Rekordbox grava sem quadros VBR).
+  - Fora do que o DJPro gera: `PQT2` (ausente em parte dos arquivos reais), `PVB2`, `PVDI`. `PSSI`
+    (frases) é opcional (veja abaixo). `PVBR` sai zerada (tabela de busca de MP3 VBR; como o Rekordbox grava sem quadros VBR).
 - Ondas (`waveform`): **Real, 99,5–100 % iguais ao Rekordbox byte a byte** em 8 faixas MP3 do
   mesmo áudio (pasta BERIMBAU de um pendrive real, comparadas com o ANLZ que o Rekordbox gravou):
   `PWV3` (altura 99,9–100 %, cor 99,9–100 %), `PWV5` 99,7–99,9 %, `PWV4` 99,8–99,9 %, `PWV6`/`PWV7`
@@ -65,6 +65,12 @@ arquivos da exportação real.
   seguem `ceil(n·taxa/150)`, igual ao `PWV5`, mesmo quando a taxa não divide por 150). A
   comparação byte a byte com uma exportação real do Rekordbox para WAV/FLAC/48/96 kHz está
   **pendente de dado real** (`ondas_reais.rs` já aceita qualquer extensão no manifesto).
+- `PSSI` (frases, módulo `phrases`): **Referência** (documentação pública; sem exemplo real aqui,
+  **não validado em aparelho**). Cabeçalho de 32 bytes (`len_entrada` 24, nº de entradas), 14 bytes
+  de corpo (`mood`, `end_beat`, `bank`) e entradas de 24 bytes. Tudo depois do nº de entradas vem
+  embaralhado (XOR com 19 bytes fixos + nº de entradas) nos arquivos do Rekordbox 6/7; o DJPro grava
+  embaralhado e lê as duas formas. Só humor alto (tipos 1 Intro, 2 Up, 3 Down, 5 Chorus, 6 Outro).
+  Vai no fim do `.EXT`, depois de `PWV4`. A ordem exata em relação a `PQT2` é desconhecida.
 - Grade de andamento fixo (`BeatGrid::constant`): **Real**. Reproduz 1588 grades reais de
   andamento fixo (instantes a ±2 ms, mesma numeração 1–4, mesma contagem salvo uma batida na
   ponta em 3 delas). O BPM gravado tem só duas casas; os instantes saem do BPM exato. A primeira

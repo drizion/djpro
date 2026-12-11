@@ -22,6 +22,7 @@ use crate::model::{BuildError, ExportLibrary, ExportPlaylist, ExportTrack};
 use crate::onelibrary::db::build_export_library;
 use crate::pdb::library::build_export_pdb;
 use crate::settings::DeviceSettings;
+use crate::structure::detect;
 use crate::waveform::Waveforms;
 
 /// Raiz dos arquivos do player no volume.
@@ -66,6 +67,28 @@ pub struct ComposeInput {
     pub volume_root: Option<PathBuf>,
     /// Configurações do aparelho (já conferidas) a copiar sem alteração para `PIONEER/`.
     pub device_settings: Option<DeviceSettings>,
+}
+
+/// Opções que não mudam o que é o pendrive, só o que vai nele.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ComposeOptions {
+    /// Grava as frases (`PSSI`) detectadas pela onda de cada faixa (spec §14.2.8, "Frases").
+    /// Desligado por padrão: ainda não foi validado em aparelho.
+    pub phrases: Option<PhraseOptions>,
+}
+
+/// Como gravar as frases.
+#[derive(Debug, Clone, Copy)]
+pub struct PhraseOptions {
+    /// Embaralha a seção como o Rekordbox 6/7 faz (padrão). `false` grava em claro, como o
+    /// Rekordbox 5; existe para o teste em aparelho comparar os dois.
+    pub masked: bool,
+}
+
+impl Default for PhraseOptions {
+    fn default() -> Self {
+        Self { masked: true }
+    }
 }
 
 /// Um arquivo a gravar, com os bytes prontos.
@@ -122,6 +145,18 @@ pub enum ComposeError {
 /// Se uma faixa não tem nome de arquivo ou se os bancos não puderem ser montados (ids repetidos,
 /// playlist citando faixa inexistente, data mal formada, tom desconhecido…).
 pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
+    compose_with(input, &ComposeOptions::default())
+}
+
+/// Como [`compose`], com [`ComposeOptions`].
+#[allow(
+    clippy::too_many_lines,
+    reason = "um laço único sobre as faixas e a montagem dos arquivos; dividir só espalharia o estado"
+)]
+pub fn compose_with(
+    input: &ComposeInput,
+    options: &ComposeOptions,
+) -> Result<Composed, ComposeError> {
     let reserved: BTreeSet<String> = input
         .reserved_paths
         .iter()
@@ -178,13 +213,14 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
         };
         let analyze_path = format!("{dir}/{stem}.DAT");
 
-        let analysis = AnalysisFiles::build(&TrackAnalysis {
+        let mut analysis = AnalysisFiles::build(&TrackAnalysis {
             audio_path: &audio_path,
             grid: &t.grid,
             cues: &t.meta.cues,
             waveforms: &t.waveforms,
             mp3_samples: t.mp3_samples,
         });
+        analysis = with_detected_phrases(analysis, t, options.phrases);
         for (ext, file) in [
             ("DAT", &analysis.dat),
             ("EXT", &analysis.ext),
@@ -231,6 +267,18 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
         renamed,
         in_place,
     })
+}
+
+/// Acrescenta as frases detectadas, se o recurso está ligado e há o que dizer da faixa.
+fn with_detected_phrases(
+    analysis: AnalysisFiles,
+    t: &ComposeTrack,
+    phrases: Option<PhraseOptions>,
+) -> AnalysisFiles {
+    match (phrases, detect(&t.waveforms.pwv7, &t.grid)) {
+        (Some(p), Some(structure)) => analysis.with_phrases(&structure, p.masked),
+        _ => analysis,
+    }
 }
 
 /// Maior caminho (em unidades UTF-16) que o DJPro aponta no lugar. O Rekordbox não documenta o

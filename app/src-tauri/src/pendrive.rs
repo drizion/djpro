@@ -23,10 +23,15 @@ use tauri::{AppHandle, Manager};
 
 use crate::{error::IpcError, pendrive_known as pd_known, usb_disk};
 
-/// Recursos experimentais que existem. `pendrive` e `device_library` fazem algo nesta versão;
-/// `master_db` aparece em Ajustes como "em breve" e não pode ser ligado.
-const KNOWN: [&str; 3] = ["pendrive", "device_library", "master_db"];
-const AVAILABLE: [&str; 2] = ["pendrive", "device_library"];
+/// Recursos experimentais que existem. `pendrive`, `device_library` e `pendrive_phrases` fazem algo
+/// nesta versão; `master_db` aparece em Ajustes como "em breve" e não pode ser ligado.
+const KNOWN: [&str; 4] = [
+    "pendrive",
+    "pendrive_phrases",
+    "device_library",
+    "master_db",
+];
+const AVAILABLE: [&str; 3] = ["pendrive", "pendrive_phrases", "device_library"];
 
 pub(crate) fn config_dir(app: &AppHandle) -> Result<PathBuf, IpcError> {
     app.path()
@@ -53,6 +58,11 @@ fn read_flags(app: &AppHandle) -> Flags {
 
 fn is_on(app: &AppHandle, id: &str) -> bool {
     AVAILABLE.contains(&id) && read_flags(app).0.get(id).copied().unwrap_or(false)
+}
+
+/// O recurso está ligado? (Sem erro: para opções que só mudam o que é gravado.)
+pub(crate) fn enabled(app: &AppHandle, id: &str) -> bool {
+    is_on(app, id)
 }
 
 pub(crate) fn require(app: &AppHandle, id: &str) -> Result<(), IpcError> {

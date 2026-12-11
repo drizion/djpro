@@ -176,6 +176,7 @@
               {/if}
             {/snippet}
             {#if item.id === 'pendrive'}<p class="where">{t('exp-pendrive-where')}</p>{/if}
+            {#if item.id === 'pendrive_phrases'}<p class="where">{t('exp-pendrive_phrases-where')}</p>{/if}
             {#if item.id === 'device_library'}<p class="where">{t('exp-device_library-where')}</p>{/if}
           </Card>
         </div>
@@ -255,7 +256,7 @@
 {/if}
 
 {#if part === 'features' && warning}
-  {@const w = warning === 'device_library' ? 'dl-warn' : 'pd-warn'}
+  {@const w = warning === 'device_library' ? 'dl-warn' : warning === 'pendrive_phrases' ? 'ph-warn' : 'pd-warn'}
   <div class="backdrop" role="presentation">
     <div class="dialog" role="dialog" aria-modal="true" aria-label={t(`${w}-title`)}>
       <header>

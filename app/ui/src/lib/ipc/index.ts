@@ -44,7 +44,7 @@ export type TelemetryState = { available: boolean; consent: 'unset' | 'on' | 'of
 /** Contagem anônima de uso (`src-tauri/src/usage.rs`): mesma forma da telemetria. */
 export type UsageState = TelemetryState;
 /** Recursos experimentais e Pendrive DJPro (`src-tauri/src/pendrive.rs`). */
-export type ExperimentalItem = { id: 'pendrive' | 'device_library' | 'master_db'; available: boolean; enabled: boolean };
+export type ExperimentalItem = { id: 'pendrive' | 'pendrive_phrases' | 'device_library' | 'master_db'; available: boolean; enabled: boolean };
 export type KeyStatus = { fingerprint: string | null; created: string | null; pendrives: number };
 /** Pendrive que a chave de hoje reconhece; `verified` só é verdadeiro com ele conectado e assinatura válida. */
 export type KnownPendrive = {

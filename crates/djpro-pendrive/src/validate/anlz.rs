@@ -20,6 +20,8 @@ impl Kind {
             ],
             Self::Ext => &[
                 b"PPTH", b"PWV3", b"PCOB", b"PCOB", b"PCO2", b"PCO2", b"PWV5", b"PWV4",
+                // Opcional: só existe se as frases foram gravadas (spec §14.2.8).
+                b"PSSI",
             ],
             Self::Ex2 => &[b"PPTH", b"PWV7", b"PWV6", b"PWVC"],
         }
@@ -75,6 +77,7 @@ fn expected_header(fourcc: &[u8; 4]) -> Option<usize> {
         b"PQTZ" | b"PCOB" | b"PWV3" | b"PWV4" | b"PWV5" | b"PWV7" => 24,
         b"PWAV" | b"PWV2" | b"PCO2" | b"PWV6" => 20,
         b"PWVC" => 14,
+        b"PSSI" => 32,
         _ => return None,
     })
 }
@@ -326,7 +329,53 @@ fn check_section(
         b"PWV6" => entries(be32(h, 0), be32(h, 4), 3, Some(1200), r),
         b"PCOB" => check_legacy_cues(file, kind, s, duration_ms, r),
         b"PCO2" => check_extended_cues(file, kind, s, duration_ms, r),
+        b"PSSI" => check_phrases(file, s, duration_ms, r),
         _ => {}
+    }
+}
+
+/// Frases (`PSSI`): a seção se lê (embaralhada ou não) e as frases são sensatas: índices de 1 em
+/// diante, batidas crescentes, todas antes do fim.
+fn check_phrases(file: &str, s: &Section, duration_ms: u64, r: &mut Report) {
+    let f = |what: &str| format!("seção PSSI · {what}");
+    let Ok(st) = crate::phrases::SongStructure::from_section(s) else {
+        r.error(
+            file,
+            f("conteúdo"),
+            "legível (cabeçalho, humor, entradas)",
+            "ilegível",
+        );
+        return;
+    };
+    if st.entries.is_empty() {
+        r.error(file, f("entradas"), "pelo menos uma frase", 0);
+    }
+    let mut prev = 0u16;
+    for (i, e) in st.entries.iter().enumerate() {
+        if usize::from(e.index) != i + 1 {
+            r.error(file, f("índice"), (i + 1).to_string(), e.index);
+        }
+        if e.beat == 0 || e.beat <= prev || e.beat >= st.end_beat {
+            r.error(
+                file,
+                f("batida"),
+                format!("de 1 até antes de {}, crescente (após {prev})", st.end_beat),
+                e.beat,
+            );
+        }
+        if !(1..=6).contains(&e.kind) || e.kind == 4 {
+            r.warn(file, f("tipo"), "1, 2, 3, 5 ou 6 (humor alto)", e.kind);
+        }
+        prev = e.beat;
+    }
+    // Mais batidas que a música comporta (a 300 BPM, uma a cada 200 ms) é sinal de grade errada.
+    if duration_ms > 0 && u64::from(st.end_beat) > duration_ms / 200 + 8 {
+        r.warn(
+            file,
+            f("fim"),
+            format!("até {} batidas", duration_ms / 200),
+            st.end_beat,
+        );
     }
 }
 
