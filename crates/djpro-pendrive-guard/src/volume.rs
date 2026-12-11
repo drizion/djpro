@@ -110,8 +110,10 @@ pub fn prepare(
     std::fs::create_dir(&dir)?;
     let write = || -> std::io::Result<()> {
         let tmp = dir.join(format!("{MARKER_FILE}.tmp"));
-        std::fs::write(&tmp, json.as_bytes())?;
-        std::fs::rename(&tmp, dir.join(MARKER_FILE))
+        crate::durable::write_file(&tmp, json.as_bytes())?;
+        std::fs::rename(&tmp, dir.join(MARKER_FILE))?;
+        crate::durable::sync_dir(&dir)?;
+        crate::durable::sync_dir(root)
     };
     if let Err(e) = write() {
         // Só o que acabamos de criar: a pasta nova e o temporário dela.

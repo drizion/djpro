@@ -35,7 +35,8 @@ let telemetry: 'unset' | 'on' | 'off' = 'unset';
 let usage: 'unset' | 'on' | 'off' = 'unset';
 
 // Pendrive DJPro simulado: estado em memória (`/?mock`). A chave é fictícia.
-const mockExperimental: Record<string, boolean> = { pendrive: false };
+// `?pendrive` já liga o recurso experimental (útil para capturas de tela).
+const mockExperimental: Record<string, boolean> = { pendrive: new URLSearchParams(location.search).has('pendrive') };
 let mockKey: string | null = null;
 const MOCK_KEY_TEXT = 'DJPRO-KEY-1:7f3a91c2e08b4d5a9c61f2b7a3d84e105f6c9b2a1d7e03c48b5f9a6d2e1c7b30:7f3a91c2';
 const mockKnown: import('../ipc').KnownPendrive[] = [
@@ -207,6 +208,9 @@ async function fakePendriveApply(): Promise<void> {
   }
   await step('analysis', 360, 360, 5e6, 5e6);
   await step('library', 2, 2, 3.2e6, 3.2e6);
+  await step('flush', 0, 41, 0, 0);
+  await wait(500);
+  await step('flush', 41, 41, 0, 0);
   await step('verify', 674, 674, 2.1e9, 2.1e9);
   await emit('pendrive://applied', { added: 312, replaced: 48, trashed: 7, bytes: 2.1e9, stamp: '2026-12-07T21-48-12', seconds: 192 });
 }
@@ -517,6 +521,14 @@ export function installMockBackend(): void {
         case 'pendrive_apply_start':
           void fakePendriveApply();
           return null;
+        case 'pendrive_eject': {
+          await new Promise((r) => setTimeout(r, 1200));
+          // `?eject=failed` e `?eject=unsupported` mostram os outros resultados.
+          const mode = new URLSearchParams(location.search).get('eject');
+          if (mode === 'failed') return { status: 'failed', detail: 'target is busy' };
+          if (mode === 'unsupported') return { status: 'unsupported', detail: '' };
+          return { status: 'ejected', detail: '' };
+        }
         case 'pendrive_cancel':
           return null;
         case 'pendrive_backups':

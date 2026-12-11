@@ -97,6 +97,7 @@ pub fn run() {
             pendrive_sync::pendrive_plan_start,
             pendrive_sync::pendrive_apply_start,
             pendrive_sync::pendrive_cancel,
+            pendrive_sync::pendrive_eject,
             pendrive_sync::pendrive_backups,
             pendrive_sync::pendrive_restore,
             pendrive_sync::pendrive_backup_delete,
