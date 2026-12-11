@@ -15,6 +15,7 @@ djpro-modules.workspace = true
 djpro-integrations.workspace = true
 djpro-scan.workspace = true
 djpro-device-import.workspace = true
+djpro-package.workspace = true
 djpro-pendrive.workspace = true
 djpro-pendrive-guard.workspace = true
 djpro-prolink.workspace = true

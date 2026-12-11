@@ -16,6 +16,8 @@ pub(crate) struct AppState {
     pub db: Mutex<Option<Connection>>,
     /// Escaneamento em andamento, se houver.
     pub scan: Mutex<Option<CancelToken>>,
+    /// Exportação ou importação de pacote portátil em andamento, se houver.
+    pub package: Mutex<Option<CancelToken>>,
     /// Cálculo de assinaturas em andamento, se houver.
     pub signature: Mutex<Option<CancelToken>>,
     /// Último resultado da busca de duplicatas e a chave do banco em que foi calculado
@@ -39,6 +41,8 @@ pub(crate) struct AppState {
     pub artwork: Mutex<Option<CancelToken>>,
     /// Busca de faixas ausentes em andamento, se houver.
     pub relocate: Mutex<Option<CancelToken>>,
+    /// Consolidação do projeto em andamento, se houver.
+    pub consolidate: Mutex<Option<CancelToken>>,
     /// Prévia/aplicação no Pendrive DJPro em andamento, se houver.
     pub pendrive: Mutex<Option<CancelToken>>,
     /// Última prévia pronta, esperando o DJ confirmar "Aplicar".

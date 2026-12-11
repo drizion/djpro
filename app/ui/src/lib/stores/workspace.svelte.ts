@@ -4,11 +4,12 @@
  */
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { ipc, isIpcError, type FolderPreview, type WorkspaceDto } from '../ipc';
-import { tError } from '../i18n';
+import { t, tError } from '../i18n';
 import { parseRecents, withRecent, withoutRecent, type Recent } from '../recents';
 import { clearDuplicatesCache } from './duplicatesCache';
 import { go } from './router.svelte';
 import { startScan } from './scan.svelte';
+import { toast } from './toast.svelte';
 
 export const workspace = $state<{
   current: WorkspaceDto | null;
@@ -119,5 +120,18 @@ export async function addFolderAndScan(): Promise<void> {
   let added = false;
   // Cada pasta vira uma fonte própria (aparece separada na lateral); um escaneamento só.
   for (const dir of dirs) added = (await run(() => ipc.workspaceAddSource(dir))) || added;
-  if (added) await startScan();
+  if (added) {
+    void warnRemovable(dirs);
+    await startScan();
+  }
+}
+
+/** Avisa quando uma pasta recém-adicionada está num dispositivo removível (issue #104). */
+async function warnRemovable(dirs: string[]): Promise<void> {
+  try {
+    const removable = (await ipc.projectDevices(dirs)).filter((d) => d.removable);
+    if (removable.length) toast(t('devices-warn', { count: removable.length }), 'info');
+  } catch {
+    // Só um aviso: sem ele a pasta entra do mesmo jeito.
+  }
 }
