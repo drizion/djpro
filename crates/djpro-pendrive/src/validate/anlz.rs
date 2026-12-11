@@ -342,7 +342,7 @@ fn check_grid(file: &str, s: &Section, duration_ms: u64, r: &mut Report) {
         return;
     }
     let (mut prev_ms, mut prev_num) = (0usize, 0usize);
-    for (i, b) in p.chunks_exact(8).enumerate() {
+    for (i, b) in p.as_chunks::<8>().0.iter().enumerate() {
         let (num, tempo, ms) = (be16(b, 0), be16(b, 2), be32(b, 4));
         let at = format!("seção PQTZ · batida {}", i + 1);
         if !(1..=4).contains(&num) {
