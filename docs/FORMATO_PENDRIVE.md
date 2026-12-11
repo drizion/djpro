@@ -82,7 +82,7 @@ longa (`0x40`) e UTF-16LE (`0x90`). Tabelas: 0 faixas, 1 gêneros, 2 artistas, 3
 - Tabelas de referência (colunas, categorias, ordenações) são geradas a partir do arquivo real.
 - Campos da faixa com significado **Desconhecido**: cadeias "1", "1" nas posições 2 e 3 e "ON" na 6
   (escritos como no arquivo real).
-- `exportExt.pdb` (My Tags) não é gerado.
+- `exportExt.pdb` (My Tags): `pdb::ext` sabe montar e ler de volta (tabelas 22 = tags, 23 = etiqueta ↔ faixa), mas **só quando a biblioteca tem My Tags** (`compose_with_my_tags`); o DJPro ainda não tem tags próprias, então o app não grava o arquivo. Tipos de página e layout das linhas são **hipótese**: sem `exportExt.pdb` real para conferir e **não validado em aparelho**.
 
 ## `exportLibrary.db` (`onelibrary`)
 
