@@ -85,6 +85,13 @@ enum Command {
         #[arg(long)]
         copy_new: bool,
     },
+    /// Confere os arquivos de configuração do aparelho (`MYSETTING.DAT`, `MYSETTING2.DAT`,
+    /// `DJMMYSETTING.DAT`, `DEVSETTING.DAT`) de uma exportação. Só lê: mostra o que passou
+    /// (cabeçalho, tamanho e CRC) e recusa o conjunto se um arquivo falhar.
+    DeviceSettings {
+        /// Raiz do pendrive (com `PIONEER/`) ou a própria pasta `PIONEER`.
+        pasta: PathBuf,
+    },
     /// Lista as fontes (pastas) da área de trabalho com seus números.
     Sources { file: PathBuf },
     /// Procura as faixas ausentes nas pastas indicadas e, com --apply, religa as que têm certeza.
@@ -158,6 +165,7 @@ fn main() -> Result<()> {
             apply,
             copy_new,
         } => pendrive_import(&file, &pendrive, overwrite, apply, copy_new)?,
+        Command::DeviceSettings { pasta } => device_settings(&pasta)?,
         Command::Sources { file } => sources(&file)?,
         Command::ExportManifest { file, out } => export_manifest(&file, &out)?,
         Command::ImportManifest {
@@ -338,6 +346,39 @@ fn import_manifest(
         out("Importado (desfazível pelo histórico).");
     } else {
         out("Nada foi gravado. Use --apply para importar.");
+    }
+    Ok(())
+}
+
+fn device_settings(pasta: &std::path::Path) -> Result<()> {
+    use djpro_pendrive::settings::{DeviceSettings, SettingsKind};
+    let base = std::fs::read_dir(pasta)?
+        .filter_map(Result::ok)
+        .find(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .eq_ignore_ascii_case("PIONEER")
+        })
+        .map_or_else(|| pasta.to_path_buf(), |e| e.path());
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(&base)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if SettingsKind::from_file_name(&name).is_some() {
+            files.push((name, std::fs::read(entry.path())?));
+        }
+    }
+    let set = DeviceSettings::from_files(files)
+        .map_err(|e| anyhow::anyhow!("conjunto recusado ({}): {e}", e.code()))?;
+    for f in set.files() {
+        out(&format!(
+            "OK {} ({} bytes, CRC conferido)",
+            f.kind().file_name(),
+            f.bytes().len()
+        ));
+    }
+    for k in set.missing() {
+        out(&format!("ausente: {}", k.file_name()));
     }
     Ok(())
 }
