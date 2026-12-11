@@ -5,6 +5,7 @@
 //! *qual* pendrive pode ser aberto (só o marcado como Pendrive DJPro) é regra de quem chama,
 //! nunca deste crate.
 //!
+//! - [`artwork`]: capas 80×80 e 240×240 em `PIONEER/Artwork/`.
 //! - [`anlz`]: arquivos de análise (`ANLZ0000.DAT/.EXT/.2EX`): moldura genérica que preserva
 //!   tudo que não conhece, lendo e remontando byte a byte.
 //! - [`onelibrary`]: `exportLibrary.db` (`SQLCipher`), o banco dos aparelhos novos.
@@ -22,6 +23,7 @@
 pub mod analysis;
 pub mod analysis_path;
 pub mod anlz;
+pub mod artwork;
 pub mod compose;
 pub mod cues;
 pub mod import_preview;

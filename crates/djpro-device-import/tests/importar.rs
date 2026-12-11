@@ -124,6 +124,7 @@ fn fixture() -> (tempfile::TempDir, rusqlite::Connection, std::path::PathBuf) {
                 },
                 waveforms: b.finish().unwrap(),
                 mp3_samples: None,
+                artwork: None,
             }
         })
         .collect();

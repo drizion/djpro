@@ -288,6 +288,16 @@ pub fn validate(vol: &mut dyn Volume, control: Option<&mut dyn Volume>) -> Repor
             .collect()
     };
 
+    // Capas citadas pelos bancos: cada uma precisa existir nos dois tamanhos (a falta de capa em
+    // si não é erro: faixa sem capa é válida).
+    if let Some(lib) = db.clone().or_else(|| {
+        pdb.as_ref()
+            .and_then(|p| p.library.as_ref())
+            .map(crate::pdb::library::ReadLibrary::to_export_library)
+    }) {
+        check_artwork(vol, &lib, &mut report);
+    }
+
     let mut anlz_by_track: BTreeMap<u32, anlz::TrackAnlz> = BTreeMap::new();
     for t in &targets {
         if let Some(a) = check_track_files(vol, t, &mut report) {
@@ -302,6 +312,44 @@ pub fn validate(vol: &mut dyn Volume, control: Option<&mut dyn Volume>) -> Repor
         control::check_reference_rules(p, &mut report);
     }
     report
+}
+
+/// Confere cada capa citada: `aN.jpg` 80×80 e `aN_m.jpg` 240×240, JPEG legível.
+fn check_artwork(vol: &mut dyn Volume, lib: &ExportLibrary, r: &mut Report) {
+    let paths: std::collections::BTreeSet<&str> = lib
+        .tracks
+        .iter()
+        .filter_map(|t| t.artwork_path.as_deref())
+        .collect();
+    for small in paths {
+        for (path, side) in [
+            (small.to_owned(), crate::artwork::SMALL_SIZE),
+            (
+                crate::artwork::medium_path(small),
+                crate::artwork::MEDIUM_SIZE,
+            ),
+        ] {
+            let rel = path.trim_start_matches('/');
+            let what = format!("JPEG {side}×{side}");
+            match vol.read(rel) {
+                Err(e) => r.error(rel, "capa", &what, e),
+                Ok(bytes) => {
+                    let found = image::ImageReader::new(std::io::Cursor::new(&bytes))
+                        .with_guessed_format()
+                        .ok()
+                        .filter(|rd| rd.format() == Some(image::ImageFormat::Jpeg))
+                        .and_then(|rd| rd.into_dimensions().ok());
+                    if found != Some((side, side)) {
+                        let got = found.map_or_else(
+                            || "não é JPEG legível".to_owned(),
+                            |(w, h)| format!("{w}×{h}"),
+                        );
+                        r.error(rel, "capa", &what, got);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Faixa a conferir nos arquivos do pendrive.

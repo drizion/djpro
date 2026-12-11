@@ -29,6 +29,7 @@ use djpro_core::{
 use djpro_db::{cues as db_cues, export, manual_playlists};
 use djpro_pendrive::{
     anlz::BeatGrid,
+    artwork::{self, ArtworkImages},
     compose::{AudioCopy, ComposeInput, ComposeTrack, ComposedFile, RenamedAudio, compose},
     cues::Cue as PdCue,
     model::{ExportTrack, KEYS},
@@ -322,6 +323,26 @@ fn grid_start(
     }
 }
 
+/// Capa embutida do arquivo, já nas duas miniaturas do pendrive. Sem capa, ou com uma imagem que
+/// não dá para usar, a faixa sai sem capa (continua válida); só a imagem ruim é registrada.
+fn cover_for(path: &Path) -> Option<ArtworkImages> {
+    let bytes = match djpro_tags::artwork::embedded(path) {
+        Ok(Some(b)) => b,
+        Ok(None) => return None,
+        Err(e) => {
+            tracing::info!(path = %path.display(), erro = %e, "capa ilegível: faixa sai sem capa");
+            return None;
+        }
+    };
+    match artwork::render(&bytes) {
+        Ok(a) => Some(a),
+        Err(e) => {
+            tracing::info!(path = %path.display(), erro = %e, "capa inutilizável: faixa sai sem capa");
+            None
+        }
+    }
+}
+
 /// Dados de áudio para profundidade e bitrate. Faixa sem perda e sem profundidade no
 /// catálogo (varrida antes de o DJPro guardá-la) tem o cabeçalho relido, que é barato.
 fn audio_props(row: &export::ExportRow, rate: u32, len: u64, duration_ms: u32) -> TrackAudio<'_> {
@@ -387,6 +408,7 @@ fn build_track(
         grid: BeatGrid::constant(bpm_value, first_beat, duration_ms),
         waveforms: a.waveforms,
         mp3_samples: a.mp3_samples,
+        artwork: cover_for(&row.path),
     };
     Some((track, cached))
 }

@@ -70,6 +70,7 @@ fn build_track(id: u32, path: &Path) -> ComposeTrack {
         grid,
         waveforms,
         mp3_samples: mp3::scan(&bytes).map(|i| i.total_samples()),
+        artwork: None,
     }
 }
 

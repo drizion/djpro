@@ -12,12 +12,13 @@
 //!   faixas caem na mesma pasta);
 //! - a lista de cópias de áudio para `Contents/<Artista>/<arquivo>`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use crate::analysis::{AnalysisFiles, TrackAnalysis};
 use crate::analysis_path::analysis_dir;
 use crate::anlz::BeatGrid;
+use crate::artwork::{ArtworkImages, medium_path, small_path};
 use crate::model::{BuildError, ExportLibrary, ExportPlaylist, ExportTrack};
 use crate::onelibrary::db::build_export_library;
 use crate::pdb::library::build_export_pdb;
@@ -44,6 +45,8 @@ pub struct ComposeTrack {
     pub waveforms: Waveforms,
     /// Total de amostras de um MP3 de taxa constante (veja [`crate::mp3`]).
     pub mp3_samples: Option<u32>,
+    /// Capa já reduzida (80×80 e 240×240); `None` = faixa sem capa (continua válida).
+    pub artwork: Option<ArtworkImages>,
 }
 
 /// Tudo que descreve o pendrive a compor.
@@ -93,6 +96,8 @@ pub struct Composed {
     /// Áudios que já estavam no pendrive e foram apenas apontados, sem cópia (relativos à raiz,
     /// com `/`, sem barra inicial).
     pub in_place: Vec<String>,
+    /// Quantas capas distintas foram gravadas (faixas com a mesma imagem dividem uma só).
+    pub artwork_count: usize,
 }
 
 /// Um áudio que ganhou outro nome por colidir com um arquivo que não é do DJPro.
@@ -131,6 +136,8 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
     let mut files = Vec::new();
     let mut audio_copies = Vec::new();
     let mut in_place = Vec::new();
+    // Capas já numeradas, pelo hash da imagem de entrada (uma por álbum, na prática).
+    let mut artworks: BTreeMap<[u8; 32], String> = BTreeMap::new();
 
     // Faixas que já estão no pendrive: o caminho é o de onde estão e vale para todas, então
     // entram primeiro e nenhuma cópia cai em cima delas.
@@ -195,6 +202,10 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
         let mut meta = t.meta.clone();
         meta.file_path = audio_path;
         meta.analyze_path = analyze_path;
+        meta.artwork_path = t
+            .artwork
+            .as_ref()
+            .map(|art| place_artwork(art, &mut artworks, &mut files));
         tracks.push(meta);
     }
 
@@ -219,7 +230,33 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
         library,
         renamed,
         in_place,
+        artwork_count: artworks.len(),
     })
+}
+
+/// Caminho da capa no pendrive. A primeira vez que uma imagem aparece, as duas miniaturas entram
+/// nos arquivos a gravar com o próximo número; as seguintes reaproveitam.
+fn place_artwork(
+    art: &ArtworkImages,
+    placed: &mut BTreeMap<[u8; 32], String>,
+    files: &mut Vec<ComposedFile>,
+) -> String {
+    let next = u32::try_from(placed.len() + 1).unwrap_or(u32::MAX);
+    placed
+        .entry(art.hash)
+        .or_insert_with(|| {
+            let path = small_path(next);
+            files.push(ComposedFile {
+                path: path.trim_start_matches('/').to_owned(),
+                bytes: art.small.clone(),
+            });
+            files.push(ComposedFile {
+                path: medium_path(&path).trim_start_matches('/').to_owned(),
+                bytes: art.medium.clone(),
+            });
+            path
+        })
+        .clone()
 }
 
 /// Maior caminho (em unidades UTF-16) que o DJPro aponta no lugar. O Rekordbox não documenta o
@@ -395,6 +432,7 @@ mod tests {
             },
             waveforms: waveforms(),
             mp3_samples: Some(44100 * 3),
+            artwork: None,
         }
     }
 
@@ -415,6 +453,70 @@ mod tests {
             reserved_paths: Vec::new(),
             volume_root: None,
         }
+    }
+
+    fn art(seed: u8) -> ArtworkImages {
+        ArtworkImages {
+            hash: [seed; 32],
+            small: vec![0xff, 0xd8, seed],
+            medium: vec![0xff, 0xd8, seed, seed],
+        }
+    }
+
+    #[test]
+    fn capa_dividida_por_hash_e_gravada_nos_dois_bancos() {
+        let mut a = track(1, "A", "/m/a.mp3");
+        let mut b = track(2, "A", "/m/b.mp3");
+        let mut c = track(3, "B", "/m/c.mp3");
+        let d = track(4, "B", "/m/d.mp3");
+        (a.artwork, b.artwork, c.artwork) = (Some(art(1)), Some(art(1)), Some(art(2)));
+        let out = compose(&input_with(vec![a, b, c, d])).unwrap();
+        assert_eq!(out.artwork_count, 2);
+        let paths: Vec<_> = out
+            .library
+            .tracks
+            .iter()
+            .map(|t| t.artwork_path.clone())
+            .collect();
+        assert_eq!(paths[0].as_deref(), Some("/PIONEER/Artwork/00001/a1.jpg"));
+        assert_eq!(paths[1], paths[0]);
+        assert_eq!(paths[2].as_deref(), Some("/PIONEER/Artwork/00001/a2.jpg"));
+        assert_eq!(paths[3], None, "faixa sem capa continua válida");
+        let file = |p: &str| {
+            out.files
+                .iter()
+                .find(|f| f.path == p)
+                .map(|f| f.bytes.clone())
+        };
+        assert_eq!(
+            file("PIONEER/Artwork/00001/a1.jpg"),
+            Some(vec![0xff, 0xd8, 1])
+        );
+        assert_eq!(
+            file("PIONEER/Artwork/00001/a1_m.jpg"),
+            Some(vec![0xff, 0xd8, 1, 1])
+        );
+        assert!(file("PIONEER/Artwork/00001/a2_m.jpg").is_some());
+        // Os dois bancos citam a capa (o do `export.pdb` e o do `exportLibrary.db`).
+        let pdb = out
+            .files
+            .iter()
+            .find(|f| f.path.ends_with("export.pdb"))
+            .unwrap();
+        let back = crate::pdb::library::read_export_pdb(&pdb.bytes)
+            .unwrap()
+            .to_export_library();
+        assert_eq!(
+            back.tracks[0].artwork_path.as_deref(),
+            Some("/PIONEER/Artwork/00001/a1.jpg")
+        );
+    }
+
+    #[test]
+    fn sem_nenhuma_capa_nao_cria_pasta_artwork() {
+        let out = compose(&input_with(vec![track(1, "A", "/m/a.mp3")])).unwrap();
+        assert_eq!(out.artwork_count, 0);
+        assert!(out.files.iter().all(|f| !f.path.contains("Artwork")));
     }
 
     #[test]
