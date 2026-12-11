@@ -85,6 +85,19 @@ enum Command {
         #[arg(long)]
         copy_new: bool,
     },
+    /// Valida um pendrive de forma estrita (somente leitura, spec §14.2.8): lê a biblioteca
+    /// como um aparelho leria e aponta cada divergência (arquivo, campo, esperado × encontrado).
+    /// Sai com erro se houver algum erro estrutural (avisos não reprovam).
+    PendriveValidate {
+        /// Raiz do pendrive (a pasta que tem `PIONEER` e `Contents`).
+        pendrive: PathBuf,
+        /// Raiz de um pendrive de controle exportado pelo Rekordbox com as mesmas faixas.
+        #[arg(long)]
+        controle: Option<PathBuf>,
+        /// Mostra todas as divergências (padrão: até 50 por gravidade).
+        #[arg(long)]
+        tudo: bool,
+    },
     /// Lista as fontes (pastas) da área de trabalho com seus números.
     Sources { file: PathBuf },
     /// Procura as faixas ausentes nas pastas indicadas e, com --apply, religa as que têm certeza.
@@ -158,6 +171,11 @@ fn main() -> Result<()> {
             apply,
             copy_new,
         } => pendrive_import(&file, &pendrive, overwrite, apply, copy_new)?,
+        Command::PendriveValidate {
+            pendrive,
+            controle,
+            tudo,
+        } => pendrive_validate(&pendrive, controle.as_deref(), tudo)?,
         Command::Sources { file } => sources(&file)?,
         Command::ExportManifest { file, out } => export_manifest(&file, &out)?,
         Command::ImportManifest {
@@ -340,6 +358,48 @@ fn import_manifest(
         out("Nada foi gravado. Use --apply para importar.");
     }
     Ok(())
+}
+
+/// Pendrive aberto só para leitura, visto como o `Volume` do validador.
+struct ReadOnlyVolume(djpro_pendrive_guard::RekordboxSource);
+
+impl djpro_pendrive::validate::Volume for ReadOnlyVolume {
+    fn read(&mut self, path: &str) -> std::io::Result<Vec<u8>> {
+        self.0.read(path).map_err(|e| match e {
+            djpro_pendrive_guard::ReadOnlyError::Io(io) => io,
+            other => std::io::Error::other(other.to_string()),
+        })
+    }
+
+    fn size(&mut self, path: &str) -> Option<u64> {
+        let full = self.0.resolve(path).ok()?;
+        std::fs::metadata(full).ok().map(|m| m.len())
+    }
+}
+
+fn pendrive_validate(
+    root: &std::path::Path,
+    control: Option<&std::path::Path>,
+    all: bool,
+) -> Result<()> {
+    let open = |p: &std::path::Path| {
+        djpro_pendrive_guard::open_readonly(p)
+            .map(ReadOnlyVolume)
+            .map_err(|e| anyhow::anyhow!("não abri {} ({}): {e}", p.display(), e.code()))
+    };
+    let mut vol = open(root)?;
+    let mut ctrl = control.map(open).transpose()?;
+    let report = djpro_pendrive::validate::validate(
+        &mut vol,
+        ctrl.as_mut()
+            .map(|c| c as &mut dyn djpro_pendrive::validate::Volume),
+    );
+    out(&report.render(if all { None } else { Some(50) }));
+    if report.is_ok() {
+        Ok(())
+    } else {
+        anyhow::bail!("o pendrive tem {} erro(s) estrutural(is)", report.errors())
+    }
 }
 
 fn pendrive_import(
