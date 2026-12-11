@@ -648,8 +648,27 @@ fn folder_item_counts<'a>(
     counts
 }
 
-// Monta a prévia inteira (catálogo → composição → plano → resumo); dividir espalharia o estado.
-#[allow(clippy::too_many_lines)]
+/// Playlists do pendrive: uma por pasta da biblioteca mais as manuais.
+fn build_playlists(
+    app: &AppHandle,
+    tracks: &[ComposeTrack],
+    rels: &[String],
+    db_ids: &[i64],
+) -> Result<Vec<djpro_pendrive::model::ExportPlaylist>, IpcError> {
+    let folder_tracks: Vec<FolderTrack<'_>> = tracks
+        .iter()
+        .zip(rels)
+        .map(|(t, rel_path)| FolderTrack {
+            id: t.meta.id,
+            rel_path,
+        })
+        .collect();
+    Ok(playlists::with_manual(
+        playlists::from_folders(ALL_PLAYLIST, &folder_tracks),
+        &manual_items(app, tracks, db_ids)?,
+    ))
+}
+
 fn make_plan(
     app: &AppHandle,
     mount: &str,
@@ -671,18 +690,7 @@ fn make_plan(
     else {
         return Ok(None);
     };
-    let folder_tracks: Vec<FolderTrack<'_>> = tracks
-        .iter()
-        .zip(&rels)
-        .map(|(t, rel_path)| FolderTrack {
-            id: t.meta.id,
-            rel_path,
-        })
-        .collect();
-    let playlists = playlists::with_manual(
-        playlists::from_folders(ALL_PLAYLIST, &folder_tracks),
-        &manual_items(app, &tracks, &db_ids)?,
-    );
+    let playlists = build_playlists(app, &tracks, &rels, &db_ids)?;
     // Arquivos do DJ em `Contents/`: nenhum áudio cai em cima deles (sufixo (2)).
     let reserved_paths = foreign_audio(&vol.root, &key).map_err(|e| plan_failed(&e))?;
     let track_count = tracks.len();
