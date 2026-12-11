@@ -171,6 +171,45 @@ impl SettingsFile {
         Ok(Self { kind, bytes })
     }
 
+    /// O corpo (as opções), sem cabeçalho nem rodapé.
+    #[must_use]
+    pub fn body(&self) -> &[u8] {
+        &self.bytes[HEADER_LEN..HEADER_LEN + self.kind.body_len()]
+    }
+
+    /// Cada byte do corpo como uma opção, com um aviso para o que não conhecemos.
+    ///
+    /// **Ainda sem nomes**: o que cada posição significa não foi conferido em aparelho, então nada
+    /// é traduzido para linguagem simples (inventar um nome seria pior que mostrar o byte). A
+    /// tabela [`KNOWN_FIELDS`] fica vazia até o teste de 14/12; o que não está nela vem como
+    /// [`OptionState::Unknown`] ou, se o valor foge do padrão `0x80`/`0x81`, [`OptionState::Odd`].
+    #[must_use]
+    pub fn options(&self) -> Vec<SettingOption> {
+        self.body()
+            .iter()
+            .enumerate()
+            .map(|(offset, &value)| {
+                let name = KNOWN_FIELDS
+                    .iter()
+                    .find(|(k, o, _)| *k == self.kind && *o == offset)
+                    .map(|(_, _, n)| *n);
+                let state = if name.is_some() {
+                    OptionState::Known
+                } else if value == 0 || value == 0x80 || value == 0x81 {
+                    OptionState::Unknown
+                } else {
+                    OptionState::Odd
+                };
+                SettingOption {
+                    offset,
+                    value,
+                    name,
+                    state,
+                }
+            })
+            .collect()
+    }
+
     #[must_use]
     pub const fn kind(&self) -> SettingsKind {
         self.kind
@@ -180,6 +219,31 @@ impl SettingsFile {
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
+}
+
+/// Posições conhecidas do corpo: `(arquivo, posição, chave de tradução)`. Vazia até o teste em
+/// hardware; ver [`SettingsFile::options`].
+pub const KNOWN_FIELDS: [(SettingsKind, usize, &str); 0] = [];
+
+/// Situação de uma opção na leitura.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionState {
+    /// Posição conhecida (tem nome).
+    Known,
+    /// Posição sem nome, mas com valor no padrão (`0`, `0x80` ou `0x81`).
+    Unknown,
+    /// Posição sem nome e valor fora do padrão: pede atenção.
+    Odd,
+}
+
+/// Uma opção (um byte do corpo) lida do arquivo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingOption {
+    /// Posição dentro do corpo.
+    pub offset: usize,
+    pub value: u8,
+    pub name: Option<&'static str>,
+    pub state: OptionState,
 }
 
 /// O conjunto de arquivos de uma exportação: pelo menos um, todos conferidos, sem repetição.
@@ -299,6 +363,21 @@ pub(crate) mod tests {
         // MYSETTING com o corpo de 32 bytes do DEVSETTING.
         let b = build(SettingsKind::DevSetting, 0x80);
         assert!(SettingsFile::validate(SettingsKind::MySetting, b).is_err());
+    }
+
+    #[test]
+    fn leitura_marca_o_que_nao_conhece() {
+        let mut b = build(SettingsKind::MySetting, 0x81);
+        b[HEADER_LEN + 3] = 0x55;
+        let crc = crc16_xmodem(&b[HEADER_LEN..b.len() - FOOTER_LEN]);
+        let n = b.len();
+        b[n - 4..n - 2].copy_from_slice(&crc.to_le_bytes());
+        let f = SettingsFile::validate(SettingsKind::MySetting, b).unwrap();
+        let o = f.options();
+        assert_eq!(o.len(), 40);
+        assert_eq!(o[0].state, OptionState::Unknown);
+        assert_eq!((o[3].value, o[3].state), (0x55, OptionState::Odd));
+        assert!(o.iter().all(|x| x.name.is_none()));
     }
 
     #[test]

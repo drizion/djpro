@@ -91,6 +91,9 @@ enum Command {
     DeviceSettings {
         /// Raiz do pendrive (com `PIONEER/`) ou a própria pasta `PIONEER`.
         pasta: PathBuf,
+        /// Mostra cada opção (posição e valor). Os nomes ainda não são conhecidos.
+        #[arg(long)]
+        mostrar: bool,
     },
     /// Valida um pendrive de forma estrita (somente leitura, spec §14.2.8): lê a biblioteca
     /// como um aparelho leria e aponta cada divergência (arquivo, campo, esperado × encontrado).
@@ -178,7 +181,7 @@ fn main() -> Result<()> {
             apply,
             copy_new,
         } => pendrive_import(&file, &pendrive, overwrite, apply, copy_new)?,
-        Command::DeviceSettings { pasta } => device_settings(&pasta)?,
+        Command::DeviceSettings { pasta, mostrar } => device_settings(&pasta, mostrar)?,
         Command::PendriveValidate {
             pendrive,
             controle,
@@ -368,7 +371,7 @@ fn import_manifest(
     Ok(())
 }
 
-fn device_settings(pasta: &std::path::Path) -> Result<()> {
+fn device_settings(pasta: &std::path::Path, mostrar: bool) -> Result<()> {
     use djpro_pendrive::settings::{DeviceSettings, SettingsKind};
     let base = std::fs::read_dir(pasta)?
         .filter_map(Result::ok)
@@ -394,6 +397,21 @@ fn device_settings(pasta: &std::path::Path) -> Result<()> {
             f.kind().file_name(),
             f.bytes().len()
         ));
+    }
+    if mostrar {
+        for f in set.files() {
+            out(&format!("{}:", f.kind().file_name()));
+            for o in f.options() {
+                let aviso = match o.state {
+                    djpro_pendrive::settings::OptionState::Known => "",
+                    djpro_pendrive::settings::OptionState::Unknown => "  (posição ainda sem nome)",
+                    djpro_pendrive::settings::OptionState::Odd => {
+                        "  (valor fora do padrão, sem nome)"
+                    }
+                };
+                out(&format!("  [{:>2}] {:#04x}{aviso}", o.offset, o.value));
+            }
+        }
     }
     for k in set.missing() {
         out(&format!("ausente: {}", k.file_name()));
