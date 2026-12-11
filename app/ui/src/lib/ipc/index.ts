@@ -93,8 +93,10 @@ export type PlanSummary = {
 export type PlanFailed = { code: string; detail: string; items: string[] };
 export type PendriveApplied = { added: number; replaced: number; trashed: number; bytes: number; stamp: string; seconds: number };
 /** Andamento de uma etapa da aplicação (`pendrive://apply-progress`). */
-export type ApplyStep = 'backup' | 'trash' | 'audio' | 'analysis' | 'library' | 'verify';
+export type ApplyStep = 'backup' | 'trash' | 'audio' | 'analysis' | 'library' | 'flush' | 'verify';
 export type ApplyProgress = { phase: ApplyStep; done: number; total: number; bytes_done: number; bytes_total: number };
+/** Resultado do pedido de ejeção: só `ejected` autoriza "pode retirar". */
+export type EjectResult = { status: 'ejected' | 'unsupported' | 'failed'; detail: string };
 export type PendriveBackup = { stamp: string; bytes: number; items: number; excess: boolean };
 export type TrashItem = { stamp: string; path: string; size: number };
 export type IntegrationDto = { id: string; name: string; available: boolean };
@@ -785,6 +787,7 @@ export const ipc = {
   pendriveApplyStart: () => invoke<void>('pendrive_apply_start'),
   pendriveCancel: () => invoke<void>('pendrive_cancel'),
   pendriveBackups: (mount: string) => invoke<PendriveBackup[]>('pendrive_backups', { mount }),
+  pendriveEject: (mount: string) => invoke<EjectResult>('pendrive_eject', { mount }),
   pendriveRestore: (mount: string, stamp: string) => invoke<void>('pendrive_restore', { mount, stamp }),
   pendriveBackupDelete: (mount: string, stamp: string) => invoke<void>('pendrive_backup_delete', { mount, stamp }),
   pendriveTrashList: (mount: string) => invoke<TrashItem[]>('pendrive_trash_list', { mount }),

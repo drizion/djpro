@@ -834,6 +834,35 @@ pub(crate) fn pendrive_apply_start(app: AppHandle, state: State<'_, AppState>) -
     })
 }
 
+/// Resultado do pedido de ejeção (`status`: `ejected`, `unsupported` ou `failed`).
+#[derive(Debug, Serialize)]
+pub(crate) struct EjectDto {
+    status: &'static str,
+    detail: String,
+}
+
+/// Ejeção segura, depois de a gravação estar descarregada: pede ao sistema para desmontar o
+/// volume. Só `ejected` autoriza a UI a dizer "pode retirar".
+#[tauri::command]
+pub(crate) async fn pendrive_eject(app: AppHandle, mount: String) -> IpcResult<EjectDto> {
+    require(&app, "pendrive")?;
+    let vol = find_removable(&mount)?;
+    let outcome =
+        tauri::async_runtime::spawn_blocking(move || djpro_pendrive_guard::eject(&vol.root))
+            .await
+            .map_err(|e| IpcError::new("io", &e.to_string()))?;
+    if let djpro_pendrive_guard::EjectOutcome::Failed(reason) = &outcome {
+        tracing::warn!(%reason, "o sistema não ejetou o pendrive");
+    }
+    Ok(EjectDto {
+        status: outcome.code(),
+        detail: match outcome {
+            djpro_pendrive_guard::EjectOutcome::Failed(reason) => reason,
+            _ => String::new(),
+        },
+    })
+}
+
 fn pendrive_identity(
     app: &AppHandle,
     mount: &str,
