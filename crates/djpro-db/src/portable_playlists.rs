@@ -39,6 +39,7 @@ pub struct Item {
 
 /// Lê as playlists. `entry_of` liga o id local de uma faixa ao índice da entrada do manifesto;
 /// faixas sem entrada (sem assinatura) ficam de fora.
+#[allow(clippy::implicit_hasher)]
 pub fn export(conn: &Connection, entry_of: &HashMap<TrackId, usize>) -> Result<Vec<Item>> {
     let all = manual_playlists::list(conn)?;
     let mut items: Vec<Item> = Vec::new();
@@ -116,6 +117,7 @@ fn existing(
 }
 
 /// Recria as playlists. `track_of` liga o índice da entrada do manifesto à faixa local.
+#[allow(clippy::implicit_hasher)]
 pub fn import(
     conn: &mut Connection,
     items: &[Item],
@@ -168,6 +170,7 @@ pub fn import(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

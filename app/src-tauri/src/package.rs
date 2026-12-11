@@ -86,7 +86,7 @@ pub(crate) fn package_inspect(path: PathBuf) -> IpcResult<Header> {
     Ok(Package::open(&path)?.header)
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum PackageDone {
     Exported {

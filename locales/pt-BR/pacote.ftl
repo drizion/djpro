@@ -13,14 +13,20 @@ pkg-fat32 = Passa de 4 GB: o pacote não cabe num pendrive FAT32. Grave num disc
 pkg-nosig-light = { $count } faixas ainda não têm assinatura e ficarão de fora do pacote leve. Deixe o app calcular as assinaturas e crie o pacote de novo.
 pkg-nosig-full = { $count } faixas ainda não têm assinatura: vão com a música e serão reconhecidas pelo arquivo.
 pkg-export-button = Escolher onde salvar…
-pkg-exported-full = Pacote criado. As músicas ESTÃO incluídas: { $files } arquivos ({ $size }).
+pkg-exported-full = Pacote criado. As músicas ESTÃO incluídas: { $files ->
+    [one] 1 arquivo
+   *[other] { $files } arquivos
+} ({ $size }).
 pkg-exported-light = Pacote criado. As músicas NÃO estão incluídas: só as análises de { $tracks } faixas.
 pkg-unreadable = { $count } músicas não puderam ser lidas e ficaram fora do pacote.
 pkg-import = Abrir um pacote
 pkg-import-hint = Mostra o que há no pacote antes de copiar qualquer coisa.
 pkg-import-choose = Escolher pacote…
 pkg-summary = Pacote de “{ $name }”: { $tracks } faixas e { $playlists } playlists.
-pkg-has-music = As músicas ESTÃO incluídas: { $files } arquivos ({ $size }).
+pkg-has-music = As músicas ESTÃO incluídas: { $files ->
+    [one] 1 arquivo
+   *[other] { $files } arquivos
+} ({ $size }).
 pkg-no-music = As músicas NÃO estão incluídas. Escolha a pasta onde elas estão neste computador; as faixas são reconhecidas pela assinatura do áudio.
 pkg-folder-full = Pasta onde copiar as músicas
 pkg-folder-light = Pasta onde as músicas já estão

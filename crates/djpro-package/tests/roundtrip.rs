@@ -1,5 +1,7 @@
 //! Ida e volta do pacote com arquivos e banco reais em pasta temporária.
 
+#![allow(clippy::unwrap_used, clippy::many_single_char_names)]
+
 use std::path::Path;
 
 use djpro_core::{

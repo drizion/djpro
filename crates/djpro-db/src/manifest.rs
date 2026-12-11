@@ -704,6 +704,40 @@ pub fn fingerprint_hex(fp: &[u32]) -> String {
     to_hex(&encode_fp(fp))
 }
 
+/// Casa entradas do manifesto com faixas **pelo caminho** em que o arquivo foi colocado (usado
+/// depois de extrair as músicas de um pacote: cada arquivo é a cópia exata da entrada, então não
+/// precisa decodificar nada para reconhecer). Caminhos fora das pastas da biblioteca ou ainda não
+/// escaneados ficam de fora.
+///
+/// # Errors
+/// Falha de banco.
+pub fn match_by_paths(
+    conn: &Connection,
+    placed: &[(usize, std::path::PathBuf)],
+) -> Result<Vec<Match>> {
+    let mut out = Vec::new();
+    for (entry, path) in placed {
+        let Some((source_id, rel)) = crate::relocate::source_of(conn, path)? else {
+            continue;
+        };
+        let id: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM track WHERE source_id = ?1 AND rel_path = ?2 AND status = 'ok'",
+                params![source_id, rel],
+                |r| r.get(0),
+            )
+            .ok();
+        if let Some(id) = id {
+            out.push(Match {
+                entry: *entry,
+                track: TrackId(id),
+                level: Level::FileHash,
+            });
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -944,38 +978,4 @@ mod tests {
             .is_err()
         );
     }
-}
-
-/// Casa entradas do manifesto com faixas **pelo caminho** em que o arquivo foi colocado (usado
-/// depois de extrair as músicas de um pacote: cada arquivo é a cópia exata da entrada, então não
-/// precisa decodificar nada para reconhecer). Caminhos fora das pastas da biblioteca ou ainda não
-/// escaneados ficam de fora.
-///
-/// # Errors
-/// Falha de banco.
-pub fn match_by_paths(
-    conn: &Connection,
-    placed: &[(usize, std::path::PathBuf)],
-) -> Result<Vec<Match>> {
-    let mut out = Vec::new();
-    for (entry, path) in placed {
-        let Some((source_id, rel)) = crate::relocate::source_of(conn, path)? else {
-            continue;
-        };
-        let id: Option<i64> = conn
-            .query_row(
-                "SELECT id FROM track WHERE source_id = ?1 AND rel_path = ?2 AND status = 'ok'",
-                params![source_id, rel],
-                |r| r.get(0),
-            )
-            .ok();
-        if let Some(id) = id {
-            out.push(Match {
-                entry: *entry,
-                track: TrackId(id),
-                level: Level::FileHash,
-            });
-        }
-    }
-    Ok(out)
 }
