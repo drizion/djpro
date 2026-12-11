@@ -30,10 +30,11 @@ use djpro_db::{cues as db_cues, export, manual_playlists};
 use djpro_pendrive::{
     anlz::BeatGrid,
     compose::{
-        AudioCopy, ComposeInput, ComposeTrack, ComposedFile, LimitKind, RenamedAudio, compose,
+        AudioCopy, ComposeInput, ComposeTrack, ComposedFile, LimitCopy, LimitKind, RenamedAudio,
+        compose,
     },
     cues::Cue as PdCue,
-    model::{ExportTrack, KEYS},
+    model::{ExportPlaylist, ExportTrack, KEYS},
     mp3,
     playlists::{self, FolderTrack, ManualItem},
     props::{self, TrackAudio},
@@ -698,6 +699,33 @@ fn folder_item_counts<'a>(
     counts
 }
 
+/// Playlists do pendrive: uma por pasta da biblioteca mais as manuais do DJ.
+fn playlists_of(
+    app: &AppHandle,
+    tracks: &[ComposeTrack],
+    rels: &[String],
+    db_ids: &[i64],
+) -> Result<Vec<ExportPlaylist>, IpcError> {
+    let folder_tracks: Vec<FolderTrack<'_>> = tracks
+        .iter()
+        .zip(rels)
+        .map(|(t, rel_path)| FolderTrack {
+            id: t.meta.id,
+            rel_path,
+        })
+        .collect();
+    Ok(playlists::with_manual(
+        playlists::from_folders(ALL_PLAYLIST, &folder_tracks),
+        &manual_items(app, tracks, db_ids)?,
+    ))
+}
+
+/// Quantos áudios viraram cópia por profundidade e por itens na pasta.
+fn limit_counts(copies: &[LimitCopy]) -> (usize, usize) {
+    let of = |kind| copies.iter().filter(|l| l.kind == kind).count();
+    (of(LimitKind::Depth), of(LimitKind::Items))
+}
+
 fn make_plan(
     app: &AppHandle,
     mount: &str,
@@ -720,18 +748,7 @@ fn make_plan(
     else {
         return Ok(None);
     };
-    let folder_tracks: Vec<FolderTrack<'_>> = tracks
-        .iter()
-        .zip(&rels)
-        .map(|(t, rel_path)| FolderTrack {
-            id: t.meta.id,
-            rel_path,
-        })
-        .collect();
-    let playlists = playlists::with_manual(
-        playlists::from_folders(ALL_PLAYLIST, &folder_tracks),
-        &manual_items(app, &tracks, &db_ids)?,
-    );
+    let playlists = playlists_of(app, &tracks, &rels, &db_ids)?;
     // Arquivos do DJ em `Contents/`: nenhum áudio cai em cima deles (sufixo (2)).
     let reserved_paths = foreign_audio(&vol.root, &key).map_err(|e| plan_failed(&e))?;
     let track_count = tracks.len();
@@ -756,14 +773,7 @@ fn make_plan(
     })
     .map_err(|e| failed("pendrive-compose", &e.to_string(), Vec::new()))?;
     let (renamed, in_place) = (composed.renamed.clone(), composed.in_place.len());
-    let limit_of = |kind| {
-        composed
-            .limit_copies
-            .iter()
-            .filter(|l| l.kind == kind)
-            .count()
-    };
-    let (limit_depth, limit_items) = (limit_of(LimitKind::Depth), limit_of(LimitKind::Items));
+    let (limit_depth, limit_items) = limit_counts(&composed.limit_copies);
 
     let desired = desired_of(composed.files, composed.audio_copies);
     let expected = read_fingerprints(app).get(&marker.id).cloned();
