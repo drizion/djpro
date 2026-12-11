@@ -261,10 +261,21 @@ erro-pendrive-rollback-failed = A gravação falhou e não foi possível voltar 
 erro-pendrive-trash-bad-item = Este item da lixeira não é válido.
 erro-pendrive-trash-missing = O arquivo não está mais na lixeira do pendrive.
 erro-pendrive-trash-occupied = Já existe um arquivo no lugar de origem. Nada foi sobrescrito.
+erro-pendrive-track-limit = O catálogo tem mais de 10.000 faixas, o limite do Pendrive DJPro. Acima disso o índice dos aparelhos (export.pdb) pode ficar inválido. Exporte uma seleção menor (por exemplo, por playlist) e tente de novo.
 erro-pendrive-compose =Não foi possível montar a biblioteca do pendrive.
 
 pda-ck-in-place = { $count } músicas já estão no pendrive e não serão copiadas
 pda-ck-in-place-hint = O Rekordbox e os aparelhos vão apontar para a pasta onde elas estão. Nada é duplicado em Contents e a exportação fica bem mais rápida.
+pda-ck-limit-depth = { $count ->
+    [one] 1 música está em pastas fundas demais e será copiada para Contents
+   *[other] { $count } músicas estão em pastas fundas demais e serão copiadas para Contents
+}
+pda-ck-limit-depth-hint = Os aparelhos não navegam mais de 8 níveis de pasta. A música original continua onde está; o pendrive ganha uma cópia em Contents.
+pda-ck-limit-items = { $count ->
+    [one] 1 música está numa pasta com itens demais e será copiada para Contents
+   *[other] { $count } músicas estão em pastas com itens demais e serão copiadas para Contents
+}
+pda-ck-limit-items-hint = Os aparelhos listam até 10.000 itens por pasta. A música original continua onde está; o pendrive ganha uma cópia em Contents.
 pda-ck-cache = { $count } análises reaproveitadas
 pda-ck-cache-hint = Faixas que não mudaram não são analisadas de novo; por isso as próximas prévias são bem mais rápidas.
 

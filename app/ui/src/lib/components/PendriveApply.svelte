@@ -268,6 +268,12 @@
           {#if summary.inPlace}
             <li><b>✓ {t('pda-ck-in-place', { count: summary.inPlace })}</b><span>{t('pda-ck-in-place-hint')}</span></li>
           {/if}
+          {#if summary.limit_depth}
+            <li class="warn"><b>! {t('pda-ck-limit-depth', { count: summary.limit_depth })}</b><span>{t('pda-ck-limit-depth-hint')}</span></li>
+          {/if}
+          {#if summary.limit_items}
+            <li class="warn"><b>! {t('pda-ck-limit-items', { count: summary.limit_items })}</b><span>{t('pda-ck-limit-items-hint')}</span></li>
+          {/if}
           {#if summary.reused}
             <li><b>✓ {t('pda-ck-cache', { count: summary.reused })}</b><span>{t('pda-ck-cache-hint')}</span></li>
           {/if}
