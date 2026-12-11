@@ -212,6 +212,7 @@ enum Command {
     },
 }
 
+#[allow(clippy::too_many_lines)] // um braço por subcomando
 fn main() -> Result<()> {
     let cli = Cli::parse();
     init_tracing(cli.verbose);
