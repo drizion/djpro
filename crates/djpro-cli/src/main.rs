@@ -110,6 +110,28 @@ enum Command {
         #[arg(long)]
         apply: bool,
     },
+    /// Cria um pacote portátil `.djpropack` (spec §7.10) com as análises, playlists e
+    /// configuração. Com `--com-musicas`, leva também as músicas. Nunca sobrescreve um pacote.
+    PackageExport {
+        file: PathBuf,
+        out: PathBuf,
+        /// Variante completa: inclui os arquivos de música.
+        #[arg(long)]
+        com_musicas: bool,
+    },
+    /// Mostra o que há num pacote (sem alterar nada): variante, faixas, músicas e tamanho.
+    PackageInfo { pacote: PathBuf },
+    /// Abre um pacote num computador novo: cria a área de trabalho, traz as músicas (variante
+    /// completa) para `--musicas`, escaneia e aplica análises e playlists. Nunca sobrescreve.
+    PackageImport {
+        pacote: PathBuf,
+        /// Área de trabalho (.djpro) a criar.
+        #[arg(long)]
+        into: PathBuf,
+        /// Pasta das músicas: destino da extração (completo) ou onde elas já estão (só análises).
+        #[arg(long)]
+        musicas: PathBuf,
+    },
     /// Lê um pendrive do Rekordbox (somente leitura, experimental, spec §14.2.9) e mostra o que a
     /// importação traria para a biblioteca. Com --apply, grava na biblioteca do DJPro (nunca no
     /// pendrive), com histórico.
@@ -252,6 +274,17 @@ fn main() -> Result<()> {
             overwrite,
             apply,
         } => import_manifest(&file, &manifest, overwrite, apply)?,
+        Command::PackageExport {
+            file,
+            out,
+            com_musicas,
+        } => package_export(&file, &out, com_musicas)?,
+        Command::PackageInfo { pacote } => package_info(&pacote)?,
+        Command::PackageImport {
+            pacote,
+            into,
+            musicas,
+        } => package_import(&pacote, &into, &musicas)?,
         Command::Relink { file, roots, apply } => relink(&file, &roots, apply)?,
         Command::RemapSource {
             file,
@@ -536,6 +569,133 @@ fn export_manifest(file: &std::path::Path, dest: &std::path::Path) -> Result<()>
     Ok(())
 }
 
+fn mib(bytes: u64) -> String {
+    #[allow(clippy::cast_precision_loss)]
+    let m = bytes as f64 / 1_048_576.0;
+    format!("{m:.1} MiB")
+}
+
+fn show_header(h: &djpro_package::Header) {
+    out(&format!(
+        "Pacote de “{}” · {} faixas com análises · {} playlists",
+        h.workspace_name, h.tracks, h.playlists
+    ));
+    match h.variant {
+        djpro_package::Variant::Full => out(&format!(
+            "Músicas INCLUÍDAS: {} arquivos, {}",
+            h.audio.len(),
+            mib(h.audio_bytes())
+        )),
+        djpro_package::Variant::Analyses => {
+            out(
+                "Músicas NÃO incluídas: só as análises (as músicas precisam estar no computador novo)",
+            );
+        }
+    }
+    for s in &h.sources {
+        out(&format!("  pasta {} · {} faixas", s.name, s.tracks));
+    }
+    if h.without_signature > 0 {
+        out(&format!(
+            "{} faixas sem assinatura: {}",
+            h.without_signature,
+            if h.variant == djpro_package::Variant::Full {
+                "foram levadas com as músicas e só serão reconhecidas pelo arquivo"
+            } else {
+                "ficaram de fora (rode a análise de áudio e exporte de novo)"
+            }
+        ));
+    }
+    for f in &h.audio_failed {
+        out(&format!("Música não lida (ficou fora do pacote): {f}"));
+    }
+}
+
+fn package_export(file: &std::path::Path, dest: &std::path::Path, with_audio: bool) -> Result<()> {
+    use djpro_package::{ExportOptions, Variant};
+    let ws = Workspace::open(file)?;
+    let conn = djpro_db::open(&ws.cache_dir())?;
+    let h = djpro_package::export(
+        &conn,
+        &ws.config,
+        dest,
+        &ExportOptions {
+            variant: if with_audio {
+                Variant::Full
+            } else {
+                Variant::Analyses
+            },
+            now: jiff::Timestamp::now().as_second(),
+            app_version: env!("CARGO_PKG_VERSION").to_owned(),
+        },
+        &CancelToken::default(),
+        &StderrProgress,
+    )?;
+    out("");
+    show_header(&h);
+    out(&format!("Gravado em {}", dest.display()));
+    Ok(())
+}
+
+fn package_info(pack: &std::path::Path) -> Result<()> {
+    show_header(&djpro_package::Package::open(pack)?.header);
+    Ok(())
+}
+
+fn package_import(
+    pack: &std::path::Path,
+    into: &std::path::Path,
+    music: &std::path::Path,
+) -> Result<()> {
+    let pkg = djpro_package::Package::open(pack)?;
+    show_header(&pkg.header);
+    let mut ws = Workspace::create(into, pkg.header.workspace_name.clone())?;
+    let cfg = pkg.config()?;
+    ws.config.conversion = cfg.conversion;
+    ws.config.genres = cfg.genres;
+    ws.config.modules = cfg.modules;
+    ws.config.workspace.locale = cfg.workspace.locale;
+    ws.config.workspace.theme = cfg.workspace.theme;
+    let full = pkg.header.variant == djpro_package::Variant::Full;
+    if full {
+        let r =
+            djpro_package::extract_audio(&pkg, music, &CancelToken::default(), &StderrProgress)?;
+        out("");
+        out(&format!(
+            "Músicas: {} copiadas ({}) · {} já estavam lá · {} com nome diferente por conflito",
+            r.written,
+            mib(r.bytes),
+            r.reused,
+            r.renamed
+        ));
+    }
+    ws.add_source(music);
+    ws.save()?;
+    let mut conn = djpro_db::open(&ws.cache_dir())?;
+    djpro_scan::scan_workspace(&ws, &mut conn, &StderrProgress, &CancelToken::default())?;
+    let placed = djpro_package::locate_placed(&pkg, music);
+    let now = jiff::Timestamp::now().as_second();
+    let a = djpro_package::apply(
+        &mut conn,
+        &pkg,
+        &placed,
+        &djpro_analysis::signature::coverage,
+        false,
+        now,
+    )?;
+    out("");
+    out(&format!(
+        "Análises aplicadas · playlists criadas {} (reaproveitadas {}) · faixas sem par {}",
+        a.playlists.created, a.playlists.reused, a.unmatched
+    ));
+    if !full && a.unmatched > 0 {
+        out(
+            "As faixas só são reconhecidas depois de analisadas neste computador (assinatura): analise o áudio no app e importe de novo as análises.",
+        );
+    }
+    Ok(())
+}
+
 fn import_manifest(
     file: &std::path::Path,
     manifest: &std::path::Path,
@@ -738,7 +898,25 @@ fn relink(file: &std::path::Path, roots: &[PathBuf], apply: bool) -> Result<()> 
         .iter()
         .map(|r| std::path::absolute(r).unwrap_or_else(|_| r.clone()))
         .collect();
-    let found = locate(&conn, None, &roots, &CancelToken::default())?;
+    let cancel = CancelToken::default();
+    let mut found = locate(&conn, None, &roots, &cancel)?;
+    // Camada do hash do áudio: um arquivo por vez, em ordem de caminho (spec §13.5).
+    let search = djpro_scan::relocate::audio_search(&conn, &found, &roots, &cancel)?;
+    if !search.is_empty() {
+        out(&format!(
+            "Conferindo o áudio de {} arquivos (pode demorar)…",
+            search.files.len()
+        ));
+        let hashed: Vec<(PathBuf, String)> = search
+            .files
+            .iter()
+            .filter_map(|p| {
+                let h = djpro_audio::verify_file(p, true).ok()?.audio_hash?;
+                Some((p.clone(), h))
+            })
+            .collect();
+        found.extend(djpro_scan::relocate::match_audio(&search.wanted, &hashed));
+    }
     out(&format!(
         "{missing} faixas ausentes · {} candidatos",
         found.len()
@@ -746,6 +924,7 @@ fn relink(file: &std::path::Path, roots: &[PathBuf], apply: bool) -> Result<()> 
     let level = |l: MatchLevel| match l {
         MatchLevel::RelPath => "caminho",
         MatchLevel::NameSize => "nome+tamanho",
+        MatchLevel::AudioHash => "hash do áudio",
         MatchLevel::QuickHash => "hash rápido",
         MatchLevel::FileHash => "hash completo",
     };
