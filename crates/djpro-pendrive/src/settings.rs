@@ -95,6 +95,8 @@ pub enum SettingsError {
     Header(&'static str, &'static str),
     #[error("{0}: CRC {1:#06x} no arquivo, mas o conteúdo dá {2:#06x}")]
     Crc(&'static str, u16, u16),
+    #[error("{0}: a posição {1} está fora do corpo")]
+    OutOfBody(&'static str, usize),
     #[error("{0}: nome de arquivo desconhecido")]
     UnknownName(String),
     #[error("{0}: repetido")]
@@ -111,6 +113,7 @@ impl SettingsError {
             Self::Size(..) => "settings-size",
             Self::Header(..) => "settings-header",
             Self::Crc(..) => "settings-crc",
+            Self::OutOfBody(..) => "settings-offset",
             Self::UnknownName(_) => "settings-name",
             Self::Duplicate(_) => "settings-duplicate",
             Self::Empty => "settings-empty",
@@ -208,6 +211,30 @@ impl SettingsFile {
                 }
             })
             .collect()
+    }
+
+    /// Devolve uma cópia com só as posições indicadas trocadas: o cabeçalho, o rodapé e todos os
+    /// outros bytes do corpo (inclusive os que não conhecemos) ficam como estavam, e o CRC é
+    /// recalculado pelo intervalo certo do arquivo. O resultado é conferido de novo antes de sair,
+    /// então um arquivo que não passaria na conferência nunca é devolvido.
+    ///
+    /// **Não validado em aparelho**: não sabemos se o player aplica o que o pendrive traz.
+    ///
+    /// # Errors
+    ///
+    /// Posição fora do corpo, ou resultado que não confere.
+    pub fn with_changes(&self, changes: &[(usize, u8)]) -> Result<Self, SettingsError> {
+        let mut bytes = self.bytes.clone();
+        for &(offset, value) in changes {
+            if offset >= self.kind.body_len() {
+                return Err(SettingsError::OutOfBody(self.kind.file_name(), offset));
+            }
+            bytes[HEADER_LEN + offset] = value;
+        }
+        let footer = bytes.len() - FOOTER_LEN;
+        let crc = crc16_xmodem(&bytes[self.kind.crc_start()..footer]);
+        bytes[footer..footer + 2].copy_from_slice(&crc.to_le_bytes());
+        Self::validate(self.kind, bytes)
     }
 
     #[must_use]
@@ -378,6 +405,34 @@ pub(crate) mod tests {
         assert_eq!(o[0].state, OptionState::Unknown);
         assert_eq!((o[3].value, o[3].state), (0x55, OptionState::Odd));
         assert!(o.iter().all(|x| x.name.is_none()));
+    }
+
+    #[test]
+    fn edicao_muda_so_o_pedido_e_recalcula_o_crc() {
+        for kind in SettingsKind::ALL {
+            let orig = SettingsFile::validate(kind, build(kind, 0x80)).unwrap();
+            let novo = orig.with_changes(&[(2, 0x81)]).unwrap();
+            let (a, b) = (orig.bytes(), novo.bytes());
+            let footer = a.len() - FOOTER_LEN;
+            let diff: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect();
+            // o byte editado e os 2 do CRC; o resto (cabeçalho, sobra do rodapé) é idêntico
+            assert_eq!(diff, [HEADER_LEN + 2, footer, footer + 1].to_vec());
+            assert_eq!(novo.body()[2], 0x81);
+        }
+    }
+
+    #[test]
+    fn edicao_sem_mudanca_devolve_o_mesmo_arquivo_e_recusa_fora_do_corpo() {
+        let f = SettingsFile::validate(
+            SettingsKind::DevSetting,
+            build(SettingsKind::DevSetting, 0x81),
+        )
+        .unwrap();
+        assert_eq!(f.with_changes(&[]).unwrap(), f);
+        assert_eq!(
+            f.with_changes(&[(32, 1)]).unwrap_err().code(),
+            "settings-offset"
+        );
     }
 
     #[test]
