@@ -17,6 +17,7 @@
 //! - [`strings`]: o texto `DeviceSQL` (ASCII curto com tamanho "dobrado", ASCII longo, UTF-16);
 //! - [`file`]: ler o arquivo em tabelas de linhas cruas e remontá-lo ([`file::FileBuilder`]);
 //! - [`library`]: montar o arquivo todo a partir de uma biblioteca (e lê-lo de volta);
+//! - [`ext`]: o `exportExt.pdb` (My Tags), só quando há My Tags;
 //! - [`reference`]: linhas fixas (colunas, categorias, ordenações) que todo export traz;
 //! - [`rows`]: o que cada tabela guarda (faixa, artista, álbum, playlist…).
 //!
@@ -28,6 +29,7 @@
 //! um emulador (CDJ-3000, firmware 3.20) usado pelo `rbxport`. Quando houver pendrive de teste e
 //! aparelho, a conferência de verdade é tocar.
 
+pub mod ext;
 pub mod file;
 pub mod library;
 pub mod reference;

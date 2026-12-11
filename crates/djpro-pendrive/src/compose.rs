@@ -21,6 +21,7 @@ use crate::anlz::BeatGrid;
 use crate::artwork::{ArtworkImages, medium_path, small_path};
 use crate::model::{BuildError, ExportLibrary, ExportPlaylist, ExportTrack};
 use crate::onelibrary::db::build_export_library;
+use crate::pdb::ext::{ExtError, MyTags, build_export_ext_pdb};
 use crate::pdb::library::build_export_pdb;
 use crate::waveform::Waveforms;
 
@@ -115,6 +116,8 @@ pub enum ComposeError {
     NoFileName(u32),
     #[error(transparent)]
     Build(#[from] BuildError),
+    #[error("My Tags: {0}")]
+    MyTags(#[from] ExtError),
 }
 
 /// Compõe a pasta do pendrive.
@@ -232,6 +235,29 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
         in_place,
         artwork_count: artworks.len(),
     })
+}
+
+/// Como [`compose`], mais o `PIONEER/rekordbox/exportExt.pdb` com as My Tags (issue #93).
+///
+/// O arquivo só é gerado se `my_tags` tiver conteúdo; vazio (ou `None`) devolve exatamente o
+/// mesmo que [`compose`]. **Não validado em aparelho** (veja [`crate::pdb::ext`]).
+///
+/// # Errors
+///
+/// Os de [`compose`] e os de [`crate::pdb::ext::validate`] (como [`ComposeError::MyTags`]).
+pub fn compose_with_my_tags(
+    input: &ComposeInput,
+    my_tags: Option<&MyTags>,
+) -> Result<Composed, ComposeError> {
+    let mut composed = compose(input)?;
+    if let Some(tags) = my_tags.filter(|t| !t.is_empty()) {
+        let ids = composed.library.tracks.iter().map(|t| t.id).collect();
+        composed.files.push(ComposedFile {
+            path: format!("{ROOT}/rekordbox/exportExt.pdb"),
+            bytes: build_export_ext_pdb(tags, &ids)?,
+        });
+    }
+    Ok(composed)
 }
 
 /// Caminho da capa no pendrive. A primeira vez que uma imagem aparece, as duas miniaturas entram
@@ -510,6 +536,47 @@ mod tests {
             back.tracks[0].artwork_path.as_deref(),
             Some("/PIONEER/Artwork/00001/a1.jpg")
         );
+    }
+
+    #[test]
+    fn my_tags_so_geram_arquivo_quando_ha_tags() {
+        use crate::pdb::ext::{MyTag, MyTagCategory, read_export_ext_pdb};
+        let input = input_with(vec![track(1, "A", "/m/a.mp3")]);
+        let nenhum = |t: Option<&MyTags>| {
+            compose_with_my_tags(&input, t)
+                .unwrap()
+                .files
+                .iter()
+                .any(|f| f.path.ends_with("exportExt.pdb"))
+        };
+        assert!(!nenhum(None));
+        assert!(!nenhum(Some(&MyTags::default())));
+        let tags = MyTags {
+            categories: vec![MyTagCategory {
+                id: 1,
+                name: "Clima".into(),
+                tags: vec![MyTag {
+                    id: 2,
+                    name: "Pico".into(),
+                }],
+            }],
+            assignments: vec![(1, 2)],
+        };
+        let c = compose_with_my_tags(&input, Some(&tags)).unwrap();
+        let f = c
+            .files
+            .iter()
+            .find(|f| f.path == "PIONEER/rekordbox/exportExt.pdb")
+            .unwrap();
+        assert_eq!(read_export_ext_pdb(&f.bytes).unwrap(), tags);
+        let ruim = MyTags {
+            assignments: vec![(77, 2)],
+            ..tags
+        };
+        assert!(matches!(
+            compose_with_my_tags(&input, Some(&ruim)),
+            Err(ComposeError::MyTags(_))
+        ));
     }
 
     #[test]
