@@ -384,3 +384,108 @@ fn byte_alterado_no_cabecalho_do_anlz_sempre_aparece() {
         assert!(!r.is_ok(), "byte {at} passou em silêncio");
     }
 }
+
+/// Faixa de 8 blocos de 16 s (32 batidas a 120 BPM) com energia que sobe e desce.
+fn track_with_structure() -> ComposeTrack {
+    let mut t = track(1, "a.mp3");
+    let mut b = WaveformBuilder::new(44100).unwrap();
+    for level in [0.05_f32, 0.05, 0.2, 0.2, 0.6, 0.6, 0.05, 0.05] {
+        // Uma onda quadrada simples: o nível muda a amplitude de todas as bandas.
+        let block: Vec<f32> = (0..44100 * 16)
+            .map(|i| if (i / 50) % 2 == 0 { level } else { -level })
+            .collect();
+        b.push(&block);
+    }
+    t.waveforms = b.finish().unwrap();
+    t.grid = BeatGrid::constant(120.0, 0.0, 128_000);
+    t.meta.duration_secs = 128;
+    t.meta.cues.clear();
+    t.mp3_samples = None;
+    t
+}
+
+fn pendrive_with(t: ComposeTrack, options: &crate::compose::ComposeOptions) -> Mem {
+    let composed = crate::compose::compose_with(
+        &ComposeInput {
+            device_name: "DJPRO".into(),
+            created_date: "2026-12-06".into(),
+            master_db_id: 7,
+            tracks: vec![t],
+            playlists: Vec::new(),
+            reserved_paths: Vec::new(),
+            volume_root: None,
+        },
+        options,
+    )
+    .unwrap();
+    let mut mem = Mem::default();
+    for f in composed.files {
+        mem.0.insert(f.path, f.bytes);
+    }
+    for c in composed.audio_copies {
+        mem.0.insert(c.to, vec![0; 1000]);
+    }
+    mem
+}
+
+fn phrases_of(mem: &Mem) -> Option<crate::phrases::SongStructure> {
+    let ext = anlz_paths(mem)
+        .into_iter()
+        .find(|p| p.ends_with(".EXT"))
+        .unwrap();
+    let file = crate::anlz::AnlzFile::parse(&mem.0[&ext]).unwrap();
+    file.section(b"PSSI")
+        .map(|s| crate::phrases::SongStructure::from_section(s).unwrap())
+}
+
+#[test]
+fn frases_nao_sao_gravadas_por_padrao() {
+    let mem = pendrive_with(
+        track_with_structure(),
+        &crate::compose::ComposeOptions::default(),
+    );
+    assert!(phrases_of(&mem).is_none());
+    assert_clean(&run(&mem));
+}
+
+#[test]
+fn frases_gravadas_passam_no_validador_com_e_sem_embaralhar() {
+    for masked in [true, false] {
+        let mem = pendrive_with(
+            track_with_structure(),
+            &crate::compose::ComposeOptions {
+                phrases: Some(crate::compose::PhraseOptions { masked }),
+            },
+        );
+        let st = phrases_of(&mem).unwrap();
+        let kinds: Vec<u16> = st.entries.iter().map(|e| e.kind).collect();
+        assert_eq!(kinds, vec![1, 2, 5, 6], "masked={masked}");
+        assert_clean(&run(&mem));
+    }
+}
+
+#[test]
+fn frases_com_batida_fora_de_ordem_sao_erro() {
+    let mem = pendrive_with(
+        track_with_structure(),
+        &crate::compose::ComposeOptions {
+            phrases: Some(crate::compose::PhraseOptions::default()),
+        },
+    );
+    let ext = anlz_paths(&mem)
+        .into_iter()
+        .find(|p| p.ends_with(".EXT"))
+        .unwrap();
+    let mut file = crate::anlz::AnlzFile::parse(&mem.0[&ext]).unwrap();
+    let mut st = phrases_of(&mem).unwrap();
+    st.entries[1].beat = st.entries[2].beat + 1;
+    let at = file
+        .sections
+        .iter()
+        .position(|s| &s.fourcc == b"PSSI")
+        .unwrap();
+    file.sections[at] = st.to_section(true);
+    let mut bad = mem.clone();
+    bad.0.insert(ext, file.build());
+    assert!(!run(&bad).is_ok());
+}

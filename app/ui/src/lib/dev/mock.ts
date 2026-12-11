@@ -454,9 +454,9 @@ export function installMockBackend(): void {
           usage = a.enabled ? 'on' : 'off';
           return null;
         case 'experimental_state':
-          return ['pendrive', 'device_library', 'master_db'].map((id) => ({
+          return ['pendrive', 'pendrive_phrases', 'device_library', 'master_db'].map((id) => ({
             id,
-            available: id === 'pendrive' || id === 'device_library',
+            available: id !== 'master_db',
             enabled: !!mockExperimental[id],
           }));
         case 'experimental_set':

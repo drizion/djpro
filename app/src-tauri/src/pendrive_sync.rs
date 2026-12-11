@@ -29,7 +29,10 @@ use djpro_core::{
 use djpro_db::{cues as db_cues, export, manual_playlists};
 use djpro_pendrive::{
     anlz::BeatGrid,
-    compose::{AudioCopy, ComposeInput, ComposeTrack, ComposedFile, RenamedAudio, compose},
+    compose::{
+        AudioCopy, ComposeInput, ComposeOptions, ComposeTrack, ComposedFile, PhraseOptions,
+        RenamedAudio, compose_with,
+    },
     cues::Cue as PdCue,
     model::{ExportTrack, KEYS},
     mp3,
@@ -49,7 +52,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
     error::{IpcError, IpcResult},
-    pendrive::{config_dir, find_removable, require},
+    pendrive::{config_dir, enabled, find_removable, require},
     pendrive_cache::{self as pd_cache, Cached},
     pendrive_known as pd_known,
     state::{AppState, guard},
@@ -643,19 +646,26 @@ fn make_plan(
     // Arquivos do DJ em `Contents/`: nenhum áudio cai em cima deles (sufixo (2)).
     let reserved_paths = foreign_audio(&vol.root, &key).map_err(|e| plan_failed(&e))?;
     let track_count = tracks.len();
-    let composed = compose(&ComposeInput {
-        device_name: if vol.label.is_empty() {
-            "DJPRO".into()
-        } else {
-            vol.label.clone()
+    // Frases (PSSI) só entram com o recurso ligado: ainda não foram validadas em aparelho.
+    let options = ComposeOptions {
+        phrases: enabled(app, "pendrive_phrases").then(PhraseOptions::default),
+    };
+    let composed = compose_with(
+        &ComposeInput {
+            device_name: if vol.label.is_empty() {
+                "DJPRO".into()
+            } else {
+                vol.label.clone()
+            },
+            created_date: marker.created.clone(),
+            master_db_id: master_db_id(&marker.id),
+            tracks,
+            playlists,
+            reserved_paths,
+            volume_root: std::fs::canonicalize(&vol.root).ok(),
         },
-        created_date: marker.created.clone(),
-        master_db_id: master_db_id(&marker.id),
-        tracks,
-        playlists,
-        reserved_paths,
-        volume_root: std::fs::canonicalize(&vol.root).ok(),
-    })
+        &options,
+    )
     .map_err(|e| failed("pendrive-compose", &e.to_string(), Vec::new()))?;
     let (renamed, in_place) = (composed.renamed.clone(), composed.in_place.len());
 

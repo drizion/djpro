@@ -21,6 +21,7 @@ use crate::anlz::BeatGrid;
 use crate::model::{BuildError, ExportLibrary, ExportPlaylist, ExportTrack};
 use crate::onelibrary::db::build_export_library;
 use crate::pdb::library::build_export_pdb;
+use crate::structure::detect;
 use crate::waveform::Waveforms;
 
 /// Raiz dos arquivos do player no volume.
@@ -63,6 +64,28 @@ pub struct ComposeInput {
     /// está dentro dela **não é copiado**: os bancos apontam para onde ele está (caminho relativo à
     /// raiz). Veja [`in_place_path`] para o que impede isso. `None` copia tudo.
     pub volume_root: Option<PathBuf>,
+}
+
+/// Opções que não mudam o que é o pendrive, só o que vai nele.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ComposeOptions {
+    /// Grava as frases (`PSSI`) detectadas pela onda de cada faixa (spec §14.2.8, "Frases").
+    /// Desligado por padrão: ainda não foi validado em aparelho.
+    pub phrases: Option<PhraseOptions>,
+}
+
+/// Como gravar as frases.
+#[derive(Debug, Clone, Copy)]
+pub struct PhraseOptions {
+    /// Embaralha a seção como o Rekordbox 6/7 faz (padrão). `false` grava em claro, como o
+    /// Rekordbox 5; existe para o teste em aparelho comparar os dois.
+    pub masked: bool,
+}
+
+impl Default for PhraseOptions {
+    fn default() -> Self {
+        Self { masked: true }
+    }
 }
 
 /// Um arquivo a gravar, com os bytes prontos.
@@ -119,6 +142,14 @@ pub enum ComposeError {
 /// Se uma faixa não tem nome de arquivo ou se os bancos não puderem ser montados (ids repetidos,
 /// playlist citando faixa inexistente, data mal formada, tom desconhecido…).
 pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
+    compose_with(input, &ComposeOptions::default())
+}
+
+/// Como [`compose`], com [`ComposeOptions`].
+pub fn compose_with(
+    input: &ComposeInput,
+    options: &ComposeOptions,
+) -> Result<Composed, ComposeError> {
     let reserved: BTreeSet<String> = input
         .reserved_paths
         .iter()
@@ -175,13 +206,18 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
         };
         let analyze_path = format!("{dir}/{stem}.DAT");
 
-        let analysis = AnalysisFiles::build(&TrackAnalysis {
+        let mut analysis = AnalysisFiles::build(&TrackAnalysis {
             audio_path: &audio_path,
             grid: &t.grid,
             cues: &t.meta.cues,
             waveforms: &t.waveforms,
             mp3_samples: t.mp3_samples,
         });
+        if let Some(p) = options.phrases
+            && let Some(structure) = detect(&t.waveforms.pwv7, &t.grid)
+        {
+            analysis = analysis.with_phrases(&structure, p.masked);
+        }
         for (ext, file) in [
             ("DAT", &analysis.dat),
             ("EXT", &analysis.ext),

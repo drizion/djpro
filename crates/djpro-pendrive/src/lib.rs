@@ -12,6 +12,7 @@
 //! - [`compose`]: junta tudo na lista de arquivos e cópias de áudio de um pendrive.
 //! - [`import_preview`]: casa as faixas lidas com a biblioteca do DJPro (já tem / nova).
 //! - [`reader`]: lê uma biblioteca pronta (banco + análises), só com bytes.
+//! - [`phrases`] e [`structure`]: frases (`PSSI`) do CDJ-3000/3000X: formato e detector.
 //! - [`validate`]: validador estrito de pendrive (lê como um aparelho leria; issue #105).
 //! - [`analysis_path`]: em que pasta do pendrive o player procura o ANLZ de um áudio.
 //!
@@ -29,7 +30,9 @@ pub mod model;
 pub mod mp3;
 pub mod onelibrary;
 pub mod pdb;
+pub mod phrases;
 pub mod playlists;
 pub mod reader;
+pub mod structure;
 pub mod validate;
 pub mod waveform;

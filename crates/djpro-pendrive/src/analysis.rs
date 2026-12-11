@@ -92,6 +92,16 @@ impl AnalysisFiles {
     }
 }
 
+impl AnalysisFiles {
+    /// Acrescenta as frases (`PSSI`) ao fim do `.EXT`, onde o Rekordbox as grava (depois de `PWV4`).
+    /// `masked` embaralha como o Rekordbox (veja [`crate::phrases`]).
+    #[must_use]
+    pub fn with_phrases(mut self, structure: &crate::phrases::SongStructure, masked: bool) -> Self {
+        self.ext.sections.push(structure.to_section(masked));
+        self
+    }
+}
+
 fn file(sections: Vec<Section>) -> AnlzFile {
     AnlzFile {
         header_extra: AnlzFile::REKORDBOX_HEADER_EXTRA.to_vec(),
