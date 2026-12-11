@@ -101,6 +101,22 @@ enum Command {
         #[arg(long)]
         copy_new: bool,
     },
+    /// Pro DJ Link, fase 3: liga o que tocou (`prolink-listen --out`) à biblioteca pelo pendrive
+    /// e mostra o set. Com --apply, cria a playlist `Sets/<nome>` na biblioteca (com histórico,
+    /// desfaz com Ctrl+Z). Não escreve no pendrive. Experimental, não validado em aparelho.
+    ProlinkSet {
+        file: PathBuf,
+        /// Arquivo gravado por `prolink-listen --out`.
+        played: PathBuf,
+        /// Raiz do pendrive de onde as faixas foram carregadas.
+        #[arg(long)]
+        pendrive: PathBuf,
+        /// Nome da playlist (padrão: `Set AAAA-MM-DD HH:MM (UTC)`).
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        apply: bool,
+    },
     /// Valida um pendrive de forma estrita (somente leitura, spec §14.2.8): lê a biblioteca
     /// como um aparelho leria e aponta cada divergência (arquivo, campo, esperado × encontrado).
     /// Sai com erro se houver algum erro estrutural (avisos não reprovam).
@@ -186,6 +202,13 @@ fn main() -> Result<()> {
             live,
         } => prolink_listen(seconds, out_file.as_deref(), min_audible, live)?,
         Command::Energy { file } => energy(&file)?,
+        Command::ProlinkSet {
+            file,
+            played,
+            pendrive,
+            name,
+            apply,
+        } => prolink_set(&file, &played, &pendrive, name.as_deref(), apply)?,
         Command::PendriveImport {
             file,
             pendrive,
@@ -344,6 +367,99 @@ fn prolink_listen(
     for t in &rec.close_all() {
         emit(t)?;
     }
+    Ok(())
+}
+
+fn prolink_set(
+    file: &std::path::Path,
+    played_file: &std::path::Path,
+    root: &std::path::Path,
+    name: Option<&str>,
+    apply: bool,
+) -> Result<()> {
+    use djpro_pendrive::import_preview::Match;
+    use djpro_prolink::{Resolved, build_set, library_ids, parse_jsonl};
+
+    let text = std::fs::read_to_string(played_file)
+        .with_context(|| format!("lendo {}", played_file.display()))?;
+    let played =
+        parse_jsonl(&text).map_err(|e| anyhow::anyhow!("{}: {e}", played_file.display()))?;
+    let source = djpro_pendrive_guard::open_readonly(root)
+        .map_err(|e| anyhow::anyhow!("não abri o pendrive ({}): {e}", e.code()))?;
+    let ws = Workspace::open(file)?;
+    let mut conn = djpro_db::open(&ws.cache_dir())?;
+    let plan = djpro_device_import::build_plan(&conn, &source, false)
+        .map_err(|e| anyhow::anyhow!("{} ({})", e, e.code()))?;
+
+    // Só as faixas carregadas de um pendrive/SD (slot 2 ou 3) e analisadas podem ser ligadas
+    // ao pendrive informado; o resto fica no set sem título.
+    let set = build_set(&played, |p| {
+        if !matches!(p.slot, 2 | 3) || p.track_type != 1 {
+            return None;
+        }
+        let t = plan.tracks.iter().find(|t| t.device_id == p.rekordbox_id)?;
+        let library_id = match t.kind {
+            Match::Existing { id, .. } => Some(id),
+            _ => None,
+        };
+        Some(Resolved {
+            title: t.title.clone(),
+            artist: t.artist.clone(),
+            library_id,
+        })
+    });
+    for e in &set {
+        out(&format!(
+            "{:>2}. {} — {} · {} s com som · P{}{}",
+            e.order,
+            e.artist.as_deref().unwrap_or("?"),
+            e.title.as_deref().unwrap_or("(faixa desconhecida)"),
+            e.played.audible_ms / 1000,
+            e.played.player,
+            if e.library_id.is_some() {
+                ""
+            } else {
+                " · fora da biblioteca"
+            }
+        ));
+    }
+    let ids = library_ids(&set);
+    out(&format!(
+        "{} faixas tocadas · {} ligadas à biblioteca",
+        set.len(),
+        ids.len()
+    ));
+    if !apply {
+        out("Nada foi gravado (prévia). Use --apply para criar a playlist.");
+        return Ok(());
+    }
+    if ids.is_empty() {
+        out("Nenhuma faixa ligada à biblioteca: playlist não criada.");
+        return Ok(());
+    }
+    let now = jiff::Timestamp::now().as_second();
+    let list = djpro_db::manual_playlists::list(&conn)?;
+    let folder = match list
+        .iter()
+        .find(|p| p.is_folder && p.parent_id.is_none() && p.name == "Sets")
+    {
+        Some(f) => f.id,
+        None => djpro_db::manual_playlists::create(&mut conn, "Sets", None, true, now)?.0,
+    };
+    let title = name.map_or_else(
+        || {
+            jiff::Timestamp::now()
+                .strftime("Set %Y-%m-%d %H:%M (UTC)")
+                .to_string()
+        },
+        str::to_owned,
+    );
+    let (id, _) = djpro_db::manual_playlists::create(&mut conn, &title, Some(folder), false, now)?;
+    djpro_db::manual_playlists::add_tracks(&mut conn, id, &ids, now)?;
+    out(&format!(
+        "Playlist \"Sets/{title}\" criada com {} faixas.",
+        ids.len()
+    ));
     Ok(())
 }
 

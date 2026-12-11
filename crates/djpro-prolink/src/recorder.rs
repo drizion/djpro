@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::packet::Status;
 
@@ -15,7 +15,7 @@ pub const MIN_AUDIBLE_MS: u64 = 30_000;
 const MAX_GAP_MS: u64 = 2_000;
 
 /// Uma faixa que tocou.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayedTrack {
     pub player: u8,
     pub source_player: u8,
@@ -171,6 +171,20 @@ impl SetRecorder {
     }
 }
 
+/// Lê um arquivo de faixas tocadas (uma por linha, JSON), como o `prolink-listen` grava. Linhas em
+/// branco são ignoradas.
+///
+/// # Errors
+///
+/// Se uma linha não for uma faixa tocada válida (o erro diz qual).
+pub fn parse_jsonl(text: &str) -> Result<Vec<PlayedTrack>, String> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty())
+        .map(|(n, l)| serde_json::from_str(l).map_err(|e| format!("linha {}: {e}", n + 1)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,6 +227,19 @@ mod tests {
         r.feed(t, &st(1, 10, true));
         r.feed(t + 600_000, &st(1, 10, true)); // 10 min sem pacote: não soma
         assert!(r.finish().is_empty());
+    }
+
+    #[test]
+    fn jsonl_vai_e_volta() {
+        let mut r = SetRecorder::default();
+        run(&mut r, 0, 40, &st(1, 10, true));
+        let played = r.finish();
+        let text: String = played
+            .iter()
+            .map(|p| serde_json::to_string(p).unwrap() + "\n")
+            .collect();
+        assert_eq!(parse_jsonl(&text).unwrap(), played);
+        assert!(parse_jsonl("{lixo").unwrap_err().starts_with("linha 1"));
     }
 
     #[test]

@@ -62,7 +62,23 @@ Estado ao vivo de cada deck (`djpro_prolink::live`), puro e testável, sem envia
 
 ## Fase 3 — ligação com a biblioteca e histórico do set
 
-*(PR empilhado na fase 2; esta seção é preenchida por ele.)*
+Liga o que tocou à biblioteca e monta o histórico do set. Continua sem enviar nada.
+
+1. `prolink-listen --out set.jsonl` grava as faixas tocadas (fase 1).
+2. `djpro prolink-set <área.djpro> set.jsonl --pendrive <raiz do pendrive>` mostra o set em ordem
+   de início do som, com artista e título.
+3. A ligação usa o **mesmo casamento da importação de pendrive** (`djpro-device-import`: nome,
+   tamanho e hash rápido do áudio), então o id do pendrive vira a faixa da biblioteca sem
+   adivinhar por título. O id do pendrive (`rekordbox_id`) só vale para o pendrive informado; faixa
+   de CD, de outro pendrive ou com id que o pendrive não tem continua no set, marcada "fora da
+   biblioteca" ou "faixa desconhecida".
+4. Com `--apply`, cria a playlist `Sets/<nome>` na biblioteca (padrão `Set AAAA-MM-DD HH:MM (UTC)`,
+   ou `--name`) com as faixas ligadas, na ordem em que tocaram e sem repetir. Passa pelo histórico
+   do DJPro (desfazer com Ctrl+Z) e **nunca escreve no pendrive**.
+
+"Faixa tocada" é, portanto, "faixa que está numa playlist de set" (sem coluna nova no banco, para
+não disputar número de migração com outras mudanças). Contador de execuções e "última vez tocada"
+dependem de uma tabela própria e ficam para depois do teste em aparelho.
 
 ## Fase 4 — Load Settings (envia comando ao aparelho)
 
