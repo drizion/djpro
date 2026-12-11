@@ -21,6 +21,7 @@ use crate::anlz::BeatGrid;
 use crate::model::{BuildError, ExportLibrary, ExportPlaylist, ExportTrack};
 use crate::onelibrary::db::build_export_library;
 use crate::pdb::library::build_export_pdb;
+use crate::settings::DeviceSettings;
 use crate::waveform::Waveforms;
 
 /// Raiz dos arquivos do player no volume.
@@ -63,6 +64,8 @@ pub struct ComposeInput {
     /// está dentro dela **não é copiado**: os bancos apontam para onde ele está (caminho relativo à
     /// raiz). Veja [`in_place_path`] para o que impede isso. `None` copia tudo.
     pub volume_root: Option<PathBuf>,
+    /// Configurações do aparelho (já conferidas) a copiar sem alteração para `PIONEER/`.
+    pub device_settings: Option<DeviceSettings>,
 }
 
 /// Um arquivo a gravar, com os bytes prontos.
@@ -213,6 +216,14 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
         path: format!("{ROOT}/rekordbox/exportLibrary.db"),
         bytes: build_export_library(&library)?,
     });
+    if let Some(settings) = &input.device_settings {
+        for f in settings.files() {
+            files.push(ComposedFile {
+                path: format!("{ROOT}/{}", f.kind().file_name()),
+                bytes: f.bytes().to_vec(),
+            });
+        }
+    }
     Ok(Composed {
         files,
         audio_copies,
@@ -414,7 +425,32 @@ mod tests {
             }],
             reserved_paths: Vec::new(),
             volume_root: None,
+            device_settings: None,
         }
+    }
+
+    #[test]
+    fn configuracoes_do_aparelho_vao_para_pioneer_sem_alteracao() {
+        use crate::settings::{DeviceSettings, SettingsKind};
+        let bytes = crate::settings::tests::build(SettingsKind::MySetting, 0x81);
+        let mut input = input_with(vec![track(1, "Art", "/m/a.mp3")]);
+        input.device_settings = Some(
+            DeviceSettings::from_files(vec![("MYSETTING.DAT".into(), bytes.clone())]).unwrap(),
+        );
+        let composed = compose(&input).unwrap();
+        let f = composed
+            .files
+            .iter()
+            .find(|f| f.path == "PIONEER/MYSETTING.DAT")
+            .unwrap();
+        assert_eq!(f.bytes, bytes);
+        assert!(
+            compose(&input_with(vec![track(1, "Art", "/m/a.mp3")]))
+                .unwrap()
+                .files
+                .iter()
+                .all(|f| !f.path.ends_with("SETTING.DAT"))
+        );
     }
 
     #[test]

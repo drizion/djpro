@@ -104,6 +104,7 @@ fn pendrive(names: &[&str]) -> Mem {
         ],
         reserved_paths: Vec::new(),
         volume_root: None,
+        device_settings: None,
     })
     .unwrap();
     let mut mem = Mem::default();
