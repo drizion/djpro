@@ -1045,6 +1045,7 @@ dependencies = [
  "djpro-pendrive",
  "djpro-pendrive-guard",
  "djpro-prolink",
+ "djpro-prolink-settings",
  "djpro-scan",
  "jiff 1.0.3",
  "serde_json",
@@ -1176,6 +1177,15 @@ dependencies = [
  "serde",
  "serde_json",
  "socket2",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "djpro-prolink-settings"
+version = "0.1.9"
+dependencies = [
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

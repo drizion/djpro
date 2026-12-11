@@ -8,6 +8,7 @@ use super::anlz::{self, Kind, SectionInfo, TrackAnlz};
 use super::pdb::{PdbCheck, RawRow};
 use super::{PDB_PATH, Report, Severity, Volume};
 use crate::analysis_path::analysis_dir;
+use crate::onelibrary::inspect;
 use crate::pdb::reference;
 use crate::pdb::rows::{self, Track, table};
 
@@ -318,5 +319,41 @@ fn compare_sections(file: &str, control: &[SectionInfo], ours: &[SectionInfo], r
                 b.payload_len,
             );
         }
+    }
+}
+
+/// `exportLibrary.db` do DJPro × o do pendrive de controle: lista só o que diverge (cabeçalho do
+/// SQLite, esquema, tabelas de referência, `property` e o padrão de preenchimento das colunas).
+/// Tudo é aviso: sem aparelho na mão não se sabe qual diferença importa (spec §14.2.8); o relatório
+/// diz por onde começar quando o CDJ-3000X não listar as faixas.
+pub(super) fn compare_one_library(ctrl: &mut dyn Volume, ours: Option<&[u8]>, r: &mut Report) {
+    let file = "controle:exportLibrary.db";
+    let Some(ours) = ours else { return };
+    let bytes = match ctrl.read(super::ONE_LIBRARY_PATH) {
+        Ok(b) => b,
+        Err(e) => {
+            let what = if e.kind() == io::ErrorKind::NotFound {
+                "ausente (pendrive exportado por um Rekordbox anterior ao OneLibrary?)".to_string()
+            } else {
+                e.to_string()
+            };
+            r.warn(file, "arquivo", "exportLibrary.db do Rekordbox", what);
+            return;
+        }
+    };
+    let control = match inspect::profile(&bytes) {
+        Ok(p) => p,
+        Err(e) => {
+            r.warn(file, "arquivo", "SQLCipher 4 legível", e);
+            return;
+        }
+    };
+    // Se o do próprio pendrive não abre, a leitura dele já reprovou.
+    let Ok(ours) = inspect::profile(ours) else {
+        return;
+    };
+
+    for d in inspect::compare(&control, &ours) {
+        r.warn(file, d.field, d.control, d.ours);
     }
 }

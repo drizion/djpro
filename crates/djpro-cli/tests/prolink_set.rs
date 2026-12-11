@@ -124,6 +124,7 @@ fn set_vira_playlist_sem_tocar_no_pendrive() {
         }],
         reserved_paths: Vec::new(),
         volume_root: None,
+        device_settings: None,
     })
     .unwrap();
     let usb = dir.path().join("usb");
