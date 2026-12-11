@@ -65,6 +65,10 @@ pub struct ComposeInput {
     /// está dentro dela **não é copiado**: os bancos apontam para onde ele está (caminho relativo à
     /// raiz). Veja [`in_place_path`] para o que impede isso. `None` copia tudo.
     pub volume_root: Option<PathBuf>,
+    /// Quantos itens (arquivos e pastas) cada pasta do pendrive já tem, com a chave no formato
+    /// `/Pasta/Sub` (relativa à raiz, em minúsculas). Pasta que não está aqui conta como pequena.
+    /// Serve para o limite [`MAX_FOLDER_ITEMS`].
+    pub folder_items: std::collections::BTreeMap<String, usize>,
 }
 
 /// Um arquivo a gravar, com os bytes prontos.
@@ -95,6 +99,26 @@ pub struct Composed {
     /// Áudios que já estavam no pendrive e foram apenas apontados, sem cópia (relativos à raiz,
     /// com `/`, sem barra inicial).
     pub in_place: Vec<String>,
+    /// Áudios que já estavam no pendrive mas estouram um limite dos aparelhos e por isso foram
+    /// copiados para `Contents/` (spec §14.2).
+    pub limit_copies: Vec<LimitCopy>,
+}
+
+/// Qual limite do aparelho um áudio no pendrive passou.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LimitKind {
+    /// Mais de [`MAX_FOLDER_DEPTH`] níveis de pasta.
+    Depth,
+    /// A pasta tem mais de [`MAX_FOLDER_ITEMS`] itens.
+    Items,
+}
+
+/// Um áudio que seria apontado no lugar, mas foi copiado para `Contents/` por causa de um limite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimitCopy {
+    /// Onde o áudio está (relativo à raiz, com `/`, sem barra inicial).
+    pub path: String,
+    pub kind: LimitKind,
 }
 
 /// Um áudio que ganhou outro nome por colidir com um arquivo que não é do DJPro.
@@ -133,22 +157,11 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
     let mut files = Vec::new();
     let mut audio_copies = Vec::new();
     let mut in_place = Vec::new();
+    let mut limit_copies = Vec::new();
 
     // Faixas que já estão no pendrive: o caminho é o de onde estão e vale para todas, então
     // entram primeiro e nenhuma cópia cai em cima delas.
-    let placed: Vec<Option<String>> = input
-        .tracks
-        .iter()
-        .map(|t| {
-            let path = input
-                .volume_root
-                .as_deref()
-                .and_then(|root| in_place_path(root, &t.source))?;
-            // Duas faixas no mesmo arquivo (ou em nomes que só diferem em caixa) cairiam no mesmo
-            // caminho: a primeira fica no lugar e as outras seguem o caminho normal.
-            taken_audio.insert(path.to_lowercase()).then_some(path)
-        })
-        .collect();
+    let placed = place_in_audio(input, &mut taken_audio, &mut limit_copies);
 
     for (t, placed) in input.tracks.iter().zip(placed) {
         let (audio_path, wanted) = if let Some(path) = placed {
@@ -228,12 +241,61 @@ pub fn compose(input: &ComposeInput) -> Result<Composed, ComposeError> {
         library,
         renamed,
         in_place,
+        limit_copies,
     })
 }
 
 /// Maior caminho (em unidades UTF-16) que o DJPro aponta no lugar. O Rekordbox não documenta o
 /// limite dos aparelhos; acima disso o áudio é copiado para `Contents/`, que usa nomes curtos.
 const MAX_IN_PLACE_PATH: usize = 240;
+
+/// Para cada faixa, o caminho onde ela já está no pendrive (ou `None` se deve ser copiada).
+/// Anota em `limit_copies` as que estouram um limite dos aparelhos.
+fn place_in_audio(
+    input: &ComposeInput,
+    taken_audio: &mut BTreeSet<String>,
+    limit_copies: &mut Vec<LimitCopy>,
+) -> Vec<Option<String>> {
+    input
+        .tracks
+        .iter()
+        .map(|t| {
+            let root = input.volume_root.as_deref()?;
+            let path = in_place_path(root, &t.source)?;
+            if let Some(kind) = limit_exceeded(&path, &input.folder_items) {
+                limit_copies.push(LimitCopy {
+                    path: path.trim_start_matches('/').to_owned(),
+                    kind,
+                });
+                return None;
+            }
+            // Duas faixas no mesmo arquivo (ou em nomes que só diferem em caixa) cairiam no mesmo
+            // caminho: a primeira fica no lugar e as outras seguem o caminho normal.
+            taken_audio.insert(path.to_lowercase()).then_some(path)
+        })
+        .collect()
+}
+
+/// Níveis de pasta que os aparelhos navegam (sem contar o arquivo). Fonte de terceiros; vale como
+/// pista até o teste em hardware.
+pub const MAX_FOLDER_DEPTH: usize = 8;
+/// Itens por pasta que os aparelhos listam. Fonte de terceiros; vale como pista até o teste.
+pub const MAX_FOLDER_ITEMS: usize = 10_000;
+
+/// Qual limite o áudio em `path` (`/Pasta/arquivo.mp3`) passa, se algum.
+fn limit_exceeded(
+    path: &str,
+    folder_items: &std::collections::BTreeMap<String, usize>,
+) -> Option<LimitKind> {
+    let (dir, _) = path.rsplit_once('/')?;
+    if dir.split('/').filter(|p| !p.is_empty()).count() > MAX_FOLDER_DEPTH {
+        return Some(LimitKind::Depth);
+    }
+    if folder_items.get(&dir.to_lowercase()).copied().unwrap_or(0) > MAX_FOLDER_ITEMS {
+        return Some(LimitKind::Items);
+    }
+    None
+}
 
 /// O caminho (`/Pasta/arquivo.mp3`, relativo à raiz do pendrive) de um áudio que **já está** no
 /// pendrive, ou `None` se ele deve ser copiado.
@@ -447,6 +509,7 @@ mod tests {
             }],
             reserved_paths: Vec::new(),
             volume_root: None,
+            folder_items: std::collections::BTreeMap::default(),
         }
     }
 
@@ -911,5 +974,42 @@ mod tests {
         let c = compose(&input).unwrap();
         assert_eq!(c.in_place.len(), 1);
         assert_eq!(c.audio_copies.len(), 1);
+    }
+
+    #[test]
+    fn too_deep_or_too_full_folders_become_copies() {
+        let deep = "/mnt/pen/a/b/c/d/e/f/g/h/i/fundo.mp3";
+        let ok8 = "/mnt/pen/a/b/c/d/e/f/g/h/oito.mp3";
+        let mut input = input_with(vec![
+            track(1, "A", deep),
+            track(2, "A", ok8),
+            track(3, "A", "/mnt/pen/Cheia/x.mp3"),
+            track(4, "A", "/mnt/pen/Folga/y.mp3"),
+        ]);
+        input.volume_root = Some(PathBuf::from("/mnt/pen"));
+        input.folder_items = [
+            ("/cheia".to_owned(), MAX_FOLDER_ITEMS + 1),
+            ("/folga".to_owned(), MAX_FOLDER_ITEMS),
+        ]
+        .into();
+        let c = compose(&input).unwrap();
+        assert_eq!(c.in_place.len(), 2);
+        assert_eq!(c.in_place[0], "a/b/c/d/e/f/g/h/oito.mp3");
+        assert_eq!(c.audio_copies.len(), 2);
+        assert!(c.audio_copies.iter().all(|a| a.to.starts_with("Contents/")));
+        assert_eq!(
+            c.limit_copies,
+            [
+                LimitCopy {
+                    path: "a/b/c/d/e/f/g/h/i/fundo.mp3".into(),
+                    kind: LimitKind::Depth
+                },
+                LimitCopy {
+                    path: "Cheia/x.mp3".into(),
+                    kind: LimitKind::Items
+                },
+            ]
+        );
+        assert!(c.library.tracks[0].file_path.starts_with("/Contents/"));
     }
 }

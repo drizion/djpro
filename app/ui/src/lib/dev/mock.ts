@@ -176,6 +176,8 @@ async function fakePendrivePlan(): Promise<void> {
     skipped: 2,
     reused: 900,
     inPlace: 640,
+    limit_depth: new URLSearchParams(location.search).has('limites') ? 12 : 0,
+    limit_items: new URLSearchParams(location.search).has('limites') ? 3 : 0,
     bytes: 2.1e9,
     free: 21.4e9,
     fits: true,
