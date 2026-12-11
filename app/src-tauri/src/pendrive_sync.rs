@@ -655,6 +655,7 @@ fn make_plan(
         playlists,
         reserved_paths,
         volume_root: std::fs::canonicalize(&vol.root).ok(),
+        device_settings: None,
     })
     .map_err(|e| failed("pendrive-compose", &e.to_string(), Vec::new()))?;
     let (renamed, in_place) = (composed.renamed.clone(), composed.in_place.len());
