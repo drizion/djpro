@@ -19,6 +19,8 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
+pub mod durable;
+pub mod eject;
 pub mod filesystem;
 mod hex;
 pub mod key;
@@ -28,6 +30,7 @@ pub mod sync;
 pub mod traces;
 pub mod volume;
 
+pub use eject::{EjectOutcome, eject};
 pub use filesystem::FileSystem;
 pub use key::{KeyError, PendriveKey};
 pub use marker::{DJPRO_DIR, MARKER_FILE, Marker, MarkerError};
