@@ -123,8 +123,25 @@ fn from_hex(s: &str) -> Option<Vec<u8>> {
 ///
 /// # Errors
 /// Falha de banco.
-#[allow(clippy::too_many_lines)]
 pub fn export(conn: &Connection, now: i64) -> Result<(Manifest, ExportReport)> {
+    let (m, report, _) = export_with_ids(conn, now, false)?;
+    Ok((m, report))
+}
+
+/// Como [`export`], mas devolve também o id local da faixa de cada entrada (mesma ordem de
+/// `Manifest::tracks`). O pacote portátil usa os ids para ligar playlists e áudio às entradas.
+/// Com `include_unsigned`, faixas sem assinatura também entram (só com metadados e cues): servem
+/// quando o arquivo vai junto e o casamento é pelo caminho; continuam contadas em
+/// `without_signature`.
+///
+/// # Errors
+/// Falha de banco.
+#[allow(clippy::too_many_lines)]
+pub fn export_with_ids(
+    conn: &Connection,
+    now: i64,
+    include_unsigned: bool,
+) -> Result<(Manifest, ExportReport, Vec<TrackId>)> {
     let mut stmt = conn.prepare(
         "SELECT t.id, t.rel_path, t.duration_ms, t.title, t.artist, t.album, t.version, g.name,
             t.rating, t.bpm, t.musical_key, t.year, t.comment,
@@ -138,6 +155,7 @@ pub fn export(conn: &Connection, now: i64) -> Result<(Manifest, ExportReport)> {
     let mut rows = stmt.query([])?;
     let mut report = ExportReport::default();
     let mut tracks = Vec::new();
+    let mut ids = Vec::new();
     while let Some(r) = rows.next()? {
         let id = TrackId(r.get(0)?);
         let rel: String = r.get(1)?;
@@ -147,7 +165,9 @@ pub fn export(conn: &Connection, now: i64) -> Result<(Manifest, ExportReport)> {
         let fingerprint = fingerprint.filter(|f| !f.is_empty()).map(|f| to_hex(&f));
         if audio_hash.is_none() && file_hash.is_none() && fingerprint.is_none() {
             report.without_signature += 1;
-            continue;
+            if !include_unsigned {
+                continue;
+            }
         }
         let mut fields = BTreeMap::new();
         let mut put = |key: &str, v: Option<String>| {
@@ -231,6 +251,7 @@ pub fn export(conn: &Connection, now: i64) -> Result<(Manifest, ExportReport)> {
             suggestions,
             cues: cue_list,
         });
+        ids.push(id);
         report.exported += 1;
     }
     Ok((
@@ -241,6 +262,7 @@ pub fn export(conn: &Connection, now: i64) -> Result<(Manifest, ExportReport)> {
             tracks,
         },
         report,
+        ids,
     ))
 }
 
@@ -922,4 +944,38 @@ mod tests {
             .is_err()
         );
     }
+}
+
+/// Casa entradas do manifesto com faixas **pelo caminho** em que o arquivo foi colocado (usado
+/// depois de extrair as músicas de um pacote: cada arquivo é a cópia exata da entrada, então não
+/// precisa decodificar nada para reconhecer). Caminhos fora das pastas da biblioteca ou ainda não
+/// escaneados ficam de fora.
+///
+/// # Errors
+/// Falha de banco.
+pub fn match_by_paths(
+    conn: &Connection,
+    placed: &[(usize, std::path::PathBuf)],
+) -> Result<Vec<Match>> {
+    let mut out = Vec::new();
+    for (entry, path) in placed {
+        let Some((source_id, rel)) = crate::relocate::source_of(conn, path)? else {
+            continue;
+        };
+        let id: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM track WHERE source_id = ?1 AND rel_path = ?2 AND status = 'ok'",
+                params![source_id, rel],
+                |r| r.get(0),
+            )
+            .ok();
+        if let Some(id) = id {
+            out.push(Match {
+                entry: *entry,
+                track: TrackId(id),
+                level: Level::FileHash,
+            });
+        }
+    }
+    Ok(out)
 }

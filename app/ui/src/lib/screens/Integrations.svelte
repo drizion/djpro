@@ -6,6 +6,7 @@
   import AppShell from '../components/AppShell.svelte';
   import Button from '../components/ui/Button.svelte';
   import Icon from '../components/ui/Icon.svelte';
+  import PackageCard from './PackageCard.svelte';
   import { t, tError } from '../i18n';
   import {
     ipc,
@@ -236,6 +237,8 @@
     </section>
     {/if}
 
+    <PackageCard />
+
     <section class="card main import">
       <header>
         <Icon name="export" size={20} />
@@ -246,6 +249,7 @@
         <div>
           <h3>{t('mf-export')}</h3>
           <p class="muted small">{t('mf-export-hint')}</p>
+          <p class="muted small warn-text">{t('mf-no-music')}</p>
           <Button kind="outline" icon="export" disabled={busy} onclick={exportManifest}>{t('mf-export-button')}</Button>
           {#if mfExported}
             <p class="done">

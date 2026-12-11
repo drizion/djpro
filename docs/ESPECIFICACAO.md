@@ -585,6 +585,52 @@ Fora desta versão: remover os originais depois (o DJ apaga por conta própria) 
 
 ---
 
+### 7.10 Pacote portátil `.djpropack` (trocar de computador)
+
+> **Estado: implementado (issue #103); não validado em computadores de sistemas diferentes nem em pendrive/HD reais.** Depende de §5 (área de trabalho), §7.8 (manifesto e religar), §7.9 (Consolidar) e §13.5 (E/S em disco).
+
+**Problema.** Ao trocar de notebook, o DJ quer abrir a biblioteca já analisada, sem reanalisar. O manifesto (§7.8) leva só as análises e hoje a tela de integrações não deixa claro que **as músicas não vão junto**; além disso, um projeto pode ter pastas em vários dispositivos (HD, SSD, pendrive).
+
+**O pacote.** Um arquivo ZIP `Nome.djpropack` (extensão diferente de `.djpro`, que é só a configuração, §5). Conteúdo:
+
+| Arquivo | O que tem |
+|---|---|
+| `pacote.json` | Cabeçalho: versão, data, **variante**, nome, faixas, playlists, pastas de origem (nome e quantidade), lista das músicas incluídas (entrada, pasta de origem, caminho relativo, tamanho) e as que não puderam ser lidas |
+| `manifesto.json` | O manifesto de §7.8 (assinaturas, metadados, cues, grade, sugestões) |
+| `playlists.json` | Playlists manuais, pastas e listas inteligentes; as faixas são **índices do manifesto**, nunca ids do banco |
+| `workspace.toml` | Configuração da área de trabalho **sem as pastas** (conversão, módulos, gêneros favoritos, idioma, tema) |
+| `audio/NNNNNN-nome` | Só na variante completa: uma entrada por música, sem compressão (áudio não comprime) |
+
+**Duas variantes**
+
+- **Só análises (leve)**: sem músicas; o pacote tem poucos MB. No computador novo, as músicas precisam estar numa pasta; as faixas são reconhecidas pela assinatura (§7.8), então precisam ter sido analisadas ali ("Analisar áudio").
+- **Completa**: leva também as músicas de **todas** as pastas do projeto (HD, SSD, pendrive), numa estrutura `pasta de origem/caminho relativo`. É o que a consolidação (§7.9) faz para uma pasta; aqui o destino é um arquivo. Na importação não precisa decodificar nada: cada arquivo extraído é a cópia exata da entrada, e é reconhecido pelo caminho em que foi colocado.
+
+**A tela diz o que vai.** Antes de gravar, a exportação mostra a variante escolhida e, em texto simples, **"As músicas estão incluídas"** ou **"As músicas NÃO estão incluídas: só as análises"**, com o tamanho. O cabeçalho do pacote guarda o mesmo, e a tela de importar o mostra antes de qualquer cópia.
+
+**O que não vai (decidido, rever).**
+
+- **Histórico (Ctrl+Z)**: não viaja. Ele guarda valores por id de faixa do banco de origem; reaplicá-lo em outro banco seria desfazer coisas que o DJ não vê. A importação cria o **seu próprio** histórico: cada passo (análises, cada playlist) é uma ação desfazível. O cabeçalho não leva contagem de histórico para não prometer o que não existe.
+- **Caminhos absolutos e letras de unidade**: nunca. As pastas são escolhidas na importação.
+- **Estado do gênero** (§11.2.3), como já ocorre no manifesto: entra "do arquivo".
+- Listas inteligentes que filtram por **id** de playlist/gênero do computador de origem podem não encontrar o mesmo conjunto; as que a versão não entende são puladas e contadas.
+
+**Importar** (`Importar pacote` / `djpro package-import`):
+
+1. Mostra o resumo e **não toca em nada** até o DJ escolher a pasta das músicas.
+2. Variante completa: copia as músicas **uma por vez, em ordem de caminho** (§13.5), cada uma para um `.part` descarregado (`fsync`) e só então renomeada. **Nunca sobrescreve**: nome ocupado por outro arquivo ganha ` (2)`; arquivo já existente com o mesmo tamanho é reaproveitado, então refazer a importação (queda de energia, pendrive tirado) retoma sem duplicar.
+3. Adiciona a pasta à área de trabalho, escaneia, e aplica análises e playlists como a importação do manifesto: preenche o que está vazio, **nunca troca cue existente**, tudo no histórico.
+4. **Se faltarem músicas**, o projeto abre mesmo assim: as faixas sem par são **contadas**, e o DJ é levado a **Reconectar pastas / Religar pelo hash do áudio** (§7.8), que procura os arquivos em outra pasta sem copiar de novo.
+5. Nomes dentro do pacote nunca saem da pasta de destino (`..`, caminhos absolutos e caracteres reservados do Windows são neutralizados); pacote adulterado ou de versão futura é recusado com mensagem clara.
+
+**Exportar.** Lê a biblioteca e os arquivos; **não altera nada** no projeto nem nas músicas. Grava `Nome.djpropack.part`, descarrega, renomeia; **nunca sobrescreve** um pacote existente; se falhar ou for cancelado, apaga o parcial. Música que não puder ser lida entra na lista `audio_failed` do cabeçalho e não derruba o pacote. Na variante **só análises**, faixas sem assinatura ficam de fora (sem ela não há como reconhecê-las depois) e o número aparece na tela; na **completa** elas vão com a música (reconhecidas pelo arquivo extraído) e também são contadas.
+
+**Desempenho (§13.5).** Uma música por vez, leitura e escrita sequenciais em blocos de 4 MiB, ordem de caminho. Sem paralelismo: o gargalo é o disco, e em HD/pendrive leitura paralela é mais lenta. Memória constante (não carrega o áudio inteiro). O limite de 4 GB por arquivo de FAT32 vale para o **pacote** inteiro na variante completa: a tela estima o tamanho antes de gravar e avisa quando passa de 4 GB, sugerindo destino exFAT/NTFS ou a variante leve.
+
+**Critérios de aceite (#103).** Abrir o pacote em outro computador mostra biblioteca e análises sem reanalisar (variante completa) · a exportação informa se as músicas estão incluídas · faltando músicas, o projeto abre e oferece religar.
+
+**Em aberto.** Pacote dividido em volumes (para FAT32); criar a área de trabalho nova direto do pacote por duplo clique; levar o histórico como registro de leitura.
+
 ## 8. Conversão de áudio
 
 ### 8.1 Presets

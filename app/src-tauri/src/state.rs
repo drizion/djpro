@@ -16,6 +16,8 @@ pub(crate) struct AppState {
     pub db: Mutex<Option<Connection>>,
     /// Escaneamento em andamento, se houver.
     pub scan: Mutex<Option<CancelToken>>,
+    /// Exportação ou importação de pacote portátil em andamento, se houver.
+    pub package: Mutex<Option<CancelToken>>,
     /// Cálculo de assinaturas em andamento, se houver.
     pub signature: Mutex<Option<CancelToken>>,
     /// Último resultado da busca de duplicatas e a chave do banco em que foi calculado

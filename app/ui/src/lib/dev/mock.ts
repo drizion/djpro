@@ -343,6 +343,49 @@ function mockConsolidatePreview(destination: string, layout: string): Record<str
   };
 }
 
+const MOCK_PACK_HEADER = (variant: 'analyses' | 'full') => ({
+  format: 'djpro-package',
+  version: 1,
+  created_at: 1_765_000_000,
+  app_version: '0.1.9',
+  variant,
+  workspace_name: 'Meu set',
+  tracks: 3164,
+  without_signature: 12,
+  playlists: 9,
+  sources: [
+    { name: 'Musicas', tracks: 2100 },
+    { name: 'Pendrive', tracks: 1064 },
+  ],
+  audio: variant === 'full' ? [{ entry: 0, source: 'Musicas', rel_path: 'House/a.mp3', size: 9_800_000 }] : [],
+  audio_failed: [],
+});
+
+async function fakePackage(kind: 'export' | 'import', full: boolean): Promise<void> {
+  const total = 3164;
+  for (let done = 0; done < total; done += 400) {
+    await emit('package://progress', { done, total, stage_key: kind === 'export' ? 'package-stage-audio' : 'package-stage-extract' });
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  await emit(
+    'package://done',
+    kind === 'export'
+      ? { kind: 'exported', header: MOCK_PACK_HEADER(full ? 'full' : 'analyses') }
+      : {
+          kind: 'imported',
+          written: full ? 3164 : 0,
+          reused: 0,
+          renamed: full ? 2 : 0,
+          applied: {
+            changes: { tracks_changed: 3100, fields: 8800, cues: 5230, beatgrids: 2400, suggestions: 130 },
+            playlists: { created: 9, reused: 0, tracks_added: 412, tracks_missing: full ? 0 : 38, skipped: 0 },
+            unmatched: full ? 0 : 38,
+          },
+          signature_missing: full ? 0 : 38,
+        },
+  );
+}
+
 async function fakeConsolidate(): Promise<void> {
   const total = 3164;
   for (let done = 0; done < total; done += 300) {
@@ -649,6 +692,18 @@ export function installMockBackend(): void {
           void fakeConsolidate();
           return null;
         case 'consolidate_cancel':
+          return null;
+        case 'package_estimate':
+          return { tracks: 3164, audio_bytes: 31_000_000_000, without_signature: 12 };
+        case 'package_inspect':
+          return MOCK_PACK_HEADER(String(a.path).includes('leve') ? 'analyses' : 'full');
+        case 'package_export_start':
+          void fakePackage('export', Boolean(a.includeAudio));
+          return null;
+        case 'package_import_start':
+          void fakePackage('import', !String(a.path).includes('leve'));
+          return null;
+        case 'package_cancel':
           return null;
         case 'relocate_sources':
           return mockSources.map((x) => ({ ...x }));

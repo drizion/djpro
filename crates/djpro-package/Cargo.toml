@@ -1,0 +1,27 @@
+[package]
+name = "djpro-package"
+description = "Pacote portátil .djpropack (spec §7.10): leva a biblioteca analisada, playlists e, se o DJ quiser, as músicas para outro computador."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+djpro-core.workspace = true
+djpro-db.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+toml.workspace = true
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true
