@@ -131,6 +131,50 @@ fn slot_of(raw: u32) -> Option<u8> {
     u8::try_from(raw).ok().filter(|s| *s <= 16)
 }
 
+/// Paleta de hot cues do Rekordbox usada na exportação: (código gravado no `PCP2`, RGB de
+/// referência). Só o par `46 → #FF005C` foi conferido numa exportação real (hot cue A, exemplo do
+/// rbxport); **os demais códigos vêm de pesquisa e não foram validados em aparelho** (teste em
+/// 14/12/2026). Se um aparelho mostrar a cor errada, basta corrigir o código aqui.
+pub const HOT_CUE_PALETTE: [(u8, [u8; 3]); 8] = [
+    (46, [0xff, 0x00, 0x5c]), // vermelho/rosa (confirmado)
+    (40, [0xff, 0x7a, 0x00]), // laranja
+    (27, [0xe1, 0xaa, 0x00]), // amarelo
+    (14, [0x28, 0xe2, 0x14]), // verde
+    (21, [0x00, 0xe0, 0xc8]), // água
+    (3, [0x50, 0x8c, 0xff]),  // azul
+    (54, [0xb4, 0x32, 0xff]), // roxo
+    (50, [0xde, 0x44, 0xcf]), // magenta
+];
+
+/// Cor da paleta mais próxima de `rgb` (distância no espaço RGB), com o RGB original mantido:
+/// aparelhos novos leem o RGB, os antigos o código.
+#[must_use]
+pub fn nearest_palette_color(rgb: [u8; 3]) -> (u8, [u8; 3]) {
+    let dist = |p: [u8; 3]| -> i32 {
+        p.iter()
+            .zip(rgb)
+            .map(|(a, b)| (i32::from(*a) - i32::from(b)).pow(2))
+            .sum()
+    };
+    let code = HOT_CUE_PALETTE
+        .iter()
+        .min_by_key(|(_, p)| dist(*p))
+        .map_or(HOT_CUE_PALETTE[0].0, |(c, _)| *c);
+    (code, rgb)
+}
+
+/// Lê `#RRGGBB`.
+#[must_use]
+pub fn parse_hex_color(s: &str) -> Option<[u8; 3]> {
+    let h = s.strip_prefix('#')?;
+    if h.len() != 6 || !h.is_ascii() {
+        return None;
+    }
+    let v = u32::from_str_radix(h, 16).ok()?;
+    let b = v.to_be_bytes();
+    Some([b[1], b[2], b[3]])
+}
+
 /// Lista no formato antigo (`PCOB`, registros `PCPT` de 56 bytes).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LegacyCueList {
@@ -479,6 +523,14 @@ mod tests {
         assert_eq!(s.header_extra.len(), 12);
         assert_eq!(s.payload.len(), 112);
         assert_eq!(LegacyCueList::from_section(&s).unwrap(), lista);
+    }
+
+    #[test]
+    fn cor_mais_proxima_da_paleta() {
+        assert_eq!(nearest_palette_color([0xff, 0x4d, 0x5e]).0, 46);
+        assert_eq!(parse_hex_color("#FF4D5E"), Some([0xff, 0x4d, 0x5e]));
+        assert_eq!(parse_hex_color("vermelho"), None);
+        assert_eq!(parse_hex_color("#12345"), None);
     }
 
     #[test]
