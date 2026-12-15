@@ -493,6 +493,60 @@ mod tests {
         p
     }
 
+    /// WAV PCM estéreo de `depth` bits, 44,1 kHz, 0,1 s de silêncio.
+    fn wav_depth(dir: &Path, depth: u16) -> PathBuf {
+        let bytes = u32::from(depth / 8);
+        let data = vec![0u8; (4410 * 2 * bytes) as usize];
+        let mut w = Vec::new();
+        w.extend_from_slice(b"RIFF");
+        w.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        w.extend_from_slice(b"WAVEfmt ");
+        w.extend_from_slice(&16u32.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes());
+        w.extend_from_slice(&2u16.to_le_bytes());
+        w.extend_from_slice(&44_100u32.to_le_bytes());
+        w.extend_from_slice(&(44_100 * 2 * bytes).to_le_bytes());
+        w.extend_from_slice(&((2 * bytes) as u16).to_le_bytes());
+        w.extend_from_slice(&depth.to_le_bytes());
+        w.extend_from_slice(b"data");
+        w.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        w.extend_from_slice(&data);
+        let p = dir.join(format!("w{depth}.wav"));
+        std::fs::write(&p, w).unwrap();
+        p
+    }
+
+    #[test]
+    fn le_profundidade_de_wav_16_e_24_bits() {
+        let dir = tempfile::tempdir().unwrap();
+        for depth in [16u16, 24] {
+            let props = read(&wav_depth(dir.path(), depth)).unwrap().props;
+            assert_eq!(props.bit_depth, Some(depth as u8));
+            assert_eq!(props.channels, Some(2));
+            assert_eq!(props.sample_rate, Some(44_100));
+        }
+    }
+
+    #[test]
+    fn le_profundidade_de_flac() {
+        // "fLaC" + bloco STREAMINFO (último, 34 bytes): 44,1 kHz, 2 canais, 24 bits, 44100 amostras.
+        let mut f = b"fLaC".to_vec();
+        f.extend_from_slice(&[0x80, 0, 0, 34]);
+        f.extend_from_slice(&4096u16.to_be_bytes());
+        f.extend_from_slice(&4096u16.to_be_bytes());
+        f.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
+        // taxa (20 bits) | canais-1 (3) | bits-1 (5) | amostras (36)
+        let packed: u64 = (44_100u64 << 44) | (1u64 << 41) | (23u64 << 36) | 0xac44;
+        f.extend_from_slice(&packed.to_be_bytes());
+        f.extend_from_slice(&[0u8; 16]);
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.flac");
+        std::fs::write(&p, f).unwrap();
+        let props = read(&p).unwrap().props;
+        assert_eq!(props.bit_depth, Some(24));
+        assert_eq!(props.channels, Some(2));
+    }
+
     fn full() -> TagWrite {
         TagWrite {
             title: Some("Losing It".into()),

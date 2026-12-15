@@ -34,6 +34,7 @@ pub mod onelibrary;
 pub mod pdb;
 pub mod phrases;
 pub mod playlists;
+pub mod props;
 pub mod reader;
 pub mod settings;
 pub mod structure;
